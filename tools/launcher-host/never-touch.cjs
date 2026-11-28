@@ -17,8 +17,8 @@
  * warning.
  *
  * Sources: the AGENTS.md ground rules; the privilege map and eMMC layout in
- * docs/models/50A51HUV/09.01O.P0813/findings/04 and 07; the lane-3 handoff
- * (docs/project/HANDOFF-2026-11-09-LANE3.md). The stock bundle itself is
+ * docs/models/50A51HUV/09.01O.P0813/findings/04 and 07; the native-home record
+ * (findings/13-native-home.md in the same folder). The stock bundle itself is
  * deliberately absent from the list — replacing it is the installer's whole
  * job, gated structurally (bootstrap pins the stock md5/sha256 and takes the
  * once-only backup before any write), so a path rule would refuse the one

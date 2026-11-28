@@ -176,7 +176,7 @@ function runSwitch(opts, m, mode) {
 const WATCHER_BACKUP = CONFIG + '.bak-native-home';
 const WATCHER_TMP = CONFIG + '.tmp-native-home';
 // The 2026-11-09 lane-3 session disabled the watcher by hand and left the true
-// original here (HANDOFF-2026-11-09-LANE3, "The one thing to know"). On a TV
+// original here (findings 13 on 50A51HUV, "Two smaller ones"). On a TV
 // that already has it, the LIVE config is already watcher-off — so snapshotting
 // the live file would record "off" as the original, and rollback would then
 // leave the canvas launcher dead. Seed from the legacy backup when it exists.

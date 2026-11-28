@@ -78,8 +78,8 @@ bundle.
 
 **frame.** The engine being up proves it is running; it does not prove
 anything is drawn. The capture is polled on the TV for up to 20 s (the HAL
-is asynchronous — 6–8 s and occasionally longer, trap 3 in
-[the handoff](../../docs/launcher/NATIVE-DEPLOY-HANDOFF.md)), and a **uniform
+is asynchronous — 6–8 s and occasionally longer, see
+[findings 13](../../docs/models/50A51HUV/09.01O.P0813/findings/13-native-home.md)), and a **uniform
 frame is retried once before failing**: a black frame while the engine
 restarts is expected and proves nothing.
 

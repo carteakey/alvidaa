@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "note": "The AGENTS.md hard rules as data (issue #53), seeded from AGENTS.md, the privilege map and eMMC layout in findings 04/07, and HANDOFF-2026-11-09-LANE3. Every match is a refusal, never a warning; check() applies rules in listed order and returns the first hit. The stock bundle itself (/APPS/.../app.js) is deliberately NOT listed: replacing it is the installer's whole job, gated structurally — bootstrap pins the stock md5/sha256 and takes the once-only backup before any write. The selfTest block arms the typo guard: every rule must catch the paths listed under its own id, every allowed path must pass, and a rule that matches nothing in the list is an error at require time.",
+  "note": "The AGENTS.md hard rules as data (issue #53), seeded from AGENTS.md, the privilege map and eMMC layout in findings 04/07, and the 50A51HUV native-home record (findings 13). Every match is a refusal, never a warning; check() applies rules in listed order and returns the first hit. The stock bundle itself (/APPS/.../app.js) is deliberately NOT listed: replacing it is the installer's whole job, gated structurally — bootstrap pins the stock md5/sha256 and takes the once-only backup before any write. The selfTest block arms the typo guard: every rule must catch the paths listed under its own id, every allowed path must pass, and a rule that matches nothing in the list is an error at require time.",
   "rules": [
     {
       "id": "factory-reset-trigger",
@@ -18,7 +18,7 @@
       "id": "watcher-backup-pre-native",
       "match": "/var/local/alvidaa/config.json.bak-nativetest",
       "type": "exact",
-      "reason": "The true pre-native watcher config, left by the 2026-11-09 manual session (HANDOFF-2026-11-09-LANE3, 'The one thing to know'); native-install seeds the rollback backup from it, so overwriting it loses the only copy of the canvas-launcher setup."
+      "reason": "The true pre-native watcher config, left by the 2026-11-09 manual session (findings 13, 'Two smaller ones'); native-install seeds the rollback backup from it, so overwriting it loses the only copy of the canvas-launcher setup."
     },
     {
       "id": "watcher-backup-native-home",
@@ -36,7 +36,7 @@
       "id": "engine-shell",
       "match": "/APPS/channelA/hisenseUI",
       "type": "prefix",
-      "reason": "The UI engine's own shell (index.html, static JS). Only the operation-ui launcher module is ours; this tree is the HASHES baseline native-home verifies before every install, and a write here breaks the Home while looking like a successful install (HANDOFF-2026-11-09-LANE3; native-trial.cjs HASHES)."
+      "reason": "The UI engine's own shell (index.html, static JS). Only the operation-ui launcher module is ours; this tree is the HASHES baseline native-home verifies before every install, and a write here breaks the Home while looking like a successful install (findings 13; native-trial.cjs HASHES)."
     },
     {
       "id": "oem-staging",

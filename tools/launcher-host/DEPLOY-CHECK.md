@@ -3,14 +3,14 @@
 The deploy of the native Home was blocked twice, and both times the blocker
 was only discovered by hand after a wasted round trip: the TV was not on the
 network, the bundle path was the wrong module, the pinned hash had moved.
-[the handoff](../../docs/launcher/NATIVE-DEPLOY-HANDOFF.md) carries the
+The 2026-11-10 handoff carried a
 numbered recipe, but nothing answered the one question that matters before
 touching a TV:
 
 > Is this deploy safe to run right now, and if not, exactly what is wrong?
 
 This command answers it. It runs the checks from
-[the handoff's recipe](../../docs/launcher/NATIVE-DEPLOY-HANDOFF.md) in one
+that recipe in one
 shot — profile, pinned stock, build, pairing, reachability, root, and the
 TV's live state — before [native-install.cjs](native-install.cjs) is allowed
 near anything.
