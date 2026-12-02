@@ -124,6 +124,25 @@ without a device observation stays labelled as a claim.
       3. Check `/var/local` free space (`totalBytes + 32 MiB` reserve), test
          `install-standalone.py install --no-enable` -> `status` -> `uninstall`
          rollback before enabling boot-time startup or cold-boot testing.
+- [ ] **DirectFB launcher (Lane 4) graduation & Lane 3 parity items.**
+      Tracked in [DIRECTFB-NATIVE-LAUNCHER.md](docs/launcher/DIRECTFB-NATIVE-LAUNCHER.md)
+      and [FUTURE-WANTS.md](backends/directfb-launcher/FUTURE-WANTS.md) before
+      making Lane 4 the default rooted launcher:
+      - Compress static assets on flash (PNG/JPEG decoded at load or `/dev/shm`,
+        bringing `/var/local` install size from ~47.4 MiB down to <8 MiB).
+      - Extract 55A7KAU P1015 constants (`secure_exec`/JS hashes, UIDs/GIDs,
+        paths, hotkey table) into a model profile and test on a second SoC
+        family (MTK9618 or MTK9655 `SystemUI`).
+      - Add a temporary stock TV Settings escape hatch for Wi-Fi / Bluetooth /
+        Channels / PIN / Atmos without needing SSH.
+      - Port remaining Lane 3 (`native-alvidaa.js`) UI/prefs to `alvidaa/shell.cpp`:
+        gallery backdrops + `alvidaa_wallpaper` switcher, 16 studio hardware/door
+        PNGs (`tools/launcher-host/input-art/png/`), `alvidaa_hidden_inputs`,
+        `alvidaa_input_order`, and `alvidaa_boot_input`.
+      - Backport Lane 4's in-UI App Groups editor (`alvidaa_groups` CRUD) into
+        Lane 3 (`tools/launcher-host/native-alvidaa.js`).
+      - Retire legacy on-TV Node (`phoenix`) supervisor scripts once Group 3
+        (`alvidaa-supervisor`) is live-verified on 55A7KAU.
 
 ## Next — from the Android TV launchers
 

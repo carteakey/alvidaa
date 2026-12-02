@@ -16,8 +16,8 @@ Host-only regressions (no TV/vendor calls):
 
 ```sh
 python3 -m unittest discover -s backends/directfb-launcher -p 'test_native_*.py'
-python3 -m unittest discover -s firmware/55a7kau-09.09o/directfb-launcher/replacement-trial-001 -p 'test_*.py'
-node --test firmware/55a7kau-09.09o/directfb-launcher/replacement-trial-001/plex-trial.test.cjs
+python3 -m unittest discover -s backends/directfb-launcher/tv-runner -p 'test_*.py'
+node --test backends/directfb-launcher/tv-runner/plex-trial.test.cjs
 ```
 
 The C++ Shell/private-command fixtures and broker lifecycle fixtures are explicitly simulated host evidence, not vendor receipts. Full native replacement compilation and genuine target round-trip evidence remain parent-only. Import changed files only after comparing canonical originals against `baseline-hashes.json`; do not import unrelated snapshot documents.

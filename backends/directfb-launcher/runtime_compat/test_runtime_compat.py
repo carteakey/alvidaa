@@ -49,7 +49,7 @@ class CxxAbiGuardTests(unittest.TestCase):
         # Execute the actual runner's byte-loading/ABI gate, ending before its
         # first packaging block. Never execute the trial or any vendor binary.
         root = HERE.parents[2]
-        runner = root / 'firmware/55a7kau-09.09o/directfb-launcher/replacement-trial-001/run-fmtv.py'
+        runner = root / 'backends/directfb-launcher/tv-runner/run-fmtv.py'
         source = runner.read_text()
         start = source.index("binary = (candidate / 'native-replacement-fmtv').read_bytes()")
         end = source.index('with tempfile.TemporaryDirectory(', start)

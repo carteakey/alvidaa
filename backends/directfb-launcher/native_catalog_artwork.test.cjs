@@ -77,7 +77,7 @@ test('192-file lifetime quota retains usable old artwork instead of deleting pub
  const key=f.catalog().apps[0].iconKey;assert.ok(fs.existsSync(f.state+'/'+key+'.rgba'));
 });
 test('actual private takeover block wires native publisher, admission floor, cancellation and teardown',async t=>{
- const f=fixture(t);const source=fs.readFileSync(path.join(__dirname,'../../firmware/55a7kau-09.09o/directfb-launcher/replacement-trial-001/takeover.cjs'),'utf8');
+ const f=fixture(t);const source=fs.readFileSync(path.join(__dirname,'tv-runner/takeover.cjs'),'utf8');
  const start=source.indexOf('    if(data.nativeCatalog){'),end=source.indexOf("    emit({stage:'ui-ready'",start);
  let timer,decoderOptions;
  const art={planArtwork,NativeArtwork:class {constructor(){return f.importer;}},createDecoder:(_file,options)=>{decoderOptions=options;return async()=>asset();}};

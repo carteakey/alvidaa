@@ -1,9 +1,12 @@
-# DirectFB native launcher (experimental — replacing `hisenseUI`)
+# DirectFB native launcher (Lane 4 — experimental `hisenseUI` replacement)
 
-**Status:** Draft / seeking collaboration. Verified in supervised host-started
-sessions on **55A7KAU (`V0000.09.09O.P1015`, MTK9602 / ARMv7)** at
-`candidate023`. Nothing is installed permanently on the TV; stock `hisenseUI`
-is restored on the same boot when a session stops.
+**Status:** Experimental **Lane 4** backend — merged to `main` as an opt-in
+standalone native engine while Lanes 1 (unrooted) and 3 (multi-model rooted
+Native Home) remain the current defaults. Verified in supervised host-started
+sessions on **55A7KAU (`V0000.09.09O.P1015`, MTK9602 / ARMv7)**; Group 2 remote
+hotkeys/CEC toast and Group 3 C++ supervisor + reversible boot installer are
+implemented and offline-tested, with live 55A7KAU verification queued in
+[TODO.md](../../TODO.md).
 
 ## Why a DirectFB backend?
 
@@ -59,7 +62,10 @@ and [native-apps TV results](../models/55A7KAU/V0000.09.09O.P1015/findings/144-n
 | Native apps (YouTube, Netflix, Prime Video) | Verified via TV state trials (panel view + physical Home/Back inside native apps untested) |
 | Refused launches (Vudu, TV Browser, system pages) | Keeps launcher open with notice |
 | GPU rendering (GLES3-only, drawn straight onto the window; no CPU fallback) | Verified on TV (navigation with/without `glFinish`, HDMI3 source switch, Plex launch/exit + multi-program `glProgramBinary` reopen; `finish_avg=8.51 ms`, `avg_ms=39.0 ms` async / `52.9 ms` finished, warm Apps focus median `17.05 ms`; see [finding 145](../models/55A7KAU/V0000.09.09O.P1015/findings/145-gpu-renderer-on-tv.md)) |
-| Boot-time install, hot keys | Not implemented yet |
+| Physical-input "No signal" card & Picture/Sound choice settings | Verified on 55A7KAU ([finding 147](../models/55A7KAU/V0000.09.09O.P1015/findings/147-group2-no-signal-and-settings.md)) |
+| Remote hot keys & CEC volume toast | Implemented & host-tested ([finding 148](../models/55A7KAU/V0000.09.09O.P1015/findings/148-group2-remote-hotkeys.md)); live 55A7KAU verification pending |
+| Standalone C++ supervisor & reversible boot-time install | Implemented, ARMv7 cross-compiled & offline-tested ([finding 149](../models/55A7KAU/V0000.09.09O.P1015/findings/149-group3-cpp-supervisor-and-boot-install.md)); live 55A7KAU staging & cold-boot verification pending |
+| `alvidaa_clock_12h` toggle & OLED drifting idle clock | Implemented & host-tested (`test_native_parity.py`); live TV check pending |
 
 Related research included in this PR:
 
@@ -93,6 +99,41 @@ python3 backends/directfb-launcher/tv-runner/run-fmtv.py \
 No vendor binaries, vendor headers, keys, or firmware dumps are included in the
 repository. All safety/recovery rules apply: no writes to read-only partitions,
 no reboot-based resets, explicit stock `hisenseUI` restoration on exit.
+
+## Path to becoming the rooted default (graduation criteria)
+
+Lanes 1 (unrooted external server) and 3 (multi-model rooted Native Home in
+`tools/launcher-host/`) remain the recommended defaults today. Before promoting
+Lane 4 to the default for rooted TVs, five concrete milestones need to land:
+
+1. **Live 55A7KAU hardware verification** of Group 2 hotkeys/CEC toast and
+   Group 3 C++ supervisor + reversible boot-time install (including a forced
+   fallback drill and cold boot; see [TODO.md](../../TODO.md)).
+2. **Compressed on-disk assets:** `install-standalone.py plan` currently stages
+   ~47.4 MiB on `/var/local` (dominated by uncompressed `.rgba` wallpaper/icons).
+   Storing PNG/JPEG on flash and decoding on load or into `/dev/shm` should drop
+   persistent storage below ~8 MiB.
+3. **Model-profile abstraction & second SoC/engine validation:** Move 55A7KAU
+   P1015 constants (`secure_exec` SHA-256, stock JS SHA-256s, UIDs/GIDs,
+   paths, hotkey map) into a `models.json`-style profile and validate on a
+   second SoC family — specifically **MTK9618 or MTK9655 (`SystemUI`)**, which
+   covers the majority of rooted models in [inventory.json](../research/inventory.json).
+4. **Stock TV Settings escape hatch:** Add a one-click *"Open stock TV Settings
+   (temporary)"* handoff (or native workflows) so daily-driver users can change
+   Wi-Fi, Bluetooth, Channels, or PIN settings without SSH.
+5. **Lane 3 ↔ Lane 4 UX parity:**
+   - **Port from Lane 3 (`native-alvidaa.js`) → Lane 4:** curated gallery
+     backdrops (`Nordic Fjord`, `Obsidian Waves`, `Minimal Dark`) +
+     `alvidaa_wallpaper` switcher, 16 studio hardware/door PNGs
+     (`tools/launcher-host/input-art/png/`), input hiding (`alvidaa_hidden_inputs`),
+     input reordering (`alvidaa_input_order`), and explicit default boot input
+     (`alvidaa_boot_input`). (`alvidaa_clock_12h` and OLED drifting idle clock
+     are included in this pass.)
+   - **Port from Lane 4 → Lane 3 (`native-alvidaa.js`):** the in-UI App Groups
+     editor (`alvidaa_groups` create/rename/membership/delete), which already
+     shares the same preference schema.
+   - **Retire legacy on-TV Node (`phoenix`) supervisor scripts** once Group 3
+     is hardware-verified and trials migrate to `alvidaa-supervisor`.
 
 ## Where collaboration would help most
 

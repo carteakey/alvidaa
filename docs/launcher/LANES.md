@@ -1,10 +1,13 @@
 # The two launcher lanes
 
-alvidaa now maintains **two independent delivery paths** for the same
-launcher UX. Both are live and both must keep working: Lane 1 is the safe,
-reversible, unrooted path (the product lane — any VIDAA set of this
-generation can run it); Lane 2 is the rooted, fully self-contained path
-(the 2.0 end state — the TV becomes a standalone appliance).
+alvidaa maintains **independent delivery lanes** for the same launcher UX.
+Lanes 1 and 2 are the browser/watcher lanes documented in detail below; **Lane 3**
+(`tools/launcher-host/IMPLEMENTATIONS.md`) is the current rooted default (replacing
+`/Launcher` inside stock `hisenseUI` / `SystemUI` across verified models); and
+**Lane 4** ([DIRECTFB-NATIVE-LAUNCHER.md](DIRECTFB-NATIVE-LAUNCHER.md)) is the
+experimental standalone C++/GLES3 backend (`backends/directfb-launcher/`, currently
+55A7KAU / MTK9602) that stops `hisenseUI` completely. Both unrooted (Lane 1) and
+rooted (Lane 3 default, Lane 4 experimental) paths must keep working.
 
 Owned by the launcher lane; the root plumbing underneath Lane 2 is recorded
 in `docs/models/50A51HUV/09.01O.P0813/findings/` and LAUNCHER_V2.md.

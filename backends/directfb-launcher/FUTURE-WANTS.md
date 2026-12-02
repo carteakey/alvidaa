@@ -89,3 +89,52 @@ First step is a two- to three-day spike: one QML screen with the dock and
 apps grid, running on the TV, with startup time, memory and frame time
 measured. Decide after that. Do it after the current UI bugs are closed; the
 logic underneath is the same either way.
+
+## Compressed on-disk assets (~47.4 MiB -> <8 MiB on `/var/local`) (2026-12-02)
+
+`install-standalone.py plan` currently stages ~47.4 MiB on `/var/local`,
+dominated by pre-expanded raw `.rgba` wallpaper (`1920x1080x4` ~= 8.3 MiB) and
+icon rasters. On 337 MiB `/var/local` partitions (where YouTube's cache alone
+takes ~21 MiB), keeping a 32 MiB free-space reserve gets tight quickly.
+
+Target: store static backdrops and device/door art as compressed PNG/JPEG on
+flash and decode on load (or into `/dev/shm` tmpfs) so persistent flash usage
+drops under ~8 MiB.
+
+## Model-profile abstraction & second SoC/engine validation (MTK9618 / MTK9655) (2026-12-02)
+
+`backends/directfb-launcher/` currently pins 55A7KAU (`V0000.09.09O.P1015`,
+MTK9602 / `hisenseUI`) constants directly in C++ (`secure_exec` SHA-256, stock
+JS SHA-256s, UIDs `311`/`313`, GIDs `3010`/`3013`/`3016`, `/opt/hisenseUI/*`,
+`application-config-eu-au.ini` hotkeys). Most rooted units in
+`docs/research/inventory.json` run MTK9618 or MTK9655 with `SystemUI`
+(`/APPS/pkgs/tv.vidaa.app.operationui/...`, UID/GID `305:909`, mixed armhf and
+aarch64 userlands).
+
+Target: factor build/model constants into a `models.json`-style profile and
+validate whether DirectFB/Fusion/Mali contracts transfer to MTK9618 or MTK9655
+before promoting Lane 4 as the default rooted launcher.
+
+## Temporary stock TV Settings escape hatch (2026-12-02)
+
+Because `hisenseUI` is stopped, Network/Wi-Fi, Bluetooth, Channel tuning,
+Parental/PIN, System/Language, Dolby Atmos, and `hisenseUI`-hosted apps are
+unavailable or read-only natively. Adding a supervisor-mediated *"Open stock TV
+Settings (temporary)"* action (restore `hisenseUI` on demand, return to Lane 4
+when done or on next Home/stop) makes daily driving practical without SSH.
+
+## Lane 3 (`native-alvidaa.js`) UI & preference parity (2026-12-02)
+
+`alvidaa/shell.cpp` forked from `native-alvidaa.js` commit `28e771c8`.
+`alvidaa_clock_12h` and OLED burn-in-safe drifting idle clock have landed;
+remaining items to bring Lane 4 to full feature parity with Lane 3:
+
+- Curated gallery backdrops (`Nordic Fjord`, `Obsidian Waves`, `Minimal Dark`)
+  plus in-UI `alvidaa_wallpaper` switcher.
+- 16 studio hardware & door PNGs (`tools/launcher-host/input-art/png/*`)
+  replacing the older 8 monochrome SVGs.
+- Input management preferences: `alvidaa_hidden_inputs`, `alvidaa_input_order`,
+  and explicit default boot input (`alvidaa_boot_input`).
+- Retire legacy on-TV Node (`phoenix`) supervisor scripts (`takeover.cjs`,
+  `native_service.cjs`, etc.) once Group 3 (`alvidaa-supervisor`) is
+  hardware-verified on 55A7KAU and trials migrate over.
