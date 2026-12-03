@@ -292,29 +292,33 @@
     {
       "id": "09.60W.Q0612 (EU_A)",
       "model": "43E7DS (43Q60SEVS_02, serial type 43E7SE)",
-      "region": "EU_A (DEU)",
+      "region": "EU_A (DEU); EU_A (ITA)",
       "soc": "MTK9603",
       "vidaa_os": "U09.60",
       "transport_protocol": "?",
       "browser": "Chromium 111 \"odin\" (multi-shell UAs: WebExplorer/1.2.8, SurfMaster/7.0.0, Weblayer, NetSurfer)",
       "build_date": "2026-06-12",
       "tested_by": [
-        "gh:ryjr2ddznn-lab"
+        "gh:ryjr2ddznn-lab",
+        "gh:mattiacolombomc"
       ],
       "capabilities": {
         "pairing": "working",
         "launcher": "working",
-        "file_bridge_traversal": "closed",
+        "native_home": "working",
+        "file_bridge_traversal": "open",
         "file_bridge_write": "gated",
         "identity_gate": "working",
         "euladpp_untar": "untested",
         "devtools_forge": "untested",
         "root": "achieved",
-        "notes": "Pairing required the TV's real Wi-Fi MAC (a placeholder/random MAC is silently rejected at the MQTT layer; TLS completes but auth fails). self-install lane verified blocked: HiUtils fileWrite on websdk/Appinfo.json -> 503 'client request permission check error, please check appconfig' (fileRead ret=true returned {\"AppInfo\":[]}, unchanged after failed write). launcher end-to-end verified via Mac-side custom-app fallback + home-state transition broadcasts; gettvstate does NOT answer on this build (state stays null; only transition broadcasts + periodic sourcelist push), re-launching an identical custom app is deduped and needs a URL variant (?v=2). fileRead is a strict /APPS/ path joiner (no escape found). Bridge surface from a plain http page: 108 platform names on window, 85 Hisense_Get* callable; GetDeviceCode masked '000000' in page scope; getter error paths accept injected text -> read/oracle primitive only, no write privilege. Root: the browser file bridge stayed closed; the write primitive is the FaaS fetcher (basic/fetcher fetchFile, uid 314), which is a different surface from file_bridge_write. 'Architecture: mtk9603' read from the device's own opkg.conf, not from model docs; opkg status DB at /APPS/pkgs/opkgmeta/status. Persistence: a two-file service in an already-rw vendor package plus one serviceList.json entry, run by the vendor service manager at every boot as uid 314 (proven across a power-cycle). Model guide: docs/models/43Q60SEVS/V0000.09.60W.Q0612/."
+        "notes": "Pairing required the TV's real Wi-Fi MAC (a placeholder/random MAC is silently rejected at the MQTT layer; TLS completes but auth fails). self-install lane verified blocked: HiUtils fileWrite on websdk/Appinfo.json -> 503 'client request permission check error, please check appconfig' (fileRead ret=true returned {\"AppInfo\":[]}, unchanged after failed write). launcher end-to-end verified via Mac-side custom-app fallback + home-state transition broadcasts; gettvstate does NOT answer on this build (state stays null; only transition broadcasts + periodic sourcelist push), re-launching an identical custom app is deduped and needs a URL variant (?v=2). fileRead is a strict /APPS/ path joiner for a string path; a one-element array path reads outside /APPS as uid 314 (second unit, ITA; findings/01). Bridge surface from a plain http page: 108 platform names on window, 85 Hisense_Get* callable; GetDeviceCode masked '000000' in page scope; getter error paths accept injected text -> read/oracle primitive only, no write privilege. Root: the browser file bridge stayed closed; the write primitive is the FaaS fetcher (basic/fetcher fetchFile, uid 314), which is a different surface from file_bridge_write. 'Architecture: mtk9603' read from the device's own opkg.conf, not from model docs; opkg status DB at /APPS/pkgs/opkgmeta/status. Persistence: a two-file service in an already-rw vendor package plus one serviceList.json entry, run by the vendor service manager at every boot as uid 314 (proven across a power-cycle). Model guide: docs/models/43Q60SEVS/V0000.09.60W.Q0612/. Second unit (EU_A/ITA, 2026-12-03, gh:mattiacolombomc): chain replicated; superwatch answers 605 to uid 0 and 0 to uid 314; root re-armed at every boot by the serviceList service re-sending 83/82 (four supervised reboots); native Home via the 75U8QTUK port; see findings/01-second-unit-ita.md."
       },
       "capability_detail": {
         "identity_gate": "The gate blocks the websdk self-install (fileWrite on websdk/Appinfo.json -> 503); the FaaS fetcher write route is not gated.",
-        "root": "The IPK postinst runs as uid 0 (13 installs observed). No Dropbear ships on this build, so persistence comes from the vendor service manager: a two-file service in an already-rw vendor package plus one serviceList.json entry, run at every boot as uid 314 and proven across a power-cycle."
+        "root": "The IPK postinst runs as uid 0 (13 installs observed). No Dropbear ships on this build, so persistence comes from the vendor service manager: a two-file service in an already-rw vendor package plus one serviceList.json entry, run at every boot as uid 314 and proven across a power-cycle. Second unit (ITA): the same service re-sends superwatch 83/82 at boot, so the postinst runs as uid 0 on every power-on without a click (about 45 s after reboot; four supervised reboots).",
+        "file_bridge_traversal": "String paths are confined to /APPS ('../' -> invalid path). A one-element array path (path: [\"../proc/uptime\"]) reads outside /APPS as uid 314; read-only. Measured on the ITA unit.",
+        "native_home": "Free My TV 75U8QTUK port built against this unit's operationui CHB app.js (stock sha256 5c9e0aea…); SDK contracts identical to 75U8QTUK incl. module id 740m. Owner-verified with HAL screenshots on the ITA unit, survives reboots; needs the compiled_js/uncompiled_js cache reset."
       }
     },
     {

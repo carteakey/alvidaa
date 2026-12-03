@@ -15,6 +15,12 @@ unit's owner, in the standard research frame: verified boot untouched, no
 writes to read-only mounts, no `/OAD`, every state change reversible, and the
 teardown plan written before the first command.
 
+**Second unit.** The chain was replicated on a second `43Q60SEVS_02` (country
+`ITA`) in December 2026, which also measured an array-path `fileRead` outside
+`/APPS`, superwatch's refusal of uid-0 callers, root re-armed at every boot by
+the service below, and the native Home built from the 75U8QTUK port. See
+[findings/01](findings/01-second-unit-ita.md).
+
 **Independence note.** This work was discovered and verified in parallel to the
 concurrent `75UR9S / Q0624` report but with no shared input — the convergence
 on the same ipk-post-install root chain is therefore an independent
