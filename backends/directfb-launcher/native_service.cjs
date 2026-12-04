@@ -6,16 +6,41 @@
 // Legacy embedded Plex supervision has no relative-module loader. Resolve the
 // new profile module only when an explicitly supplied profile needs it.
 const appProfiles = () => require('./native_app_profile.cjs');
+// Model record rule shared with model_record.hpp: required keys hold simple
+// identifier strings; unknown keys are tolerated only with a simple name and a
+// scalar value and are dropped; duplicates, escapes and nesting are refused.
+const RECORD_MEMBER = /^[ \t\r\n]*"([A-Za-z0-9_.-]{1,64})"[ \t\r\n]*:[ \t\r\n]*("[^"\x00-\x1f]{0,256}"|true|false|null|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)[ \t\r\n]*(,|$)/;
 function decode(hex, keys) {
   if (typeof hex !== 'string' || hex.length > 2048 || hex.length % 2 || !/^[0-9a-f]+$/.test(hex)) throw new Error('invalid model encoding');
-  const text = Buffer.from(hex, 'hex').toString('utf8');
-  let value;
-  try { value = JSON.parse(text); } catch { throw new Error('invalid model JSON'); }
-  if (!value || Array.isArray(value) || Object.keys(value).sort().join(',') !== keys.slice().sort().join(',')) throw new Error('unknown model schema');
-  for (const key of keys) if (typeof value[key] !== 'string' || value[key].length > 128 || !/^[\w.-]*$/.test(value[key])) throw new Error('invalid model field');
-  // These schemas contain only simple identifiers. Reject duplicate keys and
-  // escapes rather than letting JSON.parse silently choose one interpretation.
-  if (text.replace(/\s+/g, '') !== JSON.stringify(value)) throw new Error('ambiguous model object');
+  const bytes = Buffer.from(hex, 'hex');
+  const text = bytes.toString('utf8');
+  if (!Buffer.from(text, 'utf8').equals(bytes)) throw new Error('invalid model encoding');
+  if (text.includes('\\')) throw new Error('ambiguous model object');
+  const outer = /^[ \t\r\n]*\{([\s\S]*)\}[ \t\r\n]*$/.exec(text);
+  if (!outer) throw new Error('invalid model JSON');
+  const strings = new Map(), seen = new Set();
+  let rest = outer[1];
+  if (!/^[ \t\r\n]*$/.test(rest)) {
+    for (;;) {
+      const m = RECORD_MEMBER.exec(rest);
+      if (!m || seen.has(m[1]) || seen.size >= 16) throw new Error('unknown model schema');
+      seen.add(m[1]);
+      if (m[2][0] === '"') {
+        const str = m[2].slice(1, -1);
+        if (Buffer.byteLength(str) > 256) throw new Error('oversized model string');
+        strings.set(m[1], str);
+      }
+      rest = rest.slice(m[0].length);
+      if (m[3] === '') break;
+      if (/^[ \t\r\n]*$/.test(rest)) throw new Error('invalid model JSON');
+    }
+  }
+  const value = {};
+  for (const key of keys) {
+    const field = strings.get(key);
+    if (typeof field !== 'string' || field.length > 128 || !/^[\w.-]*$/.test(field)) throw new Error('invalid model field');
+    value[key] = field;
+  }
   return value;
 }
 const uint = n => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff;

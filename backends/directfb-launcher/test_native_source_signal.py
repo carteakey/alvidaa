@@ -181,7 +181,7 @@ class NativeSourceSignalTests(unittest.TestCase):
             src.write_text(RENDER_TEST)
             subprocess.run(
                 ['c++', '-std=c++11', *defines, '-O1', '-Wall', '-Wextra', '-Werror',
-                 *includes, *flags, str(src), *objects, *libs, *gl_libs, '-ldl', '-lm', '-lpthread', '-o', str(bin_path)],
+                 *includes, *flags, str(src), *objects, *libs, *gl_libs, '-lz', '-ldl', '-lm', '-lpthread', '-o', str(bin_path)],
                 check=True, timeout=60,
             )
             subprocess.run([str(bin_path), str(assets), str(state)], check=True, timeout=30)

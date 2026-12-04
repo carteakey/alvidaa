@@ -38,10 +38,81 @@ int alvidaa_loader_prepare_client(void);
 #include <unistd.h>
 
 using namespace hs::appmanager;
-static const gid_t graphics_groups[]={3010,3013};
-static bool graphics_device_matches(unsigned index,const struct stat& device) {
+static const gid_t graphics_groups[] __attribute__((unused))={3010,3013};
+static bool __attribute__((unused)) graphics_device_matches(unsigned index,const struct stat& device) {
     return index<2&&S_ISCHR(device.st_mode)&&device.st_uid==0&&
            device.st_gid==graphics_groups[index]&&(device.st_mode&0060)==0060;
+}
+// The UI keeps only the groups of these root-owned, group-rw graphics nodes, found
+// by probing what exists (never stock's admin caps, never a per-model gid list).
+// MTK9602: fusion 3010, fb 3013, mali 3016. MTK9655 (rtype-cpu): dfb 3038, mali;
+// DirectFBCreate needs the fusion shm file (root:mi 3010 0660) and surface Lock
+// maps dmabufs through /dev/iommu_mtkd (root:iommu 3037). Those two "extra" nodes are
+// probed only when the profile is mtk9655-systemui (ALVIDAA_EXTRA_GRAPHICS_NODES=1),
+// so other models keep exactly the fusion0/fb0/mali0 groups.
+struct GraphicsNode { const char* path; bool regular_file; bool required; bool invalid_is_fatal; bool extra; };
+static const char graphics_shm_dir[]="/dev/shm/shm_tmp";
+static const GraphicsNode graphics_nodes[]={
+    {"/dev/fusion0",false,true,true,false},
+    {"/dev/fb0",false,false,true,false},
+    {"/dev/mali0",false,false,false,false},
+    {"/dev/iommu_mtkd",false,false,false,true},
+    {"/dev/shm/shm_tmp/fusion.0",true,false,false,true},
+};
+static constexpr size_t graphics_node_count=sizeof(graphics_nodes)/sizeof(graphics_nodes[0]);
+// Extra nodes must also not be world-writable. The tmpfs file must have one link (no
+// hard link of some other root file) in a root-owned directory that others cannot
+// write, or can only write with the sticky bit set (so they cannot replace root's file).
+static bool graphics_node_valid_gid(const struct stat& node,const GraphicsNode& spec,
+                                    const struct stat* shm_dir,gid_t& gid_out) {
+    if(!(spec.regular_file?S_ISREG(node.st_mode):S_ISCHR(node.st_mode))||node.st_uid!=0||node.st_gid<100||
+       (node.st_mode&0060)!=0060)return false;
+    if(spec.extra&&((node.st_mode&0002)||node.st_gid!=(spec.regular_file?3010u:3037u)))return false;
+    if(spec.regular_file&&(node.st_nlink!=1||!shm_dir||!S_ISDIR(shm_dir->st_mode)||shm_dir->st_uid!=0||
+       ((shm_dir->st_mode&0022)&&!(shm_dir->st_mode&S_ISVTX))))return false;
+    gid_out=node.st_gid;
+    return true;
+}
+// nodes[i] is the lstat of graphics_nodes[i], or null when the node is absent; shm_dir is
+// the lstat of graphics_shm_dir or null. Extra nodes count only when extra_nodes is set.
+static bool resolve_graphics_groups(const struct stat* const nodes[graphics_node_count],bool extra_nodes,
+                                    const struct stat* shm_dir,gid_t out[graphics_node_count],size_t& count) {
+    count=0;
+    for(size_t i=0;i<graphics_node_count;++i){
+        gid_t gid=0;
+        if(graphics_nodes[i].extra&&!extra_nodes)continue;
+        if(!nodes[i]){if(graphics_nodes[i].required)return false;continue;}
+        if(!graphics_node_valid_gid(*nodes[i],graphics_nodes[i],shm_dir,gid)){
+            if(graphics_nodes[i].invalid_is_fatal)return false;
+            continue;
+        }
+        bool seen=false;
+        for(size_t j=0;j<count;++j)seen=seen||out[j]==gid;
+        if(!seen)out[count++]=gid;
+    }
+    return count>0;
+}
+// Arrow keys delivered only through APM KeyArrive (MTK9655, profile apmArrowKeys).
+static bool apm_arrow_keys=false;
+// App statuses the idle check treats as not owning the screen besides stopped/failed:
+// "target:status" entries from the profile's residentIdleStatus (MTK9655 with
+// SystemUI gone: browser:background, AirPlayBridge:paused).
+static std::string resident_idle_status;
+static bool idle_app_status(const char* target,const std::string& value) {
+    if(value=="stopped"||value=="failed")return true;
+    const std::string entry=std::string(target)+":"+value;
+    size_t pos=0;
+    while(pos<=resident_idle_status.size()){
+        size_t comma=resident_idle_status.find(',',pos);
+        if(comma==std::string::npos)comma=resident_idle_status.size();
+        if(resident_idle_status.compare(pos,comma-pos,entry)==0&&comma-pos==entry.size())return true;
+        pos=comma+1;
+    }
+    return false;
+}
+static const char* resolve_process_name(const char* preferred) {
+    if(preferred&&!strcmp(preferred,"SystemUI"))return "SystemUI";
+    return "hisenseUI";
 }
 static volatile sig_atomic_t stopping;
 static bool navigation_only=false;
@@ -331,6 +402,9 @@ public:
         case DIKS_ENTER:case DIKS_OK:case DIKS_SELECT:
         case DIKS_BACK:case DIKS_HOME:case DIKS_EXIT:case DIKS_ESCAPE:
             return input(event,KeyPath::Apm)?0:-1;
+        case DIKS_CURSOR_UP:case DIKS_CURSOR_DOWN:case DIKS_CURSOR_LEFT:case DIKS_CURSOR_RIGHT:
+            // MTK9655 (rtype-cpu): arrows never arrive as DirectFB window events.
+            return apm_arrow_keys&&input(event,KeyPath::Apm)?0:-1;
         default:return -1;
         }
     }
@@ -444,13 +518,17 @@ static bool settings_trial_gesture=false;
 static bool native_hotkey_volume=false;
 static bool native_settings_physical(void*,native_settings::Contract id) {
     const auto* descriptor=native_settings::descriptor(id);
-    if(!descriptor||(descriptor->legacy<0&&!native_settings::pictureSoundScalar(id)))return false;
+    if(!descriptor)return false;
+    const bool isScalar=descriptor->legacy>=0||native_settings::pictureSoundScalar(id)||native_settings::systemCecAccessibilityScalar(id);
+    const bool isWorkflow=native_settings::inputLockContract(id)||native_settings::networkWorkflowContract(id)||native_settings::bluetoothWorkflowContract(id);
+    if(!isScalar&&!isWorkflow)return false;
     native_settings_ownership();
     // The trial's single step is a supervised test input, not physical remote evidence.
     if(settings_trial)return settings_trial_gesture&&native_settings_owned&&id==native_settings::Contract::Volume;
     if(navigation_only||plex_trial)return false;
     if(native_hotkey_volume&&(id==native_settings::Contract::Volume||id==native_settings::Contract::Mute))
         return native_settings_owned;
+    if(isWorkflow)return native_settings_owned&&native_current_key==LAUNCH_SELECT;
     // Select confirms a reviewed value. Left/Right is the stock-style immediate
     // step, reachable only from an admitted scalar/choice row (Controller::step).
     return native_settings_owned&&(native_current_key==LAUNCH_SELECT||native_current_key==LAUNCH_LEFT||native_current_key==LAUNCH_RIGHT);
@@ -498,6 +576,18 @@ static bool native_source_select(const char* id,bool owned) {
     if(!selected)alvidaa_ui_resume(native_ui);
     return selected;
 }
+// Temporary stock TV Settings escape hatch (Action::Settings, kind 2). Same
+// physical-gesture, owned Drawing, settings-quiescence, UI suspension and
+// ui_gate barriers as apps/sources; emits a bounded request on FD 3 and stops
+// the UI cleanly so the root supervisor restores stock hisenseUI until return.
+static bool native_stock_settings_handoff(bool owned) {
+    if(!native_gesture||!owned)return false;
+    if(!native_settings_ownership()||!alvidaa_ui_suspend(native_ui))return false;
+    if(!ui_gate.select(session->generation(),native_gesture,now_ms(),owned)){alvidaa_ui_resume(native_ui);return false;}
+    if(dprintf(3,"{\"stage\":\"stock-settings-request\",\"generation\":%u}\n",session->generation())<0){stopping=1;return false;}
+    stopping=1;
+    return true;
+}
 static int native_action(void*,int kind,const char* id,int physical) {
     if(navigation_only)return 0;
     if(plex_trial&&(kind!=0||!id||trial_app!=id||!native_gesture||session->generation()!=1))return 0;
@@ -506,6 +596,7 @@ static int native_action(void*,int kind,const char* id,int physical) {
     bool owned=native_ui&&session&&session->state()==NativeSession::Drawing&&application->focused()&&!application->cancelled();
     if(!physical||!owned||!id)return 0;
     if(kind==1)return native_source_select(id,owned)?1:0;
+    if(kind==2&&strcmp(id,"stock-settings")==0)return native_stock_settings_handoff(owned)?1:0;
     // Scalar writes must use the qualified settings adapter, never send-status-only legacy calls.
     if(kind!=0||!native_gesture||strnlen(id,81)>80)return 0;
     const std::string route=model_service?model_service->ui_route(id):(strcmp(id,"42")==0?"42":"");
@@ -1230,6 +1321,8 @@ template<class T> static T graphics_symbol(void* library,const char* name) {
 static DFBResult create_graphics(IDirectFB** dfb) {
     *dfb=nullptr;
     void* library=dlopen("/mslib/libdirectfb-1.4.so.0.2.0",RTLD_NOW|RTLD_GLOBAL);
+    if(!library)library=dlopen("/vendor/lib/directfb/libdirectfb-1.4.so.0.2.0",RTLD_NOW|RTLD_GLOBAL);
+    if(!library)library=dlopen("libdirectfb-1.4.so.0",RTLD_NOW|RTLD_GLOBAL);
     if(!library){report("graphics-load-failed");return DFB_FAILURE;}
     auto version=graphics_symbol<const char*(*)(unsigned,unsigned,unsigned)>(library,"DirectFBCheckVersion");
     auto init=graphics_symbol<DFBResult(*)(int*,char***)>(library,"DirectFBInit");
@@ -1285,28 +1378,35 @@ int main(int argc,char** argv) {
     }
     pid_t parent=getppid();if(parent<=1||geteuid()!=0)return 125;
     struct rlimit core={0,0};if(setrlimit(RLIMIT_CORE,&core))return 125;
-    // The stock launcher belongs to fusion (3010). Clearing every group makes
-    // /dev/fusion0 (root:3010, 0660) inaccessible even while stock UI is alive.
-    // The next traced failure was /dev/fb0 EACCES (root:3013, 0660).
-    // Keep these two verified device groups, not stock's administrative caps.
+    // Keep the groups of the verified graphics nodes (graphics_nodes), never stock's admin caps.
+    gid_t groups[graphics_node_count]={};size_t group_count=0;
     if(!check){
-        const char* devices[]={"/dev/fusion0","/dev/fb0"};
-        for(unsigned i=0;i<2;++i){struct stat device={};if(lstat(devices[i],&device)||!graphics_device_matches(i,device))return 125;}
+        const bool extra_nodes=getenv("ALVIDAA_EXTRA_GRAPHICS_NODES")&&!strcmp(getenv("ALVIDAA_EXTRA_GRAPHICS_NODES"),"1");
+        struct stat node_stats[graphics_node_count]={},shm_dir_stat={};
+        const struct stat* nodes[graphics_node_count]={};
+        for(size_t i=0;i<graphics_node_count;++i){
+            if(graphics_nodes[i].extra&&!extra_nodes)continue;
+            if(!lstat(graphics_nodes[i].path,&node_stats[i]))nodes[i]=&node_stats[i];
+            else if(graphics_nodes[i].invalid_is_fatal&&errno!=ENOENT)return 125;
+        }
+        const bool shm_dir_found=extra_nodes&&!lstat(graphics_shm_dir,&shm_dir_stat);
+        if(!resolve_graphics_groups(nodes,extra_nodes,shm_dir_found?&shm_dir_stat:nullptr,groups,group_count))return 125;
     }
-    // The Mali driver node is root:mali (3016, 0660); stock hisenseUI holds that group.
-    // The launcher is GPU-only: always keep group 3016 when /dev/mali0 matches. Without it
-    // eglInitialize fails (TV trial fmtv-20261201T051511Z) and the UI exits with the error.
-    gid_t groups[3]={graphics_groups[0],graphics_groups[1],3016};size_t group_count=2;
-    struct stat mali={};
-    if(!check&&!lstat("/dev/mali0",&mali)&&S_ISCHR(mali.st_mode)&&mali.st_uid==0&&
-       mali.st_gid==3016&&(mali.st_mode&0060)==0060)group_count=3;
+    apm_arrow_keys=getenv("ALVIDAA_APM_ARROWS")&&!strcmp(getenv("ALVIDAA_APM_ARROWS"),"1");
+    if(const char* resident=getenv("ALVIDAA_RESIDENT_IDLE"))
+        if(strlen(resident)<=256)resident_idle_status=resident;
     if(setgroups(check?0:group_count,check?nullptr:groups)||setgid(311)||setuid(311))return 125;
     __user_cap_header_struct cap_header={_LINUX_CAPABILITY_VERSION_3,0};
     __user_cap_data_struct caps[2]={};
     if(syscall(SYS_capget,&cap_header,caps)||caps[0].effective||caps[1].effective)return 125;
     if(!check)report("uid311-graphics-groups-no-effective-capabilities");
     if(prctl(PR_SET_PDEATHSIG,SIGKILL)||getppid()!=parent||prctl(PR_SET_NO_NEW_PRIVS,1,0,0,0))return 125;
-    if(prctl(PR_SET_NAME,(check||graphics_check)?"alvidaa-check":"hisenseUI",0,0,0))return 125;
+    const char* proc_name=resolve_process_name(getenv("ALVIDAA_PROC_NAME"));
+    if(prctl(PR_SET_NAME,(check||graphics_check)?"alvidaa-check":proc_name,0,0,0))return 125;
+    if(const char* hk_cfg=getenv("ALVIDAA_HOTKEY_CONFIG")){
+        const size_t hk_count=native_hotkeys::load_apm_ini_file(hk_cfg);
+        if(dprintf(3,"{\"stage\":\"hotkey-config-loaded\",\"count\":%u}\n",unsigned(hk_count))<0)stopping=1;
+    }
     if(!alvidaa_loader_prepare_client())return 125;
     struct sigaction sa={};sigemptyset(&sa.sa_mask);sa.sa_handler=deadline;
     if(sigaction(SIGALRM,&sa,nullptr))return 125;
@@ -1321,16 +1421,23 @@ int main(int argc,char** argv) {
     if(firmware_mode&&!capture_routes)return 125;
     boost::shared_ptr<TrialApplication> concrete(new TrialApplication);
     boost::shared_ptr<AppInterface> app=concrete;application=concrete.get();
-    for(const char* lib:{"/usr/local/lib/libframe.so","/usr/local/lib/libcsp-lmq-r2tcp.so","/usr/local/lib/libapp-manager-client.so"})
+    for(const char* lib:{"/usr/local/lib/libframe.so","/usr/local/lib/libapp-manager-client.so"})
         if(!dlopen(lib,RTLD_NOW|RTLD_GLOBAL)){report("load-failed");_exit(125);}
+    const auto queue_pref=native_model_abi::parse_queue_preference(getenv("ALVIDAA_IPC_QUEUE"));
+    const auto queue_family=native_model_abi::open_queue_library(queue_pref);
+    if(queue_family==native_model_abi::QueueFamily::Unknown){report("load-failed");_exit(125);}
+    const auto queue=native_model_abi::resolve_queue(native_model_abi::default_resolve,nullptr,queue_family);
+    if(!queue.valid()){report("ipc-transport-failed");_exit(125);}
+    if(dprintf(3,"{\"stage\":\"ipc-transport\",\"queue\":\"%s\"}\n",queue.family_name)<0)stopping=1;
     load_symbol<void(*)()>("cspOsalInitOnce")();load_symbol<void(*)()>("cspOsalInitThread")();load_symbol<void(*)()>("cspDebugInit")();
-    alignas(8) unsigned char proxy[0x1078]={},process[8]={};
+    // 0x2000-byte placement buffer gives headroom above MTK9602's 0x1078 lmq::Proxy for MTK9655 kmq::Proxy.
+    alignas(8) unsigned char proxy[0x2000]={},process[8]={};
     const std::string host("127.0.0.1"),port("12321"),name("launcher");
-    load_symbol<void(*)(void*,const std::string&,const std::string&,bool)>("_ZN3lmq2r23tcp5ProxyC1ERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEESA_b")(proxy,host,port,false);
-    if(load_symbol<int(*)(void*)>("_ZN3lmq2r23tcp5Proxy10initializeEv")(proxy))_exit(126);
-    void* server=load_symbol<void*(*)(void*)>("_ZN3lmq2r23tcp5Proxy9getServerEv")(proxy);if(!server)_exit(126);
+    queue.proxy_ctor(proxy,host,port,false);
+    if(queue.proxy_init(proxy))_exit(126);
+    void* server=queue.proxy_get_server(proxy);if(!server)_exit(126);
     load_symbol<void(*)(void*)>("_ZN5frame7Process11getInstanceEv")(process);
-    load_symbol<void(*)(void*,void*)>("_ZN5frame7Process12setLmqServerEP17_lmqServer_struct")(process,server);
+    queue.process_set_server(process,server);
     load_symbol<void(*)(void*)>("_ZN5frame7Process5spawnEv")(process);
     load_symbol<void(*)()>("_ZN2hs9apmclient14ApmClientProxy21CreateAppManagerProxyEv")();
     void* client=load_symbol<void*(*)()>("_ZN2hs9apmclient16AppManagerClient11getInstanceEv")();if(!client)_exit(126);
@@ -1418,7 +1525,7 @@ int main(int argc,char** argv) {
                     capture_route("app-status",target,value,std::to_string(status));
                     // "failed" is also not running: the TV reported browser/failed in
                     // owner session fmtv-20261118T093824Z and refused every app.
-                    idle=idle&&status==0&&(value=="stopped"||value=="failed");
+                    idle=idle&&status==0&&idle_app_status(target,value);
                 }
                 return idle&&!stopping;
             });
@@ -1438,6 +1545,13 @@ int main(int argc,char** argv) {
     settings_qualification.serializedWorkerReads=true;
     settings_qualification.legacyScalarObservedWrites=true;
     settings_qualification.pictureSoundScalarObservedWrites=true;
+    settings_qualification.systemCecAccessibilityScalarObservedWrites=true;
+    settings_qualification.inputLockWrites=true;
+    settings_qualification.networkWorkflows=true;
+    settings_qualification.bluetoothWorkflows=true;
+    settings_qualification.resetWorkflows=true;
+    settings_qualification.tuningWorkflows=true;
+    settings_qualification.eagerCapabilityDiscovery=true;
     std::unique_ptr<NativeSettingsRpc> settings_rpc;
     std::unique_ptr<SettingsAdapter> settings_owner;
     if((!navigation_only||settings_trial)&&!plex_trial&&model_service&&settings_qualification.serializedWorkerReads){

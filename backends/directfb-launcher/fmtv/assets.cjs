@@ -43,7 +43,7 @@ function prepareAssets(directory,{cjkDirectory=process.env.FMTV_CJK_FONT_DIR||pa
   try{
    if(name.endsWith('.svg'))copy('.input.png',execFileSync('rsvg-convert',['-w','256','-h','256'],{input:bytes,maxBuffer:4*1024*1024,timeout:5000}));
    else copy('.input.png',bytes);
-   execFileSync(converter,[input,path.join(directory,key+'.rgba'),'256','256'],{timeout:5000,stdio:'pipe'});
+   execFileSync(converter,['--compress',input,path.join(directory,key+'.rgba'),'256','256'],{timeout:5000,stdio:'pipe'});
   }finally{fs.rmSync(input,{force:true});}
  }
  const {buildLocales}=require('../../../tools/launcher-host/native-web-locale.cjs');

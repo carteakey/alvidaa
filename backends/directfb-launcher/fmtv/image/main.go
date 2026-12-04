@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"compress/zlib"
 	"encoding/binary"
 	"fmt"
 	"image"
@@ -17,6 +18,10 @@ import (
 )
 
 func convert(src, dest string, width, height int) error {
+	return convertFile(src, dest, width, height, false)
+}
+
+func convertFile(src, dest string, width, height int, compress bool) error {
 	if width < 1 || width > 1920 || height < 1 || height > 1080 {
 		return fmt.Errorf("invalid output dimensions")
 	}
@@ -38,6 +43,12 @@ func convert(src, dest string, width, height int) error {
 	if err != nil {
 		return err
 	}
+	if compress {
+		out, err = compressAsset(out)
+		if err != nil {
+			return err
+		}
+	}
 	tmp, err := os.CreateTemp(filepath.Dir(dest), ".rgba-")
 	if err != nil {
 		return err
@@ -55,6 +66,34 @@ func convert(src, dest string, width, height int) error {
 		return closeErr
 	}
 	return os.Rename(name, dest)
+}
+
+// compressAsset wraps a FRA1 image in FRA2 (12-byte header + zlib-compressed BGRA pixels)
+// when compression saves space, falling back to FRA1 otherwise so assets never grow.
+func compressAsset(fra1 []byte) ([]byte, error) {
+	if len(fra1) < 12 || string(fra1[:4]) != "FRA1" {
+		return nil, fmt.Errorf("invalid FRA1 payload")
+	}
+	var buf bytes.Buffer
+	zw, err := zlib.NewWriterLevel(&buf, zlib.BestCompression)
+	if err != nil {
+		return nil, err
+	}
+	if _, err = zw.Write(fra1[12:]); err != nil {
+		zw.Close()
+		return nil, err
+	}
+	if err = zw.Close(); err != nil {
+		return nil, err
+	}
+	if buf.Len() >= len(fra1)-12 {
+		return fra1, nil
+	}
+	out := make([]byte, 12+buf.Len())
+	copy(out, "FRA2")
+	copy(out[4:12], fra1[4:12])
+	copy(out[12:], buf.Bytes())
+	return out, nil
 }
 
 // The stream mode lets supervision pass bounded image bytes without granting
@@ -130,16 +169,22 @@ func main() {
 		}
 		return
 	}
-	if len(os.Args) != 5 {
-		fmt.Fprintln(os.Stderr, "image-asset INPUT OUTPUT MAX-WIDTH MAX-HEIGHT")
+	args := os.Args[1:]
+	compress := false
+	if len(args) == 5 && args[0] == "--compress" {
+		compress = true
+		args = args[1:]
+	}
+	if len(args) != 4 {
+		fmt.Fprintln(os.Stderr, "image-asset [--compress] INPUT OUTPUT MAX-WIDTH MAX-HEIGHT")
 		os.Exit(2)
 	}
-	w, e := strconv.Atoi(os.Args[3])
-	h, e2 := strconv.Atoi(os.Args[4])
+	w, e := strconv.Atoi(args[2])
+	h, e2 := strconv.Atoi(args[3])
 	if e != nil || e2 != nil {
 		os.Exit(2)
 	}
-	if err := convert(os.Args[1], os.Args[2], w, h); err != nil {
+	if err := convertFile(args[0], args[1], w, h, compress); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

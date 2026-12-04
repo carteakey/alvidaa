@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 #pragma once
+#include "model_record.hpp"
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -56,6 +58,15 @@ inline bool catalog_app_id(const std::string& id) {
     if(id.empty()||id.size()>16||id.find_first_not_of("0123456789")!=std::string::npos||id[0]=='0')return false;
     for(const char* native:{"42","1","2","3","4","16","38","188","190","193","2105","2359","165","364","365","370","44","34","206","369","1724","391"})if(id==native)return false;
     return true;
+}
+// Side-loaded web tile (Appinfo.json row with a non-numeric Id): "tile_" + Id,
+// [A-Za-z0-9_.-]{1,48}, not all digits. The root broker owns the Appinfo.json read
+// and the URL policy (sideLoadedTiles); see supervisor/app_profile.hpp.
+inline bool side_loaded_tile_id(const std::string& id) {
+    if(id.compare(0,5,"tile_")!=0||id.size()<6||id.size()>53)return false;
+    const std::string raw=id.substr(5);
+    if(raw.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-")!=std::string::npos)return false;
+    return raw.find_first_not_of("0123456789")!=std::string::npos;
 }
 inline bool valid(const Profile& p) {
     if(!catalog_app_id(p.appId))return false;
@@ -141,14 +152,18 @@ inline bool catalog_launch(const std::string& appId,const std::string& store,con
                            const std::string& configHex,const std::string& game,CatalogLaunch& out,const char** why=nullptr) {
     // why (optional): fixed diagnostic literal naming the failed check, never a value.
     auto fail=[&](const char* reason){if(why)*why=reason;return false;};
-    if(!catalog_app_id(appId))return fail("catalog-app");
+    const bool tile=side_loaded_tile_id(appId);
+    if(!catalog_app_id(appId)&&!tile)return fail("catalog-app");
     if(store.empty()||store.size()>3||store.find_first_not_of("0123456789")!=std::string::npos)return fail("catalog-store");
     if(game!="0"&&game!="1")return fail("catalog-game");
     CatalogLaunch value;value.appId=appId;value.isGameApp=game=="1";
     if(!engine(unsigned(std::stoul(store)),value.type,value.resolution))return fail("catalog-engine");
     if(!unhex(urlHex,2048,value.url))return fail("catalog-url-hex");
     if(!unhex(configHex,10240,value.appConfigs))return fail("catalog-config-hex");
-    if(value.url.compare(0,8,"https://")!=0||value.url.size()<=8)return fail("catalog-url-scheme");
+    // Store apps: https only. Tiles may also be file:/// pages or plain http (LAN by default, checked by the broker).
+    const bool https=value.url.compare(0,8,"https://")==0;
+    const bool tile_scheme=value.url.compare(0,8,"file:///")==0||value.url.compare(0,7,"http://")==0;
+    if((!https&&!(tile&&tile_scheme))||value.url.size()<=8)return fail("catalog-url-scheme");
     for(unsigned char c:value.url)if(c<=32||c==127)return fail("catalog-url-chars");
     out=std::move(value);return true;
 }
@@ -168,7 +183,7 @@ inline const NativeFamily* native_family(const std::string& id) {
     return nullptr;
 }
 // IDs the launcher may start: catalog browser apps or a native family (not Plex 42).
-inline bool launch_app_id(const std::string& id){return catalog_app_id(id)||native_family(id);}
+inline bool launch_app_id(const std::string& id){return catalog_app_id(id)||native_family(id)||side_loaded_tile_id(id);}
 // Stock builder key order for a launcher-bar start (startMethod LAUNCHER_*, pid
 // 206). sendCMD appends reason 4 (natives never set it) and starttime. No option,
 // AppConfigs, resolution, isGameApp or ExitBy. YouTube 3 sends the fixed Cobalt
@@ -198,13 +213,11 @@ inline bool native_launch(const std::string& appId,const std::string& urlHex,Nat
     }
     out=std::move(value);return true;
 }
-// Model schemas contain only identifier strings. Do not accept duplicate keys,
-// escapes or unknown fields (same conservative contract as native_service.cjs).
+// Model record holds key1=value1 and key2=value2 under the shared record rule
+// (model_record.hpp, same as the supervisor and native_service.cjs).
 inline bool pair(const std::string& json,const std::string& key1,const std::string& value1,
                  const std::string& key2,const std::string& value2) {
-    std::string compact;bool quoted=false;
-    for(char c:json){if(c=='"')quoted=!quoted;if(quoted||(c!=' '&&c!='\n'&&c!='\r'&&c!='\t'))compact+=c;}
-    return compact=="{"+quote(key1)+":"+quote(value1)+","+quote(key2)+":"+quote(value2)+"}"||
-        compact=="{"+quote(key2)+":"+quote(value2)+","+quote(key1)+":"+quote(value1)+"}";
+    std::map<std::string,std::string> fields;
+    return alvidaa_model_record::decode(json,{key1,key2},fields)&&fields[key1]==value1&&fields[key2]==value2;
 }
 }

@@ -16,6 +16,7 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+#include <zlib.h>
 
 #define WIDTH 1920
 #define HEIGHT 1080
@@ -745,7 +746,7 @@ static void free_temp_shapes(struct scene_cmd *cmds, size_t n) {
 
 /* ---- GL Callbacks & Scene Submission ---- */
 
-/* Hands the GPU the file buffer itself: FRA1 pixels are BGRA bytes, uploaded as they are. */
+/* Loads FRA1 (raw BGRA) or FRA2 (zlib-compressed BGRA) straight-alpha pixels for the GPU LRU. */
 static int gl_load_fra1_cb(void *ctx, const char *name, int is_photo,
                            const struct fmtv_gl_photo_sig *psig,
                            uint32_t *sw_out, uint32_t *sh_out,
@@ -761,19 +762,56 @@ static int gl_load_fra1_cb(void *ctx, const char *name, int is_photo,
  unsigned char *bytes = load(is_photo ? r->images : r->dir, name,
                              12u + (size_t)WIDTH * HEIGHT * 4u, &len);
  if (!bytes) return 0;
- if (len < 12 || memcmp(bytes, "FRA1", 4)) {
+ if (len < 12) {
+  free(bytes);
+  return -1;
+ }
+ int compressed = 0;
+ if (!memcmp(bytes, "FRA1", 4)) {
+  compressed = 0;
+ } else if (!memcmp(bytes, "FRA2", 4)) {
+  compressed = 1;
+ } else {
   free(bytes);
   return -1;
  }
  uint32_t sw = word(bytes + 4), sh = word(bytes + 8);
- if (!sw || !sh || sw > WIDTH || sh > HEIGHT || len != 12u + (size_t)sw * sh * 4u) {
+ if (!sw || !sh || sw > WIDTH || sh > HEIGHT) {
   free(bytes);
+  return -1;
+ }
+ size_t expected = (size_t)sw * (size_t)sh * 4u;
+ if (!compressed) {
+  if (len != 12u + expected) {
+   free(bytes);
+   return -1;
+  }
+  *sw_out = sw;
+  *sh_out = sh;
+  *buffer_out = bytes;
+  *pixels_out = bytes + 12;
+  return 1;
+ }
+ if (len <= 12u) {
+  free(bytes);
+  return -1;
+ }
+ unsigned char *raw = malloc(expected);
+ if (!raw) {
+  free(bytes);
+  return -1;
+ }
+ uLongf dest_len = (uLongf)expected;
+ int zrc = uncompress(raw, &dest_len, bytes + 12, (uLong)(len - 12u));
+ free(bytes);
+ if (zrc != Z_OK || dest_len != (uLongf)expected) {
+  free(raw);
   return -1;
  }
  *sw_out = sw;
  *sh_out = sh;
- *buffer_out = bytes;
- *pixels_out = bytes + 12;
+ *buffer_out = raw;
+ *pixels_out = raw;
  return 1;
 }
 

@@ -56,7 +56,7 @@ class NativeSettingsWorkflows(unittest.TestCase):
                                   ROOT / source, ROOT / 'alvidaa/shell.cpp',
                                   ROOT / 'alvidaa/c_api.cpp', ROOT / 'alvidaa/presentation.cpp', raster, gl_raster,
                                   '-o', binary, *(['-Wl,--wrap=write,--wrap=fsync,--wrap=renameat']
-                                                 if name == 'app-groups' else []), *flags, '-lm', '-ldl', '-lpthread'])
+                                                 if name == 'app-groups' else []), *flags, '-lz', '-lm', '-ldl', '-lpthread'])
                 self.run_command([binary, assets, state])
 
 

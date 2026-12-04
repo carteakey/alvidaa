@@ -173,6 +173,22 @@ test('strict model decoding rejects duplicate fields, escapes, invalid UTF8 and 
   const f = fixture(); f.event('prepare', '42'); f.snapshot(0, true, null); assert.equal(f.lines.at(-1), 'admit 1 0\n');
   const g = fixture(); g.event('prepare', '42'); g.snapshot(); g.event('state'); g.snapshot(0, true, null); assert.equal(g.lines.at(-1), 'cancel\n');
 });
+test('model records tolerate unknown flat scalar keys, the shared rule with model_record.hpp', () => {
+  const keys = ['sessionId', 'sourceName'];
+  // MTK9655 (rtype-cpu): the current-source record carries sourceStatus.
+  assert.deepEqual(decode(hex('{"sessionId":"1796349870282_NotUpdateLastSource","sourceName":"dmp","sourceStatus":"switched"}'), keys),
+    { sessionId: '1796349870282_NotUpdateLastSource', sourceName: 'dmp' });
+  assert.deepEqual(decode(hex('{"n":-1.5e3,"b":true,"z":null,"sessionId":"7","sourceName":"None","t":"any text: ok"}'), keys),
+    { sessionId: '7', sourceName: 'None' });
+  const record = (x) => `{"sessionId":"1","sourceName":"dmp",${x}}`;
+  assert.equal(decode(hex(record(`"x":"${'é'.repeat(128)}"`)), keys).sourceName, 'dmp');
+  for (const value of [record('\f"x":0'), record(`"x":"${'é'.repeat(129)}"`), '{"SessionId":"1","sourceName":"dmp"}', '{"sourceName":"dmp","sourceStatus":"switched"}',
+    '{"sessionId":"1","sourceName":"dmp","x":{"a":"b"}}', '{"sessionId":"1","sourceName":"dmp","x":[1]}',
+    '{"sessionId":"1","sourceName":"dmp","x":"a","x":"b"}', '{"sessionId":"1","sourceName":"dmp","a b":1}',
+    '{"sessionId":"1","sourceName":"dmp",}', '{"sessionId":1,"sourceName":"dmp"}', '{"sessionId":"1","sourceName":"dmp"} x']) {
+    assert.throws(() => decode(hex(value), keys), value);
+  }
+});
 test('refusal receipts are diagnostic and never fail a profile session', () => {
   const service = new NativeService(() => {}, { now: () => 100 });
   service.profile = {}; service.route = 'profile-route'; service.generation = 1; // Stand-in for a trusted profile.

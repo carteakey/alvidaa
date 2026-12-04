@@ -227,8 +227,12 @@ public:
             if (mal1 || mal2) return fail();
             int type = ex ? ex : hm;
             std::string key = ex ? "exit" : (hm ? "home" : "");
-            if (type == 1) exit_held_ = key;
-            if (type == 2 && !key.empty() && exit_held_ == key) {
+            // A release completes the press (MTK9602). MTK9655 never forwards a release
+            // while an app has focus but delivers every press twice, so a second press of
+            // the held key completes it too. A lone press still waits.
+            bool complete = !key.empty() && exit_held_ == key && (type == 1 || type == 2);
+            if (type == 1 && !complete) exit_held_ = key;
+            if (complete) {
                 exit_held_.clear();
                 exit_key_pending_ = true;
                 pump_app();
@@ -337,10 +341,42 @@ private:
 
     bool state_left(const std::string& cur_source, const std::string& cur_session,
                     const std::string& st_app_id, const std::string& st_status) const {
-        return state_rule() && current_.valid && status_.valid &&
-               current_.revision > active_revision_ && status_.revision > active_revision_ &&
-               resting_source(cur_source, cur_session) &&
-               is_our_app_status_id(st_app_id) && is_left_status(st_status);
+        if (!state_rule() || !current_.valid || !status_.valid || status_.revision <= active_revision_ ||
+            !is_our_app_status_id(st_app_id) || !is_left_status(st_status)) {
+            return false;
+        }
+        if (current_.revision > active_revision_ && resting_source(cur_source, cur_session)) return true;
+        // A browser app that closed itself (window.close(), exitByUser) reports "stopped", but
+        // without the stock home screen nothing moves the current source off our launch
+        // (MTK9655, rtype-cpu). The source still being our own launch is then a rest state.
+        return !catalog_app_.is_native && st_status == "stopped" && own_source(cur_source, cur_session);
+    }
+
+    // While our app runs the TV's single app-status record is also written by others: a
+    // background service reporting "stopped" (ambilight), or an app ours handed off to
+    // reporting while the current source is still our launch (DMP "started" for a stream
+    // given to the TV's player). Neither says anything about our app, so the broker keeps
+    // our app's last status (MTK9655, rtype-cpu). An app that really takes the screen
+    // moves the current source, and then the record is not foreign any more.
+    bool foreign_status(const std::string& st_app_id, const std::string& st_status,
+                        const std::string& cur_source, const std::string& cur_session) const {
+        return native_ && status_.valid && status_.has_value && is_our_app_status_id(status_.app_id) &&
+               !is_our_app_status_id(st_app_id) &&
+               (st_status == "stopped" || own_source(cur_source, cur_session));
+    }
+
+    void log_foreign_status(const std::string& st_app_id, const std::string& st_status) {
+        if (!cb_.log_json) return;
+        std::string key = "foreign " + st_app_id + " " + st_status;
+        if (wait_logged_.find(key) != wait_logged_.end() || wait_logged_.size() >= 16) return;
+        wait_logged_.insert(key);
+        picojson::object o;
+        o["stage"] = picojson::value(std::string("native-status-ignored"));
+        o["appId"] = picojson::value(app_id_);
+        o["generation"] = picojson::value(double(generation_));
+        o["statusAppId"] = picojson::value(st_app_id);
+        o["appStatus"] = picojson::value(st_status);
+        cb_.log_json(picojson::value(o).serialize());
     }
 
     bool state_left_current() const {
@@ -575,7 +611,7 @@ private:
 
         if (action == "prepare") {
             bool catalog_route = (browser_apps_ != nullptr) && detail != "42" &&
-                                 is_decimal_digits(detail, 1, 16, false);
+                                 (is_decimal_digits(detail, 1, 16, false) || is_side_loaded_tile_id(detail));
             if (!has_gen || gen == 0 || (detail != route_ && !catalog_route && detail != "42")) {
                 return fail();
             }
@@ -704,9 +740,17 @@ private:
             keys.push_back("appId");
             keys.push_back("appStatus");
             std::map<std::string, std::string> decoded;
+            bool decoded_ok = decode_model_object(value_hex, keys, decoded);
+            const bool cur_known = current_.valid && current_.has_value;
+            if (decoded_ok && foreign_status(decoded["appId"], decoded["appStatus"],
+                                             cur_known ? current_.source_name : std::string(),
+                                             cur_known ? current_.session_id : std::string())) {
+                log_foreign_status(decoded["appId"], decoded["appStatus"]);
+                return true;
+            }
             status_.valid = true;
             status_.revision = rev;
-            if (decode_model_object(value_hex, keys, decoded)) {
+            if (decoded_ok) {
                 status_.has_value = true;
                 status_.app_id = decoded["appId"];
                 status_.app_status = decoded["appStatus"];
@@ -774,6 +818,11 @@ private:
         bool decoded_ok = decode_model_object(cur_hex, cur_keys, cur_map) &&
                           decode_model_object(st_hex, st_keys, st_map);
         if (!decoded_ok && pending_ != "prepare") return fail();
+        if (decoded_ok && foreign_status(st_map["appId"], st_map["appStatus"], cur_map["sourceName"], cur_map["sessionId"])) {
+            log_foreign_status(st_map["appId"], st_map["appStatus"]);
+            st_map["appId"] = status_.app_id;
+            st_map["appStatus"] = status_.app_status;
+        }
 
         std::string pending = pending_;
         pending_.clear();
@@ -785,6 +834,9 @@ private:
                 const std::string& st_st = st_map["appStatus"];
                 idle_status = (st_st == "stopped") ||
                               (st_id == "launcher" && st_st == "registered") ||
+                              // MTK9655: this background service registers with APM after the
+                              // launcher and was seen as the last status app (rtype-cpu).
+                              (st_id == "ai_manager" && st_st == "registered") ||
                               (st_id == "AirPlayDaemon" && st_st == "started") ||
                               (st_st == "paused" && browser_apps_ != nullptr && is_native_family_status_id(st_id));
             }

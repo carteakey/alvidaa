@@ -38,16 +38,6 @@ struct CatalogPaths {
           enforce_ownership(true) {}
 };
 
-inline bool is_valid_app_label(const std::string& v) {
-    if (v.empty() || v.size() > 240) return false;
-    if (!is_valid_utf8(v)) return false;
-    for (size_t i = 0; i < v.size(); ++i) {
-        unsigned char c = static_cast<unsigned char>(v[i]);
-        if (c < 0x20u || c == 0x7fu) return false;
-    }
-    return true;
-}
-
 inline bool is_valid_catalog_app_id(const std::string& id) {
     return is_decimal_digits(id, 1, 9, false);
 }
@@ -80,7 +70,10 @@ inline bool build_catalog_snapshot(const picojson::value& cloud,
                                    const picojson::value& seed,
                                    const std::map<std::string, std::string>& artwork,
                                    const std::set<std::string>& launchable,
-                                   std::string& out_json) {
+                                   std::string& out_json,
+                                   const std::vector<SideLoadedTile>& side_loaded = std::vector<SideLoadedTile>(),
+                                   size_t* skipped_rows = nullptr) {
+    size_t skipped = 0;
     if (!cloud.is<picojson::object>() || !installed.is<picojson::object>() ||
         !backup.is<picojson::object>() || !locked.is<picojson::object>() ||
         !hotel.is<picojson::object>() || !seed.is<picojson::object>()) {
@@ -118,15 +111,21 @@ inline bool build_catalog_snapshot(const picojson::value& cloud,
     std::vector<std::string> order;
     std::map<std::string, picojson::object> apps_map;
 
-    auto add_app = [&](const picojson::value& id_val, const picojson::value& name_val, std::set<std::string>& seen) -> bool {
-        if (id_val.is<std::string>() && id_val.get<std::string>() == "vidaa-home") return true;
+    // One bad or duplicate row is skipped, not fatal: it used to drop the whole catalogue
+    // (MTK9655 Appinfo.json rows with Id "psx", rtype-cpu). Container shapes stay strict.
+    auto add_app = [&](const picojson::value& id_val, const picojson::value& name_val, std::set<std::string>& seen) {
+        if (id_val.is<std::string>() && id_val.get<std::string>() == "vidaa-home") return;
         std::string id = json_stringify_id(id_val);
-        if (!is_valid_catalog_app_id(id)) return false;
-        if (!seen.insert(id).second) return false;
-        if (id == "206") return true;
-        if (!name_val.is<std::string>()) return false;
+        if (!is_valid_catalog_app_id(id) || !seen.insert(id).second) {
+            ++skipped;
+            return;
+        }
+        if (id == "206") return;
+        if (!name_val.is<std::string>() || !is_valid_app_label(name_val.get<std::string>())) {
+            ++skipped;
+            return;
+        }
         const std::string& name = name_val.get<std::string>();
-        if (!is_valid_app_label(name)) return false;
         picojson::object row;
         row["id"] = picojson::value(id);
         row["name"] = picojson::value(name);
@@ -143,7 +142,6 @@ inline bool build_catalog_snapshot(const picojson::value& cloud,
             order.push_back(id);
         }
         apps_map[id] = row;
-        return true;
     };
 
     const picojson::object& cloud_obj = cloud.get<picojson::object>();
@@ -161,7 +159,10 @@ inline bool build_catalog_snapshot(const picojson::value& cloud,
                 if (tiles.size() > 128) return false;
                 std::set<std::string> cloud_seen;
                 for (size_t i = 0; i < tiles.size(); ++i) {
-                    if (!tiles[i].is<picojson::object>()) return false;
+                    if (!tiles[i].is<picojson::object>()) {
+                        ++skipped;
+                        continue;
+                    }
                     const picojson::object& tile = tiles[i].get<picojson::object>();
                     picojson::object::const_iterator ai = tile.find("appInfo");
                     if (ai == tile.end() || !ai->second.is<picojson::object>()) continue;
@@ -179,7 +180,7 @@ inline bool build_catalog_snapshot(const picojson::value& cloud,
                         picojson::object::const_iterator ti = show.find("title");
                         if (ti != show.end()) title_v = ti->second;
                     }
-                    if (!add_app(id_v, title_v, cloud_seen)) return false;
+                    add_app(id_v, title_v, cloud_seen);
                 }
             }
         }
@@ -203,16 +204,34 @@ inline bool build_catalog_snapshot(const picojson::value& cloud,
         if (local_arr.size() > 128) return false;
         std::set<std::string> local_seen;
         for (size_t i = 0; i < local_arr.size(); ++i) {
-            if (!local_arr[i].is<picojson::object>()) return false;
+            if (!local_arr[i].is<picojson::object>()) {
+                ++skipped;
+                continue;
+            }
             const picojson::object& row = local_arr[i].get<picojson::object>();
             picojson::object::const_iterator id_it = row.find("Id");
             picojson::object::const_iterator title_it = row.find("Title");
             picojson::value id_v = (id_it != row.end()) ? id_it->second : picojson::value();
             picojson::value title_v = (title_it != row.end()) ? title_it->second : picojson::value();
-            if (!add_app(id_v, title_v, local_seen)) return false;
+            // Side-loaded tiles are listed below, from the parsed and policy-checked set.
+            if (id_v.is<std::string>() && is_side_loaded_tile_appinfo_id(id_v.get<std::string>())) continue;
+            add_app(id_v, title_v, local_seen);
         }
     }
 
+    for (size_t i = 0; i < side_loaded.size() && i < kMaxSideLoadedTiles && apps_map.size() < 128; ++i) {
+        const SideLoadedTile& tile = side_loaded[i];
+        if (!is_side_loaded_tile_id(tile.id) || apps_map.find(tile.id) != apps_map.end()) continue;
+        picojson::object row;
+        row["id"] = picojson::value(tile.id);
+        row["name"] = picojson::value(tile.title);
+        row["locked"] = picojson::value(false);
+        row["launchable"] = picojson::value(true);
+        order.push_back(tile.id);
+        apps_map[tile.id] = row;
+    }
+
+    if (skipped_rows) *skipped_rows = skipped;
     if (apps_map.size() > 128) return false;
 
     picojson::array apps_out;
@@ -254,7 +273,10 @@ public:
           dir_dev_(0),
           dir_ino_(0),
           valid_(false),
-          seq_(0) {
+          seq_(0),
+          skipped_rows_(0),
+          side_loaded_tiles_(0),
+          side_loaded_tiles_refused_(0) {
         struct stat st = {};
         if (lstat(state_dir_.c_str(), &st) == 0 && S_ISDIR(st.st_mode) && (st.st_mode & 0077) == 0) {
             dir_dev_ = st.st_dev;
@@ -264,6 +286,10 @@ public:
     }
 
     bool valid() const { return valid_; }
+    // Counts from the last successful refresh, for the native-catalog log row.
+    size_t skipped_rows() const { return skipped_rows_; }
+    size_t side_loaded_tiles() const { return side_loaded_tiles_; }
+    size_t side_loaded_tiles_refused() const { return side_loaded_tiles_refused_; }
 
     bool set_artwork(const std::map<std::string, std::string>& icons) {
         if (icons.size() > 128) return false;
@@ -305,7 +331,10 @@ public:
 
         picojson::value cloud, installed, backup, locked, hotel;
         if (!read_vendor(paths_.cloud_path, 311, 311, false, cloud)) return false;
-        if (!read_vendor(paths_.installed_path, 314, 713, true, installed)) return false;
+        if (!read_vendor(paths_.installed_path, kInstalledAppsUid, kInstalledAppsGid, true, installed,
+                         browser_apps_ && browser_apps_->paths().installed_apps_alt_owner, kInstalledAppsAltUid)) {
+            return false;
+        }
         if (!read_vendor(paths_.backup_path, 311, 311, true, backup)) return false;
         if (!read_vendor(paths_.locked_path, 311, 311, true, locked)) return false;
         if (!read_vendor(paths_.hotel_path, 311, 311, true, hotel)) return false;
@@ -315,10 +344,21 @@ public:
             launch = browser_apps_->launchable(cloud);
         }
 
+        std::vector<SideLoadedTile> tiles;
+        size_t tiles_refused = 0;
+        if (browser_apps_ != nullptr) {
+            tiles_refused = parse_side_loaded_tiles(installed, browser_apps_->paths().side_loaded_tiles, tiles);
+        }
+
         std::string json;
-        if (!build_catalog_snapshot(cloud, installed, backup, locked, hotel, seed_, artwork_, launch, json)) {
+        size_t skipped = 0;
+        if (!build_catalog_snapshot(cloud, installed, backup, locked, hotel, seed_, artwork_, launch, json,
+                                    tiles, &skipped)) {
             return false;
         }
+        skipped_rows_ = skipped;
+        side_loaded_tiles_ = tiles.size();
+        side_loaded_tiles_refused_ = tiles_refused;
         if (json == previous_) return true;
 
         char suffix[64];
@@ -367,11 +407,14 @@ public:
     }
 
 private:
-    bool read_vendor(const std::string& path, uid_t uid, gid_t gid, bool optional, picojson::value& out) const {
+    bool read_vendor(const std::string& path, uid_t uid, gid_t gid, bool optional, picojson::value& out,
+                     bool allow_alt_uid = false, uid_t alt_uid = 0) const {
         FileReadPolicy p;
         p.max_bytes = 1048576;
         p.check_uid = paths_.enforce_ownership;
         p.uid = uid;
+        p.allow_alt_uid = allow_alt_uid;
+        p.alt_uid = alt_uid;
         p.check_gid = paths_.enforce_ownership;
         p.gid = gid;
         p.check_nlink_one = true;
@@ -397,6 +440,9 @@ private:
     ino_t dir_ino_;
     bool valid_;
     uint64_t seq_;
+    size_t skipped_rows_;
+    size_t side_loaded_tiles_;
+    size_t side_loaded_tiles_refused_;
     std::string previous_;
     std::map<std::string, std::string> artwork_;
 };

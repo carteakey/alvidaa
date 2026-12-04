@@ -1,0 +1,11 @@
+# 151 — Standalone staging stops before takeover on P1015
+
+An ephemeral recovery trial from `e58ffbf` using the `mtk9602-hisenseui` profile failed at the first supervisor upload. `SshBackend.write_bytes` invokes `mktemp` on the TV for its atomic replacement. The remote shell returned 127; `command -v mktemp` failed and `/usr/local/bin/busybox --list` did not include the applet. The profile selection and both host ARM builds succeeded; neither tests this remote tool dependency.
+
+No binary ran, no signal was sent and no startup hook changed. Removed the empty trial directories with `rmdir`. The stock `hisenseUI` PID was 2297 before and after, no `startgui` override was mounted, and the standalone persistent install directory was absent. This is **not** a watchdog, same-boot fallback or uninstall result. The persistent installer uses the same upload path; do not bypass atomic staging to qualify it. Preference backup also called `mktemp -d`. A later disposable device probe found that neither `ln -P` nor the BusyBox `ln -P` applet established the required physical link; safe uninstall with existing preferences remains unqualified.
+
+## Retest with the repaired host installer, same e58ffbf ARM binaries
+
+The new upload path got as far as executing the supervisor. Before takeover, it emitted `preparation-error`: `untrusted rollback path component: /opt/hisenseUI`. On this firmware `/opt/hisenseUI` is a directory owned by `311:311` with mode `0551`; the regular `startgui.sh` under it is `311:311`, mode `0555`. No first frame was emitted and the harness skipped the kill. Stock PID 2297 remained running, the override count stayed zero, the empty-of-processes trial stage was removed, and a fresh SHA-256 of the stock startup script matched the pre-trial value. The diagnostic's power-cycle advice did not apply: stock was never stopped.
+
+Do not remove the ownership check merely to pass this profile. Before another trial, establish whether the kernel enforces read-only backing for the whole resolved path and how that identity can be verified through activation and rollback. Also review persistent-install teardown before creating an install: `/var/local` is `303:303`, mode `0777`, even though `/var/local/alvidaa` is root-owned, mode `0751`. A root-owned leaf alone does not establish a trusted parent chain.

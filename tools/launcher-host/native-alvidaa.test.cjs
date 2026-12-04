@@ -1289,7 +1289,7 @@ test('settings: the only-list row appears only when set and OK clears it', () =>
   w.start();
   openSettings(w);
   const rows = w.settingsRows();
-  assert.equal(rows.length, 9, 'root rows including only-list, default boot input, idle, clock format, backdrop, and recently-used');
+  assert.equal(rows.length, 10, 'root rows including only-list, default boot input, idle, clock format, backdrop, app groups, and recently-used');
   assert.equal(rows[3].kind, 'only-list');
   w.settingsIndex = 3;
   w.handleKey(k.ENTER);
@@ -2715,4 +2715,162 @@ test('clock: falls back to the engine time when the SDK cannot answer', () => {
     assert.ok(Math.abs(v.now.getTime() - Date.now()) < 5000, label + ': the tick also falls back');
     v.stop();
   }
+});
+
+// ---- App Groups in-UI editor (backported from Lane 4) ------------------------
+
+test('settings: App groups create, rename, member toggle, live overlay update, and delete confirmation', () => {
+  const f = setup();
+  const v = f.instance, k = KEYS;
+  const renderTexts = () => flatten(f.component.render.call(v, (tag, data, children) => ({ tag, data, children })))
+    .flatMap(n => n.children || []).filter(c => typeof c === 'string');
+  v.start();
+  openSettings(v);
+
+  const rootIdx = v.settingsRows().findIndex(r => r.kind === 'open-groups');
+  assert.ok(rootIdx > 0, 'App groups row exists in Home Settings');
+  assert.equal(v.settingsRows()[rootIdx].value, '0');
+
+  // Open App groups -> Create group via OSK.
+  v.settingsIndex = rootIdx;
+  v.handleKey(k.ENTER);
+  assert.equal(v.settingsPage, 'groups');
+  assert.equal(v.settingsRows().length, 1);
+  assert.equal(v.settingsRows()[0].kind, 'create-group');
+
+  v.handleKey(k.ENTER);
+  assert.equal(v.settingsPage, 'name');
+  assert.equal(v.nameMode, 'create-group');
+  const createText = renderTexts();
+  assert.ok(createText.includes('CREATE GROUP'), 'keyboard header shows CREATE GROUP');
+  assert.ok(createText.includes('0/80'), 'keyboard counter uses 80-byte group limit');
+
+  // Empty name is refused and keeps keyboard open.
+  v.nameIndex = 39; // DONE
+  v.handleKey(k.ENTER);
+  assert.equal(v.settingsPage, 'name');
+  assert.match(v.toast, /1 to 80 bytes/);
+
+  // Type "MEDIA" and confirm.
+  for (const ch of 'MEDIA') {
+    v.nameIndex = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'.indexOf(ch);
+    v.handleKey(k.ENTER);
+  }
+  v.nameIndex = 39; // DONE
+  v.handleKey(k.ENTER);
+  assert.equal(v.settingsPage, 'groups');
+  assert.deepEqual(JSON.parse(f.store.get('alvidaa_groups')), [{ name: 'MEDIA', apps: [] }]);
+  assert.equal(v.settingsRows().length, 2);
+  assert.equal(v.settingsRows()[1].label, 'MEDIA');
+  assert.equal(v.settingsRows()[1].value, '0 members');
+
+  // Open group detail -> Rename group.
+  v.settingsIndex = 1;
+  v.handleKey(k.ENTER);
+  assert.equal(v.settingsPage, 'group');
+  assert.ok(renderTexts().includes('MEDIA'));
+
+  v.handleKey(k.ENTER); // row 0: Rename group
+  assert.equal(v.settingsPage, 'name');
+  assert.equal(v.nameMode, 'rename-group');
+  assert.equal(v.nameDraft, 'MEDIA');
+  v.nameIndex = 38; // CLEAR
+  v.handleKey(k.ENTER);
+  for (const ch of 'STREAM') {
+    v.nameIndex = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'.indexOf(ch);
+    v.handleKey(k.ENTER);
+  }
+  v.nameIndex = 39; // DONE
+  v.handleKey(k.ENTER);
+  assert.equal(v.settingsPage, 'group');
+  assert.deepEqual(JSON.parse(f.store.get('alvidaa_groups')), [{ name: 'STREAM', apps: [] }]);
+
+  // Open Members -> toggle Plex ('2') on, verify overlayGroups() updates live (STREAM: Plex, Other apps: Netflix).
+  v.settingsIndex = 1; // Members
+  v.handleKey(k.ENTER);
+  assert.equal(v.settingsPage, 'group-members');
+  assert.equal(v.settingsRows().length, 2); // Netflix ('1'), Plex ('2')
+  v.settingsIndex = 1; // Plex
+  v.handleKey(k.ENTER);
+  assert.equal(v.settingsRows()[1].value, 'member');
+  assert.deepEqual(JSON.parse(f.store.get('alvidaa_groups')), [{ name: 'STREAM', apps: ['2'] }]);
+
+  const ovGroups = v.overlayGroups();
+  assert.equal(ovGroups.length, 2);
+  assert.equal(ovGroups[0].name, 'STREAM');
+  assert.deepEqual(Array.from(ovGroups[0].apps, a => a.appId), ['2']);
+  assert.equal(ovGroups[1].name, 'Other apps');
+  assert.deepEqual(Array.from(ovGroups[1].apps, a => a.appId), ['1']);
+
+  // Back -> group (focused on Members), then Delete group -> Cancel keeps group, Confirm deletes only group.
+  v.handleKey(k.BACK);
+  assert.equal(v.settingsPage, 'group');
+  assert.equal(v.settingsIndex, 1);
+
+  v.settingsIndex = 2; // Delete group
+  v.handleKey(k.ENTER);
+  assert.equal(v.settingsPage, 'delete-group');
+  v.handleKey(k.ENTER); // row 0: Cancel
+  assert.equal(v.settingsPage, 'group');
+  assert.equal(v.settingsIndex, 2);
+  assert.equal(v.savedGroups().length, 1);
+
+  v.handleKey(k.ENTER); // Delete group again
+  v.settingsIndex = 1; // confirm-delete-group
+  v.handleKey(k.ENTER);
+  assert.equal(v.settingsPage, 'groups');
+  assert.deepEqual(JSON.parse(f.store.get('alvidaa_groups')), []);
+  assert.equal(v.overlayGroups(), null, 'deleting all groups returns overlay to flat grid');
+  assert.equal(v.apps.length, 2, 'deleting a group does not hide or remove apps');
+
+  // Back returns cleanly to root with App groups focused.
+  v.handleKey(k.BACK);
+  assert.equal(v.settingsPage, 'root');
+  assert.equal(v.settingsRows()[v.settingsIndex].kind, 'open-groups');
+  v.stop();
+});
+
+test('settings: App groups enforces 32-group, 80-byte name, 128-member limits and removes unavailable members', () => {
+  const fullGroups = Array.from({ length: 32 }, (_, i) => ({ name: 'G' + i, apps: [] }));
+  const f = setup({ storage: { alvidaa_groups: fullGroups } });
+  const v = f.instance, k = KEYS;
+  v.start();
+  openSettings(v);
+  v.settingsPage = 'groups';
+  v.settingsIndex = 0; // Create group
+  v.handleKey(k.ENTER);
+  assert.equal(v.settingsPage, 'groups', 'refuses 33rd group');
+  assert.match(v.toast, /groups are full/);
+
+  // 80-byte UTF-8 name cap on rename.
+  v.settingsIndex = 1;
+  v.handleKey(k.ENTER); // open G0
+  v.handleKey(k.ENTER); // rename
+  v.nameDraft = 'A'.repeat(80);
+  v.nameIndex = 0; // 'A'
+  v.handleKey(k.ENTER);
+  assert.equal(v.nameDraft.length, 80);
+  assert.match(v.toast, /80 bytes max/);
+  v.handleKey(k.BACK);
+  assert.equal(v.settingsPage, 'group');
+
+  // 128-member cap + unavailable member removal.
+  const members128 = Array.from({ length: 128 }, (_, i) => 'stale-' + i);
+  f.store.set('alvidaa_groups', JSON.stringify([{ name: 'Full', apps: members128 }]));
+  v.readPrefs();
+  v.groupIndex = 0;
+  v.settingsPage = 'group-members';
+  v.settingsIndex = 0; // Netflix (not a member yet)
+  v.handleKey(k.ENTER);
+  assert.match(v.toast, /group membership is full/);
+  assert.equal(v.savedGroups()[0].apps.length, 128);
+
+  // Removing a stale/unavailable member succeeds even when at cap (after 2 live apps: Netflix, Plex).
+  const staleIdx = v.settingsRows().findIndex(r => r.label === 'stale-0');
+  assert.equal(staleIdx, 2);
+  v.settingsIndex = staleIdx;
+  assert.match(v.settingsRows()[staleIdx].sub, /unavailable app/);
+  v.handleKey(k.ENTER);
+  assert.equal(v.savedGroups()[0].apps.length, 127);
+  v.stop();
 });

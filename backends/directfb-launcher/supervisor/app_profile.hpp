@@ -8,6 +8,7 @@
 
 #include <cerrno>
 #include <cstdint>
+#include <cstdlib>
 #include <map>
 #include <set>
 #include <string>
@@ -104,9 +105,156 @@ inline bool is_zero_flag(const picojson::value& v) {
     return false;
 }
 
+inline bool is_valid_app_label(const std::string& v) {
+    if (v.empty() || v.size() > 240) return false;
+    if (!is_valid_utf8(v)) return false;
+    for (size_t i = 0; i < v.size(); ++i) {
+        unsigned char c = static_cast<unsigned char>(v[i]);
+        if (c < 0x20u || c == 0x7fu) return false;
+    }
+    return true;
+}
+
+// Side-loaded web tiles: rows that users add to /APPS/websdk/Appinfo.json with a
+// non-numeric Id, a Title and a file:/// or http(s):// URL, and no AllAppsData
+// entry or webengine config (rtype-cpu, MTK9655). Appinfo.json is writable by the
+// stock UI's user, and a tile makes the TV browser open its URL, so the profile
+// chooses what a tile may open ("sideLoadedTiles"):
+//   off      - tiles are not listed or launched (default; no profile sets less);
+//   local    - file:/// pages, and http(s) to loopback, RFC 1918 or link-local IPv4
+//              literals or "localhost" only; no DNS names, so no open web.
+// Any other value makes the profile invalid.
+// A tile is known everywhere (catalogue, UI selection, broker route, launch payload
+// id, app-status match) as "tile_" + its Appinfo Id: never numeric, so it cannot
+// collide with a store id, a native family or a system app id such as "launcher".
+enum SideLoadedTilePolicy { kSideLoadedTilesOff = 0, kSideLoadedTilesLocal = 1 };
+static const size_t kMaxSideLoadedTiles = 32;
+static const int kSideLoadedTileStoreType = 99;  // engine "store", 1080P: what every tile was tested with
+
+inline bool parse_side_loaded_tile_policy(const std::string& name, int& out) {
+    if (name == "off") out = kSideLoadedTilesOff;
+    else if (name == "local") out = kSideLoadedTilesLocal;
+    else return false;
+    return true;
+}
+
+inline bool is_side_loaded_tile_appinfo_id(const std::string& id) {
+    if (id.empty() || id.size() > 48 || is_decimal_digits(id, 1, 48, true)) return false;
+    for (size_t i = 0; i < id.size(); ++i) {
+        char c = id[i];
+        bool ok = (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                  c == '_' || c == '.' || c == '-';
+        if (!ok) return false;
+    }
+    return true;
+}
+
+inline bool is_side_loaded_tile_id(const std::string& id) {
+    return id.compare(0, 5, "tile_") == 0 && is_side_loaded_tile_appinfo_id(id.substr(5));
+}
+
+// Dotted-quad IPv4 literal (no leading zeros) in 127/8, 10/8, 172.16/12, 192.168/16, 169.254/16.
+inline bool is_lan_or_loopback_ipv4(const std::string& host) {
+    unsigned parts[4] = {0, 0, 0, 0};
+    size_t pos = 0;
+    for (int i = 0; i < 4; ++i) {
+        size_t end = host.find('.', pos);
+        if (i == 3) end = host.size();
+        if (end == std::string::npos || end == pos || end - pos > 3) return false;
+        std::string part = host.substr(pos, end - pos);
+        if (!is_decimal_digits(part, 1, 3, part.size() == 1)) return false;
+        parts[i] = static_cast<unsigned>(std::atoi(part.c_str()));
+        if (parts[i] > 255) return false;
+        pos = end + 1;
+    }
+    return parts[0] == 127 || parts[0] == 10 || (parts[0] == 172 && parts[1] >= 16 && parts[1] <= 31) ||
+           (parts[0] == 192 && parts[1] == 168) || (parts[0] == 169 && parts[1] == 254);
+}
+
+inline bool side_loaded_tile_url_allowed(const std::string& url, int policy) {
+    if (policy == kSideLoadedTilesOff || url.size() <= 8 || url.size() > 2048) return false;
+    for (size_t i = 0; i < url.size(); ++i) {
+        unsigned char c = static_cast<unsigned char>(url[i]);
+        if (c < 0x21u || c > 0x7eu) return false;
+    }
+    if (url.compare(0, 8, "file:///") == 0) return true;
+    size_t authority_start = 0;
+    if (url.compare(0, 7, "http://") == 0) authority_start = 7;
+    else if (url.compare(0, 8, "https://") == 0) authority_start = 8;
+    else return false;
+    size_t authority_end = url.find_first_of("/?#", authority_start);
+    if (authority_end == std::string::npos) authority_end = url.size();
+    const std::string authority = url.substr(authority_start, authority_end - authority_start);
+    if (authority.empty() || authority.find('@') != std::string::npos) return false;
+    if (authority[0] == '[') return false;  // IPv6 literal
+    std::string host = authority;
+    size_t colon = authority.find(':');
+    if (colon != std::string::npos) {
+        host = authority.substr(0, colon);
+        const std::string port = authority.substr(colon + 1);
+        if (!is_decimal_digits(port, 1, 5, false) || std::atoi(port.c_str()) > 65535) return false;
+    }
+    if (host.empty()) return false;
+    for (size_t i = 0; i < host.size(); ++i) {
+        char c = host[i];
+        bool ok = (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '.' || c == '-';
+        if (!ok) return false;
+    }
+    return host == "localhost" || is_lan_or_loopback_ipv4(host);
+}
+
+struct SideLoadedTile {
+    std::string id;  // "tile_" + Appinfo Id
+    std::string title;
+    std::string url;
+};
+
+// Accepted tiles of Appinfo.json's AppInfo array, in file order. Rows with a numeric Id
+// are store apps and are left to the catalogue. Returns how many tile rows were refused
+// (bad Id/Title/URL, URL outside the policy, duplicate Id, over the cap).
+inline size_t parse_side_loaded_tiles(const picojson::value& installed, int policy,
+                                      std::vector<SideLoadedTile>& out) {
+    out.clear();
+    if (policy == kSideLoadedTilesOff || !installed.is<picojson::object>()) return 0;
+    const picojson::object& o = installed.get<picojson::object>();
+    picojson::object::const_iterator a = o.find("AppInfo");
+    if (a == o.end() || !a->second.is<picojson::array>()) return 0;
+    const picojson::array& rows = a->second.get<picojson::array>();
+    std::vector<SideLoadedTile> candidates;
+    std::map<std::string, size_t> id_count;
+    size_t refused = 0;
+    for (size_t i = 0; i < rows.size(); ++i) {
+        if (!rows[i].is<picojson::object>()) continue;
+        const picojson::object& r = rows[i].get<picojson::object>();
+        picojson::object::const_iterator id_it = r.find("Id");
+        if (id_it == r.end() || !id_it->second.is<std::string>()) continue;
+        const std::string& raw_id = id_it->second.get<std::string>();
+        if (raw_id == "vidaa-home" || is_decimal_digits(raw_id, 1, 16, true)) continue;
+        SideLoadedTile tile;
+        if (!is_side_loaded_tile_appinfo_id(raw_id) || !json_string(r, "Title", tile.title) ||
+            !is_valid_app_label(tile.title) || !json_string(r, "URL", tile.url) ||
+            !side_loaded_tile_url_allowed(tile.url, policy)) {
+            ++refused;
+            continue;
+        }
+        tile.id = "tile_" + raw_id;
+        ++id_count[tile.id];
+        candidates.push_back(tile);
+    }
+    for (size_t i = 0; i < candidates.size(); ++i) {
+        if (id_count[candidates[i].id] != 1 || out.size() >= kMaxSideLoadedTiles) {
+            ++refused;
+            continue;
+        }
+        out.push_back(candidates[i]);
+    }
+    return refused;
+}
+
 struct ResolvedApp {
     bool valid;
     bool is_native;
+    bool is_side_loaded;
     std::string app_id;
     std::string source_name;
     std::string url;
@@ -115,7 +263,7 @@ struct ResolvedApp {
     bool is_game_app;
 
     ResolvedApp()
-        : valid(false), is_native(false), store_type(0), is_game_app(false) {}
+        : valid(false), is_native(false), is_side_loaded(false), store_type(0), is_game_app(false) {}
 };
 
 inline ResolvedApp resolve_browser_launch_fields(const picojson::value& catalogue,
@@ -241,6 +389,17 @@ inline ResolvedApp resolve_native_launch_fields(const picojson::value& catalogue
     return out;
 }
 
+// Owner of /APPS/websdk/Appinfo.json: 314:713 on MTK9602; SystemUI (311) rewrites
+// it at boot on MTK9655, so it is 311:713 there (rtype-cpu).
+static const uid_t kInstalledAppsUid = 314;
+static const uid_t kInstalledAppsAltUid = 311;
+static const gid_t kInstalledAppsGid = 713;
+
+struct FirmwarePin {
+    std::string rel_path;
+    std::string sha256;
+};
+
 struct AppPaths {
     std::string catalog_path;
     std::string config_index_path;
@@ -250,6 +409,14 @@ struct AppPaths {
     std::string shadow_dir_2;
     std::string ads_cache_path;
     std::string channel_a_root;
+    std::string installed_apps_path;
+    bool installed_apps_alt_owner;
+    int side_loaded_tiles;
+    uid_t webengine_config_uid;
+    uid_t ads_uid;
+    gid_t ads_gid;
+    std::string plex_profile_sha256;
+    std::vector<FirmwarePin> browser_firmware_pins;
     bool enforce_ownership;
     bool skip_firmware_pins;
 
@@ -262,8 +429,33 @@ struct AppPaths {
           shadow_dir_2("/APPS/phoenix_common/configs"),
           ads_cache_path("/APPS/hisenseUI_applications/UI/vidaaAdsClientID"),
           channel_a_root("/APPS/channelA"),
+          installed_apps_path("/APPS/websdk/Appinfo.json"),
+          installed_apps_alt_owner(false),
+          side_loaded_tiles(kSideLoadedTilesOff),
+          webengine_config_uid(313),
+          ads_uid(311),
+          ads_gid(311),
+          plex_profile_sha256("b8eaf4c0b434efd188f35fec8ab9c743b6a3c2f9ea9bc7a45901e0e41452b085"),
           enforce_ownership(true),
-          skip_firmware_pins(false) {}
+          skip_firmware_pins(false) {
+        static const struct DefaultPin {
+            const char* rel_path;
+            const char* sha256;
+        } kDefaultPins[] = {
+            {"/hisenseUI/static/js/537.js", "a32da977444d521a7b4c81ea1fac0a5c859468d6db059d26f755d4c5549e1e48"},
+            {"/hisenseUI/static/js/sdk.js", "7d4ffed168b771ef7c9705825e5c9ad9ae2278907a36b2d52e75ad80f8f348a7"},
+            {"/system-ui/apps/apc-service/js/app.js", "b05166c3dc8a5b86e53963bd6767b3ffa083179c0c1fbe0fde30211c518e72ae"},
+            {"/system-ui/apps/coretv-service/js/app.js", "a3b07d542745a80d362f1880ca8182a86c0945ea4fc7a2004d10b68ed4b1f862"},
+            {"/operation-ui/apps/app-service/js/app.js", "30ea3242fef4fe087a3c09cf20646279ac2755a5f06004d34e43f6a1b071d5f6"},
+            {"/operation-ui/apps/ads/js/app.js", "4f8657d78a13958c75504bafc69a707738ca2ba89278b0da7f4b7bb0a9851cce"},
+        };
+        for (size_t i = 0; i < sizeof(kDefaultPins) / sizeof(kDefaultPins[0]); ++i) {
+            FirmwarePin pin;
+            pin.rel_path = kDefaultPins[i].rel_path;
+            pin.sha256 = kDefaultPins[i].sha256;
+            browser_firmware_pins.push_back(pin);
+        }
+    }
 
     std::string config_path(const std::string& app_id) const {
         return webengine_config_dir + "/" + app_id + "_config.json";
@@ -277,6 +469,7 @@ public:
     const AppPaths& paths() const { return paths_; }
 
     ResolvedApp resolve(const std::string& app_id) const {
+        if (is_side_loaded_tile_id(app_id)) return resolve_side_loaded_tile(app_id);
         picojson::value catalogue;
         if (!read_json_file(paths_.catalog_path, catalogue)) return ResolvedApp();
         if (lookup_native_family(app_id) != nullptr) {
@@ -323,9 +516,57 @@ public:
         return out;
     }
 
+    // Appinfo.json under the catalogue's ownership rule. Tiles launch from it, so a
+    // file with the wrong owner, a hard link or world write access yields no tiles.
+    bool read_installed_apps(picojson::value& out) const {
+        FileReadPolicy p;
+        p.max_bytes = 1048576;
+        p.check_uid = paths_.enforce_ownership;
+        p.uid = kInstalledAppsUid;
+        p.allow_alt_uid = paths_.installed_apps_alt_owner;
+        p.alt_uid = kInstalledAppsAltUid;
+        p.check_gid = paths_.enforce_ownership;
+        p.gid = kInstalledAppsGid;
+        p.check_nlink_one = true;
+        p.forbidden_mode_bits = 0002;
+        p.require_utf8 = true;
+        std::string raw;
+        return read_file_checked(paths_.installed_apps_path, p, raw) && parse_json(raw, out) &&
+               out.is<picojson::object>();
+    }
+
+    ResolvedApp resolve_side_loaded_tile(const std::string& app_id) const {
+        ResolvedApp out;
+        picojson::value installed;
+        if (paths_.side_loaded_tiles == kSideLoadedTilesOff || !read_installed_apps(installed)) return out;
+        std::vector<SideLoadedTile> tiles;
+        parse_side_loaded_tiles(installed, paths_.side_loaded_tiles, tiles);
+        for (size_t i = 0; i < tiles.size(); ++i) {
+            if (tiles[i].id != app_id) continue;
+            out.valid = true;
+            out.is_side_loaded = true;
+            out.app_id = app_id;
+            out.source_name = "browser";
+            out.url = tiles[i].url;
+            out.store_type = kSideLoadedTileStoreType;
+        }
+        return out;
+    }
+
     bool launch_fields(const ResolvedApp& admitted, ResolvedApp& out) const {
         if (!admitted.valid) return false;
         ResolvedApp fields = resolve(admitted.app_id);
+        if (admitted.is_side_loaded) {
+            // No webengine config exists for a tile; the browser takes an empty AppConfigs.
+            if (!fields.valid || !fields.is_side_loaded || fields.url != admitted.url ||
+                fields.store_type != admitted.store_type) {
+                return false;
+            }
+            fields.config = "{}";
+            fields.is_game_app = false;
+            out = fields;
+            return true;
+        }
         if (admitted.is_native) {
             if (!fields.valid || !fields.is_native || fields.url != admitted.url) return false;
             out = fields;
@@ -338,7 +579,7 @@ public:
         FileReadPolicy policy;
         policy.max_bytes = 10240;
         policy.check_uid = paths_.enforce_ownership;
-        policy.uid = 313;
+        policy.uid = paths_.webengine_config_uid;
         policy.allow_uid_zero_or_uid = true;
         policy.forbidden_mode_bits = 0022;
         policy.require_utf8 = true;
@@ -364,21 +605,14 @@ public:
 
     bool check_browser_firmware() const {
         if (paths_.skip_firmware_pins) return true;
-        static const struct Pin {
-            const char* rel_path;
-            const char* sha256;
-        } kPins[] = {
-            {"/hisenseUI/static/js/537.js", "a32da977444d521a7b4c81ea1fac0a5c859468d6db059d26f755d4c5549e1e48"},
-            {"/hisenseUI/static/js/sdk.js", "7d4ffed168b771ef7c9705825e5c9ad9ae2278907a36b2d52e75ad80f8f348a7"},
-            {"/system-ui/apps/apc-service/js/app.js", "b05166c3dc8a5b86e53963bd6767b3ffa083179c0c1fbe0fde30211c518e72ae"},
-            {"/system-ui/apps/coretv-service/js/app.js", "a3b07d542745a80d362f1880ca8182a86c0945ea4fc7a2004d10b68ed4b1f862"},
-            {"/operation-ui/apps/app-service/js/app.js", "30ea3242fef4fe087a3c09cf20646279ac2755a5f06004d34e43f6a1b071d5f6"},
-            {"/operation-ui/apps/ads/js/app.js", "4f8657d78a13958c75504bafc69a707738ca2ba89278b0da7f4b7bb0a9851cce"},
-        };
-        for (size_t i = 0; i < sizeof(kPins) / sizeof(kPins[0]); ++i) {
+        if (paths_.browser_firmware_pins.empty()) return false;
+        for (size_t i = 0; i < paths_.browser_firmware_pins.size(); ++i) {
             std::string digest;
-            if (!sha256_file(paths_.channel_a_root + kPins[i].rel_path, digest, 2u * 1024u * 1024u)) return false;
-            if (digest != kPins[i].sha256) return false;
+            if (!sha256_file(paths_.channel_a_root + paths_.browser_firmware_pins[i].rel_path,
+                             digest, 2u * 1024u * 1024u)) {
+                return false;
+            }
+            if (digest != paths_.browser_firmware_pins[i].sha256) return false;
         }
         return true;
     }
@@ -386,17 +620,18 @@ public:
     bool check_plex_profile() const {
         if (paths_.skip_firmware_pins) return true;
         if (!check_browser_firmware()) return false;
+        if (paths_.plex_profile_sha256.empty()) return false;
         const std::string profile_path = paths_.config_path("42");
         FileReadPolicy p;
         p.max_bytes = 2u * 1024u * 1024u;
         p.check_uid = paths_.enforce_ownership;
-        p.uid = 313;
+        p.uid = paths_.webengine_config_uid;
         p.allow_uid_zero_or_uid = false;
         p.forbidden_mode_bits = 0222;
         p.require_utf8 = false;
         std::string profile_bytes;
         if (!read_file_checked(profile_path, p, profile_bytes)) return false;
-        if (sha256_hex(profile_bytes) != "b8eaf4c0b434efd188f35fec8ab9c743b6a3c2f9ea9bc7a45901e0e41452b085") {
+        if (sha256_hex(profile_bytes) != paths_.plex_profile_sha256) {
             return false;
         }
         if (!shadows_absent("42")) return false;
@@ -488,7 +723,7 @@ private:
         struct stat st = {};
         if (lstat(paths_.config_path(app_id).c_str(), &st) != 0) return false;
         if (!S_ISREG(st.st_mode)) return false;
-        if (paths_.enforce_ownership && st.st_uid != 0 && st.st_uid != 313) return false;
+        if (paths_.enforce_ownership && st.st_uid != 0 && st.st_uid != paths_.webengine_config_uid) return false;
         if ((st.st_mode & 0022) != 0) return false;
         return st.st_size > 0 && st.st_size <= 10240;
     }
@@ -577,9 +812,9 @@ inline bool read_ads_cache(const AppPaths& paths, picojson::array& out_records) 
     FileReadPolicy p;
     p.max_bytes = 65536;
     p.check_uid = paths.enforce_ownership;
-    p.uid = 311;
+    p.uid = paths.ads_uid;
     p.check_gid = paths.enforce_ownership;
-    p.gid = 311;
+    p.gid = paths.ads_gid;
     p.check_exact_mode = paths.enforce_ownership;
     p.exact_mode = 0640;
     p.forbidden_mode_bits = 0002;
@@ -686,7 +921,8 @@ inline bool parse_stopped_route(const picojson::object& route, const std::string
            json_string(o, "exitway", exitway) && exitway == "exitByApm";
 }
 
-// Returns 1 on down, 2 on up, 0 otherwise.
+// Returns 1 on down, 2 on up, 0 otherwise. expected_c is "<code>,<key id>"; the
+// trailing flags are 761 on MTK9602 and 249 (0x200 clear) on MTK9655 (rtype-cpu).
 inline int parse_route_key_envelope(const picojson::object& route,
                                     const char* expected_b,
                                     const char* expected_c,
@@ -703,7 +939,10 @@ inline int parse_route_key_envelope(const picojson::object& route,
         malformed = true;
         return 0;
     }
-    if (b != expected_b || c != expected_c) return 0;
+    const std::string prefix = std::string(expected_c) + ",";
+    if (b != expected_b || c.compare(0, prefix.size(), prefix) != 0) return 0;
+    const std::string flags = c.substr(prefix.size());
+    if (flags != "761" && flags != "249") return 0;
     if (!hex_decode_utf8(a_hex, 2, a)) {
         malformed = true;
         return 0;
@@ -714,11 +953,11 @@ inline int parse_route_key_envelope(const picojson::object& route,
 }
 
 inline int parse_exit_key(const picojson::object& route, bool& malformed) {
-    return parse_route_key_envelope(route, "61538", "174,62976,761", malformed);
+    return parse_route_key_envelope(route, "61538", "174,62976", malformed);
 }
 
 inline int parse_home_key(const picojson::object& route, bool& malformed) {
-    return parse_route_key_envelope(route, "61445", "102,63051,761", malformed);
+    return parse_route_key_envelope(route, "61445", "102,63051", malformed);
 }
 
 }  // namespace supervisor

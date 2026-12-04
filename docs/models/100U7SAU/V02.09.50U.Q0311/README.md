@@ -111,6 +111,12 @@ stock — harmless, it just reverts lane 3.
 - The lane-2 watcher bug (case-sensitive `appId` match, lowercase-only `url`
   key) is fixed in the current bridge source but untested post-retirement.
 
+## Lane 4 (DirectFB launcher)
+
+Run on this TV by @rtype-cpu with a field patch, now integrated. Stock SystemUI
+does not restart in place. On `mtk9655-systemui` only deliberate restores may
+request a guarded reboot; ambiguous standby or failure needs manual recovery. See [findings/01-lane4-directfb-launcher.md](findings/01-lane4-directfb-launcher.md).
+
 ## Cross-reference
 
 - Sibling U95 family: [55E7QTUK](../../55E7QTUK/V0000.09.09D.P1001/README.md)

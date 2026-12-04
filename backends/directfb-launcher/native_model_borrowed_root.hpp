@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 #pragma once
-#include "native_model_interface.hpp"
+#include "native_model_abi.hpp"
 #include <atomic>
 #include <memory>
 #include <mutex>
@@ -10,14 +10,21 @@
 struct NativeModelBorrowedRoot {
     struct Abi {
         void* root=nullptr;
+        native_model_abi::Family family=native_model_abi::Family::LoModelRpc;
         int (*type)(void*,const std::string&)=nullptr;
         int (*connect)(void*,const std::string&,lomodelapi::Observer*,void*&)=nullptr;
         void (*disconnect)(void*,const std::string&,lomodelapi::Observer*,void*)=nullptr;
+        int (*connect_ki)(void*,const std::string&,kimodelapi::Observer*,void*&)=nullptr;
+        void (*disconnect_ki)(void*,const std::string&,kimodelapi::Observer*,void*)=nullptr;
         void (*get)(void*,std::string&)=nullptr;
         int (*integer)(void*)=nullptr;
         void (*size)(void*,int&)=nullptr;
         void (*vector)(void*,std::vector<std::string>&)=nullptr;
         void (*invoke)(void*,unsigned&,const std::vector<lomodelapi::Argument>&)=nullptr;
+        void (*invoke_ki)(void*,unsigned&,const std::vector<kimodelapi::Argument>&)=nullptr;
+        const __cxxabiv1::__class_type_info* rtti_observer=nullptr;
+        const __cxxabiv1::__class_type_info* rtti_observer_string=nullptr;
+        const __cxxabiv1::__class_type_info* rtti_observer_action=nullptr;
     } abi;
     struct Attachment {
         virtual ~Attachment()=default;

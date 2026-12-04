@@ -40,6 +40,23 @@
     return cells;
   })();
   var NAME_MAX = 24;
+  var GROUP_MAX = 32;
+  var GROUP_NAME_MAX = 80;
+  var GROUP_MEMBERS_MAX = 128;
+  function utf8Bytes(str) {
+    var s = String(str || ""), n = 0;
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charCodeAt(i);
+      if (c < 0x80) n += 1;
+      else if (c < 0x800) n += 2;
+      else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) {
+        var next = s.charCodeAt(i + 1);
+        if (next >= 0xdc00 && next <= 0xdfff) { n += 4; i++; }
+        else n += 3;
+      } else n += 3;
+    }
+    return n;
+  }
   // Recently-used ordering (issue #55): alvidaa_recent maps app id -> last
   // launch epoch ms and is pruned to this many entries.
   var RECENT_MAX = 40;
@@ -238,6 +255,7 @@
           overlay: false, overlayIndex: 0,
           settings: false, settingsPage: "root", settingsIndex: 0,
           nameDraft: "", nameIndex: 0, nameSourceId: null,
+          nameMode: "input", nameReturnIndex: 0, groupIndex: 0,
           now: localNow(), width: (root && root.innerWidth) || 1920,
           toast: "", toastUntil: 0,
           idle: false, idleAt: 0, idleFade: 1,
@@ -1118,6 +1136,9 @@
           this.nameDraft = "";
           this.nameIndex = 0;
           this.nameSourceId = null;
+          this.nameMode = "input";
+          this.nameReturnIndex = 0;
+          this.groupIndex = 0;
         },
         closeSettings: function () {
           this.settings = false;
@@ -1126,6 +1147,29 @@
           this.nameDraft = "";
           this.nameIndex = 0;
           this.nameSourceId = null;
+          this.nameMode = "input";
+          this.nameReturnIndex = 0;
+          this.groupIndex = 0;
+        },
+        savedGroups: function () {
+          var raw = this.prefs && this.prefs.groups;
+          if (!Array.isArray(raw)) return [];
+          var out = [];
+          for (var i = 0; i < raw.length; i++) {
+            var entry = raw[i];
+            if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+            var gname = text(entry.name);
+            if (!gname) continue;
+            var ids = Array.isArray(entry.apps) ? entry.apps : [];
+            var clean = [];
+            for (var j = 0; j < ids.length; j++) {
+              if (ids[j] == null) continue;
+              var id = String(ids[j]).trim();
+              if (id && clean.indexOf(id) < 0) clean.push(id);
+            }
+            out.push({ name: gname, apps: clean });
+          }
+          return out;
         },
         allApps: function () {
           var raw = this._lastData && this._lastData.apps;
@@ -1233,6 +1277,95 @@
             }
             return rows;
           }
+          if (this.settingsPage === "groups") {
+            var groups = this.savedGroups();
+            rows.push({
+              kind: "create-group", label: "Create group",
+              sub: "up to " + GROUP_MAX + " groups \u00b7 names up to " + GROUP_NAME_MAX + " bytes",
+              speak: "Create group"
+            });
+            for (var gi = 0; gi < groups.length; gi++) {
+              var g = groups[gi];
+              var mc = g.apps.length;
+              rows.push({
+                kind: "group", groupIndex: gi,
+                label: g.name,
+                sub: "earlier groups claim shared apps first",
+                value: mc + (mc === 1 ? " member" : " members"),
+                speak: g.name + ", " + mc + (mc === 1 ? " member" : " members")
+              });
+            }
+            return rows;
+          }
+          if (this.settingsPage === "group") {
+            var curGroups = this.savedGroups();
+            var curGroup = curGroups[this.groupIndex];
+            if (!curGroup) return rows;
+            var curCount = curGroup.apps.length;
+            rows.push({
+              kind: "rename-group", label: "Rename group",
+              sub: "edit this group's name",
+              speak: "Rename group"
+            });
+            rows.push({
+              kind: "group-members", label: "Members",
+              sub: "select to add or remove apps",
+              value: String(curCount),
+              speak: "Members, " + curCount
+            });
+            rows.push({
+              kind: "delete-group", label: "Delete group",
+              sub: "apps are not deleted or hidden",
+              speak: "Delete group"
+            });
+            return rows;
+          }
+          if (this.settingsPage === "group-members") {
+            var mGroups = this.savedGroups();
+            var mGroup = mGroups[this.groupIndex];
+            if (!mGroup) return rows;
+            var seenIds = {};
+            this.allApps().forEach(function (app) {
+              var aid = String(app.appId);
+              seenIds[aid] = true;
+              var member = mGroup.apps.indexOf(aid) >= 0;
+              var visible = vm.appVisible(app);
+              rows.push({
+                kind: "group-member", appId: aid,
+                label: app.appName,
+                value: member ? "member" : "not a member",
+                sub: visible ? "OK add/remove \u00b7 earlier groups claim shared apps first"
+                  : "hidden app \u00b7 membership does not change visibility",
+                speak: app.appName + ", " + (member ? "member" : "not a member")
+              });
+            });
+            for (var mi = 0; mi < mGroup.apps.length; mi++) {
+              var savedId = String(mGroup.apps[mi]);
+              if (seenIds[savedId]) continue;
+              seenIds[savedId] = true;
+              rows.push({
+                kind: "group-member", appId: savedId,
+                label: savedId,
+                value: "member",
+                sub: "unavailable app \u00b7 OK removes saved membership",
+                speak: savedId + ", member, unavailable app"
+              });
+            }
+            return rows;
+          }
+          if (this.settingsPage === "delete-group") {
+            rows.push({
+              kind: "cancel-delete-group", label: "Cancel",
+              sub: "keep this group",
+              speak: "Cancel"
+            });
+            rows.push({
+              kind: "confirm-delete-group", label: "Delete group",
+              sub: "remove this group only",
+              speak: "Delete group"
+            });
+            return rows;
+          }
           var total = this.allApps().length, customCount = 0;
           var allIn = this.allInputs();
           var hiddenInCount = Math.max(0, allIn.length - this.sources.length);
@@ -1292,6 +1425,13 @@
             sub: "gallery artwork or minimal obsidian",
             value: this.wallpaperLabel(),
             speak: "Backdrop, " + this.wallpaperLabel()
+          });
+          var groupCount = this.savedGroups().length;
+          rows.push({
+            kind: "open-groups", label: "App groups",
+            sub: "create, rename and arrange membership",
+            value: String(groupCount),
+            speak: "App groups, " + groupCount
           });
           rows.push({
             kind: "recent", label: "Recently-used order",
@@ -1417,6 +1557,8 @@
         },
         openNameEditor: function (input) {
           if (!input || input.sourceId == null) return;
+          this.nameMode = "input";
+          this.nameReturnIndex = this.settingsIndex;
           this.settingsPage = "name";
           this.nameSourceId = input.sourceId;
           var custom = this.prefs && this.prefs.customNames;
@@ -1424,14 +1566,85 @@
           this.nameDraft = seed || "";
           this.nameIndex = 0;
         },
+        openCreateGroup: function () {
+          var groups = this.savedGroups();
+          if (groups.length >= GROUP_MAX) {
+            this.showToast("groups are full");
+            return;
+          }
+          this.nameMode = "create-group";
+          this.nameReturnIndex = this.settingsIndex;
+          this.settingsPage = "name";
+          this.nameSourceId = null;
+          this.nameDraft = "";
+          this.nameIndex = 0;
+        },
+        openRenameGroup: function () {
+          var groups = this.savedGroups();
+          var g = groups[this.groupIndex];
+          if (!g) {
+            this.settingsPage = "groups";
+            this.settingsIndex = 0;
+            this.clamp();
+            return;
+          }
+          this.nameMode = "rename-group";
+          this.nameReturnIndex = this.settingsIndex;
+          this.settingsPage = "name";
+          this.nameSourceId = null;
+          this.nameDraft = g.name || "";
+          this.nameIndex = 0;
+        },
         closeNameEditor: function () {
-          this.settingsPage = "inputs";
+          var mode = this.nameMode || "input";
+          var retIdx = this.nameReturnIndex || 0;
+          this.settingsPage = mode === "create-group" ? "groups" :
+            mode === "rename-group" ? "group" : "inputs";
+          this.settingsIndex = retIdx;
           this.nameDraft = "";
           this.nameIndex = 0;
           this.nameSourceId = null;
+          this.nameMode = "input";
+          this.nameReturnIndex = 0;
           this.clamp();
         },
         commitNameDraft: function () {
+          var mode = this.nameMode || "input";
+          if (mode === "create-group" || mode === "rename-group") {
+            var trimmedGroup = String(this.nameDraft || "").trim();
+            if (!trimmedGroup || utf8Bytes(trimmedGroup) > GROUP_NAME_MAX) {
+              this.showToast("enter a group name (1 to " + GROUP_NAME_MAX + " bytes)");
+              return;
+            }
+            var groups = this.savedGroups();
+            if (mode === "create-group") {
+              if (groups.length >= GROUP_MAX) {
+                this.showToast("groups are full");
+                return;
+              }
+              groups.push({ name: trimmedGroup, apps: [] });
+              writePref("alvidaa_groups", groups);
+              this.settingsPage = "groups";
+              this.settingsIndex = this.nameReturnIndex || 0;
+            } else {
+              if (this.groupIndex < 0 || this.groupIndex >= groups.length) {
+                this.settingsPage = "groups";
+                this.settingsIndex = 0;
+              } else {
+                groups[this.groupIndex].name = trimmedGroup;
+                writePref("alvidaa_groups", groups);
+                this.settingsPage = "group";
+                this.settingsIndex = this.nameReturnIndex || 0;
+              }
+            }
+            this.nameDraft = "";
+            this.nameIndex = 0;
+            this.nameSourceId = null;
+            this.nameMode = "input";
+            this.nameReturnIndex = 0;
+            this.readPrefs();
+            return;
+          }
           var sid = this.nameSourceId;
           if (sid == null) { this.closeNameEditor(); return; }
           var trimmed = String(this.nameDraft || "").trim();
@@ -1444,6 +1657,42 @@
           this.nameDraft = "";
           this.nameIndex = 0;
           this.nameSourceId = null;
+          this.nameMode = "input";
+          this.nameReturnIndex = 0;
+          this.readPrefs();
+        },
+        toggleGroupMember: function (appId) {
+          if (appId == null) return;
+          var groups = this.savedGroups();
+          var g = groups[this.groupIndex];
+          if (!g) {
+            this.settingsPage = "groups";
+            this.settingsIndex = 0;
+            this.clamp();
+            return;
+          }
+          var id = String(appId);
+          var at = g.apps.indexOf(id);
+          if (at >= 0) {
+            g.apps.splice(at, 1);
+          } else {
+            if (g.apps.length >= GROUP_MEMBERS_MAX) {
+              this.showToast("group membership is full");
+              return;
+            }
+            g.apps.push(id);
+          }
+          writePref("alvidaa_groups", groups);
+          this.readPrefs();
+        },
+        confirmDeleteGroup: function () {
+          var groups = this.savedGroups();
+          if (this.groupIndex >= 0 && this.groupIndex < groups.length) {
+            groups.splice(this.groupIndex, 1);
+            writePref("alvidaa_groups", groups);
+          }
+          this.settingsPage = "groups";
+          this.settingsIndex = this.groupIndex + 1;
           this.readPrefs();
         },
         resetName: function (input) {
@@ -1461,11 +1710,17 @@
           if (cell === "DONE") { this.commitNameDraft(); return; }
           if (cell === "BACKSPACE") { this.nameDraft = this.nameDraft.slice(0, -1); return; }
           if (cell === "CLEAR") { this.nameDraft = ""; return; }
-          if (this.nameDraft.length >= NAME_MAX) {
+          var ch = cell === "SPACE" ? " " : cell;
+          if (this.nameMode === "create-group" || this.nameMode === "rename-group") {
+            if (utf8Bytes(this.nameDraft + ch) > GROUP_NAME_MAX) {
+              this.showToast(GROUP_NAME_MAX + " bytes max");
+              return;
+            }
+          } else if (this.nameDraft.length >= NAME_MAX) {
             this.showToast(NAME_MAX + " characters max");
             return;
           }
-          this.nameDraft += cell === "SPACE" ? " " : cell;
+          this.nameDraft += ch;
         },
         activateSettingsRow: function () {
           var row = this.settingsRows()[this.settingsIndex];
@@ -1479,6 +1734,15 @@
           else if (row.kind === "open-apps") { this.settingsPage = "apps"; this.settingsIndex = 0; this.clamp(); }
           else if (row.kind === "open-inputs") { this.settingsPage = "inputs"; this.settingsIndex = 0; this.clamp(); }
           else if (row.kind === "open-input-order") { this.settingsPage = "input-order"; this.settingsIndex = 0; this.clamp(); }
+          else if (row.kind === "open-groups") { this.settingsPage = "groups"; this.settingsIndex = 0; this.clamp(); }
+          else if (row.kind === "create-group") this.openCreateGroup();
+          else if (row.kind === "group") { this.groupIndex = row.groupIndex; this.settingsPage = "group"; this.settingsIndex = 0; this.clamp(); }
+          else if (row.kind === "rename-group") this.openRenameGroup();
+          else if (row.kind === "group-members") { this.settingsPage = "group-members"; this.settingsIndex = 0; this.clamp(); }
+          else if (row.kind === "group-member") this.toggleGroupMember(row.appId);
+          else if (row.kind === "delete-group") { this.settingsPage = "delete-group"; this.settingsIndex = 0; this.clamp(); }
+          else if (row.kind === "cancel-delete-group") { this.settingsPage = "group"; this.settingsIndex = 2; this.clamp(); }
+          else if (row.kind === "confirm-delete-group") this.confirmDeleteGroup();
           else if (row.kind === "only-list") this.clearOnlyList();
           else if (row.kind === "app") this.toggleAppVisible(row.app);
           else if (row.kind === "input") this.openNameEditor(row.input);
@@ -1512,6 +1776,29 @@
             if (this.settingsPage === "input-order") {
               this.settingsPage = "inputs";
               this.settingsIndex = 0;
+              this.clamp();
+              return true;
+            }
+            if (this.settingsPage === "group-members" || this.settingsPage === "delete-group") {
+              var backRow = this.settingsPage === "group-members" ? 1 : 2;
+              this.settingsPage = "group";
+              this.settingsIndex = backRow;
+              this.clamp();
+              return true;
+            }
+            if (this.settingsPage === "group") {
+              this.settingsPage = "groups";
+              this.settingsIndex = this.groupIndex + 1;
+              this.clamp();
+              return true;
+            }
+            if (this.settingsPage === "groups") {
+              this.settingsPage = "root";
+              var rootRows = this.settingsRows(), gRowIdx = 0;
+              for (var rgi = 0; rgi < rootRows.length; rgi++) {
+                if (rootRows[rgi].kind === "open-groups") { gRowIdx = rgi; break; }
+              }
+              this.settingsIndex = gRowIdx;
               this.clamp();
               return true;
             }
@@ -2799,13 +3086,25 @@
         if (this.settings) {
           var spX = 440, spY = 96, spW = 1040, spH = 888;
           var spPanel = [specularEdge(spW, 44, 0.35)];
+          var activeGroup = this.savedGroups()[this.groupIndex];
+          var nameTitle = this.nameMode === "create-group" ? "CREATE GROUP" :
+            this.nameMode === "rename-group" ? "RENAME GROUP" : "RENAME INPUT";
           var spTitles = { root: "HOME SETTINGS", apps: "APPS",
-            inputs: "INPUTS", "input-order": "REORDER INPUTS", name: "RENAME INPUT" };
+            inputs: "INPUTS", "input-order": "REORDER INPUTS",
+            groups: "APP GROUPS",
+            group: activeGroup ? activeGroup.name : "GROUP",
+            "group-members": "GROUP MEMBERS",
+            "delete-group": "DELETE GROUP?",
+            name: nameTitle };
           var spHints = {
             root: "OK select \u00b7 \u2039 \u203a change \u00b7 BACK close",
             apps: "OK show/hide \u00b7 \u2039 \u203a pin \u00b7 BACK back",
             inputs: "OK rename \u00b7 \u2039 \u203a show/hide \u00b7 BACK back",
             "input-order": "\u2039 \u203a reorder \u00b7 BACK back",
+            groups: "OK select \u00b7 BACK back",
+            group: "OK select \u00b7 BACK back",
+            "group-members": "OK add/remove \u00b7 BACK back",
+            "delete-group": "OK select \u00b7 BACK cancel",
             name: "OK key \u00b7 BACK cancel"
           };
           spPanel.push(h("div", { style: box(56, 34, spW - 112, 26, {
@@ -2821,6 +3120,9 @@
           }) }));
 
           if (this.settingsPage === "name") {
+            var isGroupName = this.nameMode === "create-group" || this.nameMode === "rename-group";
+            var nameLimit = isGroupName ? GROUP_NAME_MAX : NAME_MAX;
+            var nameCount = isGroupName ? utf8Bytes(this.nameDraft) : this.nameDraft.length;
             spPanel.push(h("div", { style: box(56, 118, spW - 112, 84, {
               borderRadius: 20, backgroundColor: "rgba(255,255,255,0.05)",
               border: "1px solid rgba(255,255,255,0.16)"
@@ -2832,7 +3134,7 @@
                 h("span", { style: { color: "#38bdf8" } }, ["\u258c"])]),
               h("div", { style: box(spW - 112 - 104, 0, 80, 84, {
                 fontSize: 18, lineHeight: 84, textAlign: "right", color: "#64748b"
-              }) }, [this.nameDraft.length + "/" + NAME_MAX])
+              }) }, [nameCount + "/" + nameLimit])
             ]));
             var kbCellW = (spW - 112) / KB_COLS, kbCellH = 74, kbGridY = 226;
             for (var kb = 0; kb < KB_CELLS.length; kb++) {
@@ -2898,7 +3200,7 @@
                 }) }, [spRow.sub]));
               }
               if (spRow.value) {
-                var valPositive = spRow.value === "on" || spRow.value === "shown" || spRow.value === "custom";
+                var valPositive = spRow.value === "on" || spRow.value === "shown" || spRow.value === "custom" || spRow.value === "member";
                 var valAccent = spRow.value === "12-hour" || spRow.value === "boot" ||
                   /min$/.test(spRow.value) ||
                   (spRow.kind === "boot-input" && spRow.value !== "off") ||

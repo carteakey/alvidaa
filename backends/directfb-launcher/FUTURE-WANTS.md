@@ -90,51 +90,157 @@ apps grid, running on the TV, with startup time, memory and frame time
 measured. Decide after that. Do it after the current UI bugs are closed; the
 logic underneath is the same either way.
 
-## Compressed on-disk assets (~47.4 MiB -> <8 MiB on `/var/local`) (2026-12-02)
+## Compressed on-disk assets (~47.4 MiB -> <8 MiB on `/var/local`) (2026-12-02; implemented 2026-12-03)
 
-`install-standalone.py plan` currently stages ~47.4 MiB on `/var/local`,
-dominated by pre-expanded raw `.rgba` wallpaper (`1920x1080x4` ~= 8.3 MiB) and
-icon rasters. On 337 MiB `/var/local` partitions (where YouTube's cache alone
-takes ~21 MiB), keeping a 32 MiB free-space reserve gets tight quickly.
+Implemented via `FRA2` zlib-compressed `.rgba` rasters (`fmtv/image/main.go --compress`,
+bounded `uncompress()` in `fmtv/raster.c`, `alvidaa/assets.cjs`, and skipping host-only
+`image-asset` in `install-standalone.py`). Decoding happens directly into `fmtv`'s bounded
+LRU image cache on load without unpacking everything into `/dev/shm`.
 
-Target: store static backdrops and device/door art as compressed PNG/JPEG on
-flash and decode on load (or into `/dev/shm` tmpfs) so persistent flash usage
-drops under ~8 MiB.
+- All `.rgba` assets combined (both 1080p gallery backdrops, all 16 studio hardware/door
+  PNGs, and legacy SVGs) measure **2.47 MiB** on disk.
+- Standard `install-standalone.py plan` footprint (excluding the optional 16.4 MiB CJK
+  font) drops to **5.97 MiB** total on `/var/local`.
 
-## Model-profile abstraction & second SoC/engine validation (MTK9618 / MTK9655) (2026-12-02)
+## Model-profile abstraction & second SoC/engine validation (MTK9618 / MTK9655) (2026-12-02; abstraction implemented offline 2026-12-03)
 
-`backends/directfb-launcher/` currently pins 55A7KAU (`V0000.09.09O.P1015`,
-MTK9602 / `hisenseUI`) constants directly in C++ (`secure_exec` SHA-256, stock
-JS SHA-256s, UIDs `311`/`313`, GIDs `3010`/`3013`/`3016`, `/opt/hisenseUI/*`,
-`application-config-eu-au.ini` hotkeys). Most rooted units in
-`docs/research/inventory.json` run MTK9618 or MTK9655 with `SystemUI`
-(`/APPS/pkgs/tv.vidaa.app.operationui/...`, UID/GID `305:909`, mixed armhf and
-aarch64 userlands).
+Implemented offline across `native_model_abi.hpp`, `models.json`, `supervisor/model_profile.hpp`,
+`supervisor/process_guard.hpp`, `supervisor/app_profile.hpp`, `supervisor/supervisor_main.cpp`,
+`tv-runner/alvidaa-directfb-boot.sh`, and `tv-runner/install-standalone.py`:
 
-Target: factor build/model constants into a `models.json`-style profile and
-validate whether DirectFB/Fusion/Mali contracts transfer to MTK9618 or MTK9655
-before promoting Lane 4 as the default rooted launcher.
+- **Dual IPC/RPC runtime ABI (`native_model_abi.hpp`):** Dynamically resolves either
+  `libcsp-lmq-r2tcp.so` / `lomodelrpc` (`MTK9602` / `hisenseUI`) or `libcsp-kmq-r2tcp.so` /
+  `kimodelrpc` (`MTK9655` / `SystemUI`, all 24 mangled symbols confirmed verbatim against
+  live 100U7SAU `V02.09.50U.Q0311` ELF `.dynsym` dumps in Discussion #103), selectable
+  via `ALVIDAA_IPC_QUEUE` / `ALVIDAA_MODEL_RPC` (`auto`, `lmq`/`kmq`,
+  `lomodelrpc`/`kimodelrpc`). Also discovers supplementary graphics device GIDs
+  dynamically from `/dev/fusion0`, `/dev/fb0`, and `/dev/mali0` instead of hardcoding
+  `3010`/`3013`/`3016`.
+- **Multi-model registry (`models.json`):** Stores per-profile `installDir`,
+  `ipcQueue`, `modelRpc`, `procName`, `stockUiExes`, `lowerExes`, UIDs/GIDs,
+  `secure_exec` SHA-256 pinning, browser firmware pins, hotkey config path, optional
+  validated `ldLibraryPath` + `extraEnv` (with denylist rejecting `LD_*`/`ALVIDAA_*`),
+  and app paths. Ships `mtk9602-hisenseui` (verified) plus provisional `mtk9655-systemui`
+  (`/APPS/alvidaa/directfb`, `SystemUI`, `kmq`/`kimodelrpc`, 100U7SAU `LD_LIBRARY_PATH`
+  + `UI_IGNORE_DFB_WAIT=true` + `KMQR2_UDPHOST=127.0.0.1:12321`) and `mtk9618-systemui`
+  (`auto`/`auto`).
+- **Supervisor & installer wiring:** `alvidaa-supervisor --profile` loads and validates
+  a staged `model-profile.json` (or `models.json --profile-id`), propagates
+  `ALVIDAA_IPC_QUEUE`/`ALVIDAA_MODEL_RPC`/`ALVIDAA_PROC_NAME`, `LD_LIBRARY_PATH`, and
+  validated `extraEnv` to the UID-311 UI child, and `install-standalone.py --model-profile`
+  defaults `--install-dir` from the profile, stages `model-profile.json`, renders the boot
+  hook fragment for the chosen `installDir`, and enforces `/APPS` recursive-delete guards.
+- **Remaining (hardware-only):** Live hardware execution on MTK9655 (100U7SAU) or
+  MTK9618 (`SystemUI`) before promoting Lane 4 as the rooted default.
 
-## Temporary stock TV Settings escape hatch (2026-12-02)
+## Native TV settings parity (2026-12-03)
 
-Because `hisenseUI` is stopped, Network/Wi-Fi, Bluetooth, Channel tuning,
-Parental/PIN, System/Language, Dolby Atmos, and `hisenseUI`-hosted apps are
-unavailable or read-only natively. Adding a supervisor-mediated *"Open stock TV
-Settings (temporary)"* action (restore `hisenseUI` on demand, return to Lane 4
-when done or on next Home/stop) makes daily driving practical without SSH.
+Expanded `native_settings_contracts.hpp`, `native_settings_capabilities.hpp`,
+`native_settings_rpc.hpp`, `native_settings_adapter.hpp`,
+`native_settings_controller.hpp`, and `native_replacement.cpp` so everyday TV settings
+run natively without launching stock `hisenseUI`:
 
-## Lane 3 (`native-alvidaa.js`) UI & preference parity (2026-12-02)
+- **Single-step & reviewed scalars:** Picture (`PictureMode`, `Backlight`, `Brightness`,
+  `Contrast`, `Sharpness`, `Colour`, `Tint`, `ColourTemperature`, `AspectRatio`,
+  `AdaptiveContrast`, `NoiseReduction`, `DigitalNoiseReduction`, `ColourSpace`, `Gamma`,
+  `HdmiFormat`, `HdmiDynamicRange`, `UltraSmoothMotion`, `ClearMotion`, `LocalDimming`,
+  `LowBlueLight`, `Overscan`, `GameMode`, `InstantGameResponse`), Sound (`Volume`, `Mute`,
+  `AudioOutput`, `SoundMode`, `Balance`, `HeadphoneVolume`, `LipSync`, `DigitalAudioOut`,
+  `DigitalAudioDelay`, `DolbyAtmos`, `WallMountSound`, `SurroundSound`, `DialogClarity`,
+  `BassBoost`, `TruVolume`, `HdmiEarc`), all four HDMI-CEC toggles, Accessibility
+  (`Subtitles`, `SubtitleEnabled`, `SubtitleLanguage`, `AudioDescriptionMix`,
+  `AudioDescriptionVolume`, `HighContrast`, `VoiceGuide`, `VoiceRate`, `VoicePitch`,
+  `VoiceVolume`), System/time/language (`OsdLanguage`, `TimeFormat`, `DateFormat`,
+  `TimeZone`, `TimeZoneSync`, `DaylightSaving`, `SleepTimer`, `AutoSleep`,
+  `NoSignalAutoStandby`, `FastPowerOn`, `PowerOnMode`, `PowerIndicator`, `MenuTimeout`,
+  `ScreenSaverTime`, `AudioOnly`), and Parental scalars (`ParentalAge`, `BlockUnrated`,
+  `AgeRelated`).
+- **Read-only summaries:** `NetworkStatus` (`Wi-Fi (<SSID>)` / `Ethernet` + link state),
+  `NetworkAddress`, `ParentalLock` (read-only lock status while PIN unlock stays
+  unqualified so the user cannot lock themselves out), and `About`
+  (`production.type | chip.type | software.show.version`).
+- **Multi-step workflows:** `InputLocks` (with cancel rollback), `NetworkScan` (with
+  `vint32` encrypted/signal vector reads and active-scan cancel stop), `WiredDhcp`,
+  `WiredStatic`, `WirelessMode`, `WifiConnect` (masked passphrase with RAII wipe),
+  `Bluetooth` (`Enable`/`Disable`, bounded discovery + `search.stop`, `Select` with live
+  6-digit `PairDialog` + `pairChoice`, and `Delete`), `ResetPicture` / `ResetSound`
+  (confirmation-gated reset workflows with post-reset category cache invalidation), and
+  Australian DVB-T `ManualTune` / `AutoTune` (wall-clock `SourceAdmission` barrier,
+  live scan progress polling, and `stop` -> `AwaitScanStopped` -> `finish` + manual flag
+  cleanup on completion, cancel, or timeout).
+- **Runtime capability probing & multi-model filtering (`native_settings_capabilities.hpp`):**
+  All model-dependent settings and enum choices are gated at runtime against live
+  `kilby.sl2.*` key existence, hardware capability flags (`video.local.dimming.supported`,
+  `video.overscan.supported`, `video.filmmaker.mode.supported`, `video.pc.mode.support.flag`,
+  `video.imax.mode.support.flag`, `video.dolby.iq.mode.support.flag`,
+  `video.dolby.dark.ui.hide.flag`, `video.gamma.supported`, `video.low.blue.light.flag`,
+  `video.hdmi.range.isavailable`, `video.smooth.motion.supported` bitmask,
+  `video.motion.clearness.supported`, `sound.dts.cert.ver`, `sound.dolby.cert.version`,
+  `sound.headphone.supported`, `sound.wallmount.supported`, `cec.earc.support`,
+  `app.setting.tts.support`, `system.current.dtv.standard`, `channel.search.tuner.support`,
+  `vint32.network.networking.capability`, `vstr.bluetooth.support`), dynamic language/UTC
+  offset/parental-age tables, and reported `[min, max]` bounds. `NativeSettingsAdapter`
+  runs an eager capability sweep on ownership grant (`eagerCapabilityDiscovery=true`) and
+  `Controller` dynamically hides unsupported settings while keeping focus clamped.
+- **Intentionally gated / prohibited boundaries preserved:**
+  - `SoftwareUpdate` and `FactoryReset` stay strictly `Kind::Prohibited`.
+  - `PinConfirm` / `ChangePin` stay hidden (`supported() == false`) because stock `4074.js`
+    reads `kilby.sl2.str.parental.lock.pin` locally and `pin.request.confirm` lacks an
+    auth-verdict schema without violating the no-stored-PIN-read safety boundary.
+  - `ChannelEdit` / `ChannelAttributeSet` stay hidden (`supported() == false`) pending
+    recovery of the `lomodelrpc::AccessTableImpl::createIterator` ABI and live verification
+    of mixed-type `StepType::StringThenIntegers` `Argument` marshaling.
+- Verified via host unit tests (`test_native_settings*.py`, 97/97 launcher + 36/36
+  tv-runner tests), ARMv7 cross-build (`check_cxx_abi.py`: compatible, `GLIBC <= 2.28`),
+  and a read-only live RPC & capability verification of every contract on 55A7KAU
+  (`V0000.09.09O.P1015`). Live mutating writes (Wi-Fi connect, Ethernet switching,
+  Bluetooth pairing, picture/sound resets, DVB-T tuning), plus second-model hardware
+  validation (e.g., MTK9618/MTK9655), remain to be verified in person.
 
-`alvidaa/shell.cpp` forked from `native-alvidaa.js` commit `28e771c8`.
-`alvidaa_clock_12h` and OLED burn-in-safe drifting idle clock have landed;
-remaining items to bring Lane 4 to full feature parity with Lane 3:
+## Temporary stock TV Settings escape hatch (2026-12-02; implemented 2026-12-03)
 
+Retained as an optional fallback for remaining manufacturer-only or unqualified items
+(Parental PIN unlock/change, Channel list/favourites editing, advanced calibration,
+`hisenseUI`-hosted apps) while everyday settings, resets, and Australian DVB-T tuning
+are handled natively above.
+
+Implemented across `alvidaa/shell.cpp`, `native_replacement.cpp`, and
+`supervisor/supervisor_main.cpp`:
+
+- Appends **"Open stock TV Settings (temporary)"** as row 9 of `TV settings`
+  (preserving native categories `0..8`), gated behind physical-gesture, owned
+  Drawing, and settings-quiescence barriers (`Action::Settings`, `"stock-settings"`).
+- `alvidaa-ui` emits `{"stage":"stock-settings-request"}` on FD 3 and exits cleanly;
+  `alvidaa-supervisor` unmounts the `startgui.sh` override, restores stock `hisenseUI`
+  without writing a `fallback.json` boot-loop marker, and disarms its watchdog while
+  stock UI owns the TV.
+- While stock `hisenseUI` is active, `alvidaa-supervisor` watches read-only (never
+  `EVIOCGRAB`) for physical `KEY_HOME`/`KEY_HOMEPAGE` (after a 1.5s grace period),
+  `--return-file`, or `SIGUSR1` to re-takeover Lane 4, or exits cleanly on stop-file/signal.
+- Verified via offline unit and end-to-end lifecycle tests (`test_native_parity.py`,
+  `test_supervisor_lifecycle.py`) and ARMv7 cross-build + ephemeral live TV boot smoke
+  test; physical-remote navigation + Home-key return on-TV remains to be confirmed in person.
+
+## Lane 3 (`native-alvidaa.js`) UI & preference parity (2026-12-02; UI parity implemented 2026-12-03)
+
+`alvidaa/shell.cpp` forked from `native-alvidaa.js` commit `28e771c8`. Implemented:
+
+- `alvidaa_clock_12h` and OLED burn-in-safe drifting idle clock.
 - Curated gallery backdrops (`Nordic Fjord`, `Obsidian Waves`, `Minimal Dark`)
-  plus in-UI `alvidaa_wallpaper` switcher.
+  plus in-UI `alvidaa_wallpaper` switcher with bottom-weighted vignette.
 - 16 studio hardware & door PNGs (`tools/launcher-host/input-art/png/*`)
-  replacing the older 8 monochrome SVGs.
-- Input management preferences: `alvidaa_hidden_inputs`, `alvidaa_input_order`,
-  and explicit default boot input (`alvidaa_boot_input`).
+  rendered full-color on Dock and Shortcuts cards.
+- Input management preferences: `alvidaa_hidden_inputs` (with keep-at-least-one
+  guard), `alvidaa_input_order` (with `SettingsInputOrder` reorder subpage),
+  and explicit default boot input (`alvidaa_boot_input`, with `BOOT` badge and
+  3s cancellable boot auto-switch).
+- Backported Lane 4's in-UI **App groups** (`alvidaa_groups`) CRUD editor
+  (create/rename via OSK with 80-byte UTF-8 cap, add/remove members with
+  32-group / 128-member caps and stale-entry cleanup, delete confirmation, and
+  live dock/row projection) into Lane 3 (`tools/launcher-host/native-alvidaa.js`),
+  covered by `tools/launcher-host/native-alvidaa.test.cjs`.
+
+Remaining:
+
 - Retire legacy on-TV Node (`phoenix`) supervisor scripts (`takeover.cjs`,
-  `native_service.cjs`, etc.) once Group 3 (`alvidaa-supervisor`) is
-  hardware-verified on 55A7KAU and trials migrate over.
+  `native_service.cjs`, etc.) once trial harnesses migrate to `alvidaa-supervisor`.

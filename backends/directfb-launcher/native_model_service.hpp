@@ -44,10 +44,15 @@ class NativeModelService {
         std::lock_guard<std::recursive_mutex> lock(rpc_mutex_);
         if(!healthy())return borrowed_root_;
         auto& abi=borrowed_root_->abi;
-        abi.root=root_;abi.type=type_;abi.connect=connect_;abi.disconnect=disconnect_;
-        abi.get=get_;abi.integer=integer_;abi.invoke=invoke_;
-        abi.size=reinterpret_cast<decltype(abi.size)>(dlsym(RTLD_DEFAULT,"_ZN10lomodelrpc22AccessVectorStringImpl7getSizeERi"));
-        abi.vector=reinterpret_cast<decltype(abi.vector)>(dlsym(RTLD_DEFAULT,"_ZN10lomodelrpc22AccessVectorStringImpl9getVectorERSt6vectorINSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEESaIS7_EE"));
+        abi.root=root_;abi.family=symbols_.family;abi.type=symbols_.get_object_type;
+        abi.connect=symbols_.connect_lo;abi.disconnect=symbols_.disconnect_lo;
+        abi.connect_ki=symbols_.connect_ki;abi.disconnect_ki=symbols_.disconnect_ki;
+        abi.get=symbols_.get_string;abi.integer=symbols_.get_int;
+        abi.invoke=symbols_.invoke_action_lo;abi.invoke_ki=symbols_.invoke_action_ki;
+        abi.size=symbols_.get_vstr_size;abi.vector=symbols_.get_vstr_vector;
+        abi.rtti_observer=symbols_.rtti_observer;
+        abi.rtti_observer_string=symbols_.rtti_observer_string;
+        abi.rtti_observer_action=symbols_.rtti_observer_action;
         return borrowed_root_;
     }
     struct Event { unsigned kind, revision, request; int code; std::string value; };
@@ -104,31 +109,30 @@ class NativeModelService {
             browser_results_.push_back(events_.back());
         }
     }
-    struct StringObserver final : lomodelapi::ObserverString {
+    struct StringObserver final : native_model_abi::StringSink {
         NativeModelService& owner;unsigned kind;
-        StringObserver(NativeModelService& o,unsigned k):owner(o),kind(k){}
-        void invalidated() override {owner.invalidate();}
-        void changed(const std::string& value) override {owner.enqueue(kind,value);}
+        native_model_abi::DualObserverString dual;
+        StringObserver(NativeModelService& o,unsigned k):owner(o),kind(k),dual(*this){}
+        void on_invalidated() override {owner.invalidate();}
+        void on_changed(const std::string& value) override {owner.enqueue(kind,value);}
     } current_observer_,status_observer_;
-    struct ActionObserver final : lomodelapi::ObserverAction {
+    struct ActionObserver final : native_model_abi::ActionSink {
         NativeModelService& owner;
-        explicit ActionObserver(NativeModelService& o):owner(o){}
-        void invalidated() override {owner.invalidate();}
-        void result(unsigned id,const std::vector<lomodelapi::Argument>& values) override {
+        native_model_abi::DualObserverAction dual;
+        explicit ActionObserver(NativeModelService& o):owner(o),dual(*this){}
+        void on_invalidated() override {owner.invalidate();}
+        void on_result(unsigned id,const std::vector<lomodelapi::Argument>& values) override {
             // Do not interpret unknown action-return arguments as acceptance.
             if(values.size()>32){owner.invalidate();return;}
             owner.enqueue(2,"",id,int(values.size()));
         }
-        void error(unsigned id,int code) override {owner.enqueue(3,"",id,code);}
+        void on_error(unsigned id,int code) override {owner.enqueue(3,"",id,code);}
     } action_observer_;
+    native_model_abi::ModelSymbols symbols_;
     void* root_=nullptr;void* current_=nullptr;void* status_=nullptr;void* action_=nullptr;
-    int (*type_)(void*,const std::string&);
-    int (*connect_)(void*,const std::string&,lomodelapi::Observer*,void*&);
-    void (*disconnect_)(void*,const std::string&,lomodelapi::Observer*,void*);
-    void (*get_)(void*,std::string&);
-    int (*integer_)(void*);
-    void (*invoke_)(void*,unsigned&,const std::vector<lomodelapi::Argument>&);
-    void (*destroy_)(void*);
+    int (*type_)(void*,const std::string&)=nullptr;
+    void (*get_)(void*,std::string&)=nullptr;
+    int (*integer_)(void*)=nullptr;
     unsigned submitted_generation_=0, snapshot_generation_=0, snapshot_revision_=0;
     std::string snapshot_current_,snapshot_status_;
     const std::string profile_;
@@ -143,15 +147,22 @@ class NativeModelService {
     static const char* current_key(){return "kilby.sl2.str.source.app.current";}
     static const char* status_key(){return "kilby.sl2.str.source.app.status";}
     static const char* action_key(){return "kilby.sl2.action.source.switch";}
-    bool attach(const char* key,int expected,lomodelapi::Observer* observer,void*& access) {
-        if(type_(root_,key)!=expected||connect_(root_,key,observer,access)<0||!access)return false;
+    bool attach(const char* key,int expected,lomodelapi::Observer* lo_obs,kimodelapi::Observer* ki_obs,void*& access) {
+        if(!symbols_.valid_core()||type_(root_,key)!=expected||
+           symbols_.connect_observer(root_,key,lo_obs,ki_obs,access)<0||!access)return false;
         return (*reinterpret_cast<const std::ptrdiff_t* const*>(access))[-2]==0;
+    }
+    bool attach_none(const char* key,int expected,void*& access) {
+        return attach(key,expected,nullptr,nullptr,access);
+    }
+    void disconnect_none(const char* key,void* access) {
+        if(access)symbols_.disconnect_observer(root_,key,nullptr,nullptr,access);
     }
     bool integer(const char* key,int& value) {
         void* access=nullptr;
-        bool ok=attach(key,1,nullptr,access);
+        bool ok=attach_none(key,1,access);
         if(ok)value=integer_(access);
-        if(access)disconnect_(root_,key,nullptr,access);
+        disconnect_none(key,access);
         return ok;
     }
     void invalidate(){std::lock_guard<std::mutex> lock(mutex_);invalid_=true;borrowed_root_->invalid=true;}
@@ -172,32 +183,31 @@ public:
     NativeModelService(const NativeModelService&)=delete;
     NativeModelService& operator=(const NativeModelService&)=delete;
     explicit NativeModelService(void* server,const std::string& profile="",native_browser::Registry profiles=native_browser::Registry()):profiles_(std::move(profiles)),current_observer_(*this,0),status_observer_(*this,1),action_observer_(*this),profile_(profile) {
-        using native_model_check_detail::symbol;
         if(!dlopen("/usr/local/lib/libmodel-rpc-client.so",RTLD_NOW|RTLD_GLOBAL))return;
-        auto create=symbol<void*(*)(void*)>("_ZN10lomodelrpc30createRemoteModelRootInterfaceEP17_lmqServer_struct");
-        type_=symbol<decltype(type_)>("_ZN10lomodelrpc17RootInterfaceImpl13getObjectTypeERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE");
-        connect_=symbol<decltype(connect_)>("_ZN10lomodelrpc17RootInterfaceImpl7connectERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEPN10lomodelapi8ObserverERPNS9_6AccessE");
-        disconnect_=symbol<decltype(disconnect_)>("_ZN10lomodelrpc17RootInterfaceImpl10disconnectERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEPN10lomodelapi8ObserverEPNS9_6AccessE");
-        get_=symbol<decltype(get_)>("_ZN10lomodelrpc16AccessStringImpl8getValueERNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE");
-        integer_=symbol<decltype(integer_)>("_ZN10lomodelrpc24AccessNumericIntegerImpl8getValueEv");
-        invoke_=symbol<decltype(invoke_)>("_ZN10lomodelrpc16AccessActionImpl6invokeERjRKSt6vectorIN10lomodelapi8ArgumentESaIS4_EE");
-        destroy_=symbol<decltype(destroy_)>("_ZN10lomodelrpc31destroyRemoteModelRootInterfaceEPN10lomodelapi13RootInterfaceE");
-        auto base=symbol<const __cxxabiv1::__class_type_info*>("_ZTIN10lomodelapi8ObserverE");
-        auto typed=symbol<const __cxxabiv1::__class_type_info*>("_ZTIN10lomodelapi14ObserverActionE");
-        if(__cxxabiv1::__dynamic_cast(&action_observer_,base,typed,0)!=&action_observer_)return;
-        root_=create(server);
+        const auto preferred=native_model_abi::parse_model_preference(std::getenv("ALVIDAA_MODEL_RPC"));
+        symbols_=native_model_abi::resolve_model(native_model_abi::default_resolve,nullptr,preferred);
+        if(!symbols_.valid_core())return;
+        type_=symbols_.get_object_type;
+        get_=symbols_.get_string;
+        integer_=symbols_.get_int;
+        if(!action_observer_.dual.verify_rtti(symbols_.family,symbols_.rtti_observer,symbols_.rtti_observer_action))return;
+        if(symbols_.rtti_observer_string&&!current_observer_.dual.verify_rtti(symbols_.family,symbols_.rtti_observer,symbols_.rtti_observer_string))return;
+        root_=symbols_.create_root(server);
         if(!root_)return;
-        if(!attach(current_key(),2,&current_observer_,current_)||!attach(status_key(),2,&status_observer_,status_)||!attach(action_key(),5,&action_observer_,action_))invalidate();
+        dprintf(3,"{\"stage\":\"model-rpc-family\",\"family\":\"%s\"}\n",symbols_.family_name);
+        if(!attach(current_key(),2,&current_observer_.dual.lo,&current_observer_.dual.ki,current_)||
+           !attach(status_key(),2,&status_observer_.dual.lo,&status_observer_.dual.ki,status_)||
+           !attach(action_key(),5,&action_observer_.dual.lo,&action_observer_.dual.ki,action_))invalidate();
     }
     ~NativeModelService(){
         borrowed_root_->request_revocation(); // Before waiting for pre-admission reads.
         std::lock_guard<std::recursive_mutex> rpc_lock(rpc_mutex_);
         borrowed_root_->revoke(); // Drain/retire borrowers before destroying the sole root.
         if(!root_)return;
-        if(action_)disconnect_(root_,action_key(),&action_observer_,action_);
-        if(status_)disconnect_(root_,status_key(),&status_observer_,status_);
-        if(current_)disconnect_(root_,current_key(),&current_observer_,current_);
-        destroy_(root_);
+        if(action_)symbols_.disconnect_observer(root_,action_key(),&action_observer_.dual.lo,&action_observer_.dual.ki,action_);
+        if(status_)symbols_.disconnect_observer(root_,status_key(),&status_observer_.dual.lo,&status_observer_.dual.ki,status_);
+        if(current_)symbols_.disconnect_observer(root_,current_key(),&current_observer_.dual.lo,&current_observer_.dual.ki,current_);
+        symbols_.destroy_root(root_);
     }
     // Plex (42), a registered profile, or a catalog browser app ID. Catalog apps
     // are admitted by the root broker, which owns the AllAppsData/config reads.
@@ -243,20 +253,20 @@ public:
         std::lock_guard<std::recursive_mutex> rpc_lock(rpc_mutex_);
         if(!healthy())return false;
         auto string_value=[&](const char* key,std::string& value){
-            void* access=nullptr;bool ok=attach(key,2,nullptr,access);
+            void* access=nullptr;bool ok=attach_none(key,2,access);
             if(ok)get_(access,value);
-            if(access)disconnect_(root_,key,nullptr,access);
+            disconnect_none(key,access);
             return ok&&value.size()<=512;
         };
         auto vector_value=[&](const char* key,std::vector<std::string>& values){
-            using native_model_check_detail::symbol;
-            void* access=nullptr;bool ok=attach(key,4,nullptr,access);int size=-1;
+            if(!symbols_.get_vstr_size||!symbols_.get_vstr_vector)return false;
+            void* access=nullptr;bool ok=attach_none(key,4,access);int size=-1;
             if(ok){
-                symbol<void(*)(void*,int&)>("_ZN10lomodelrpc22AccessVectorStringImpl7getSizeERi")(access,size);
+                symbols_.get_vstr_size(access,size);
                 ok=size>=0&&size<=128;
-                if(ok)symbol<void(*)(void*,std::vector<std::string>&)>("_ZN10lomodelrpc22AccessVectorStringImpl9getVectorERSt6vectorINSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEESaIS7_EE")(access,values);
+                if(ok)symbols_.get_vstr_vector(access,values);
             }
-            if(access)disconnect_(root_,key,nullptr,access);
+            disconnect_none(key,access);
             if(!ok||values.size()>128)return false;
             for(const auto& value:values)if(value.size()>240)return false;
             return true;
@@ -287,16 +297,15 @@ public:
     // kilby.sl2.i32.video.signal.status == 1 so live video is never covered.
     bool source_signal(const std::string& target_id,bool& has_signal,std::string& label) {
         std::lock_guard<std::recursive_mutex> rpc_lock(rpc_mutex_);
-        if(!healthy()||target_id.empty())return false;
-        using native_model_check_detail::symbol;
+        if(!healthy()||target_id.empty()||!symbols_.get_vstr_size||!symbols_.get_vstr_vector)return false;
         std::vector<std::string> inputs;
-        void* access=nullptr;bool ok=attach("kilby.sl2.vstr.source.input.name",4,nullptr,access);int size=-1;
+        void* access=nullptr;bool ok=attach_none("kilby.sl2.vstr.source.input.name",4,access);int size=-1;
         if(ok){
-            symbol<void(*)(void*,int&)>("_ZN10lomodelrpc22AccessVectorStringImpl7getSizeERi")(access,size);
+            symbols_.get_vstr_size(access,size);
             ok=size>=0&&size<=128;
-            if(ok)symbol<void(*)(void*,std::vector<std::string>&)>("_ZN10lomodelrpc22AccessVectorStringImpl9getVectorERSt6vectorINSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEESaIS7_EE")(access,inputs);
+            if(ok)symbols_.get_vstr_vector(access,inputs);
         }
-        if(access)disconnect_(root_,"kilby.sl2.vstr.source.input.name",nullptr,access);
+        disconnect_none("kilby.sl2.vstr.source.input.name",access);
         if(!ok||inputs.size()>128||inputs.size()%4)return false;
         auto upper=[](std::string text){for(char& c:text)if(c>='a'&&c<='z')c-=32;return text;};
         const std::string needle=upper(target_id);
@@ -319,23 +328,22 @@ public:
         const char* keys[]={"kilby.sl2.str.source.last.source","kilby.sl2.str.source.input.current"};
         std::string* values[]={&last,&input};
         for(unsigned i=0;i<2;++i){
-            void* access=nullptr;bool ok=attach(keys[i],2,nullptr,access);
+            void* access=nullptr;bool ok=attach_none(keys[i],2,access);
             if(ok)get_(access,*values[i]);
-            if(access)disconnect_(root_,keys[i],nullptr,access);
+            disconnect_none(keys[i],access);
             if(!ok||values[i]->size()>512)return false;
         }
         return healthy(); // Discovery only: this is not an atomic ownership snapshot.
     }
     bool setting(unsigned id,int& value,int& minimum,int& maximum) {
         std::lock_guard<std::recursive_mutex> rpc_lock(rpc_mutex_);
-        if(!healthy()||id>=native_settings::count)return false;
+        if(!healthy()||id>=native_settings::count||!symbols_.get_min||!symbols_.get_max)return false;
         const char* key=native_settings::controls[id].key;void* access=nullptr;
-        if(!attach(key,1,nullptr,access))return false;
-        using native_model_check_detail::symbol;
+        if(!attach_none(key,1,access))return false;
         value=integer_(access);
-        minimum=symbol<int(*)(void*)>("_ZN10lomodelrpc24AccessNumericIntegerImpl6getMinEv")(access);
-        maximum=symbol<int(*)(void*)>("_ZN10lomodelrpc24AccessNumericIntegerImpl6getMaxEv")(access);
-        disconnect_(root_,key,nullptr,access);
+        minimum=symbols_.get_min(access);
+        maximum=symbols_.get_max(access);
+        disconnect_none(key,access);
         int checked=0;return healthy()&&native_settings::next(id,value,minimum,maximum,1,checked);
     }
     bool settings_values(std::string& json) {
@@ -355,13 +363,12 @@ public:
         // Caller must also witness an owned physical UI gesture. There is no
         // generic model-key setter reachable from catalog/command metadata.
         int current=0,minimum=0,maximum=0,next=0;
-        if(!policy()||!setting(id,current,minimum,maximum)||!native_settings::next(id,current,minimum,maximum,direction,next))return false;
+        if(!policy()||!symbols_.set_int||!setting(id,current,minimum,maximum)||!native_settings::next(id,current,minimum,maximum,direction,next))return false;
         if(next==current)return true;
         const char* key=native_settings::controls[id].key;void* access=nullptr;
-        if(!attach(key,1,nullptr,access))return false;
-        using native_model_check_detail::symbol;
-        const int status=symbol<int(*)(void*,int)>("_ZN10lomodelrpc24AccessNumericIntegerImpl8setValueEi")(access,next);
-        disconnect_(root_,key,nullptr,access);
+        if(!attach_none(key,1,access))return false;
+        const int status=symbols_.set_int(access,next);
+        disconnect_none(key,access);
         return status==0&&healthy(); // Send status only, never backend completion.
     }
     bool speak(const std::string& text) {
@@ -374,9 +381,9 @@ public:
            !integer("kilby.sl2.i32.tts.menu.audio",menu)||menu!=1||
            !integer("kilby.sl2.i32.tts.focus.menu.audio",focus)||focus!=1)return false;
         const char* key="kilby.sl2.action.tts.start";void* access=nullptr;
-        if(!attach(key,5,nullptr,access))return false;
+        if(!attach_none(key,5,access))return false;
         std::vector<lomodelapi::Argument> args;args.emplace_back(0,text);unsigned request=0;
-        invoke_(access,request,args);disconnect_(root_,key,nullptr,access);
+        symbols_.invoke_action(access,request,args);disconnect_none(key,access);
         return healthy(); // Submission only, not an audible-completion claim.
     }
     bool policy() {
@@ -482,7 +489,7 @@ public:
         submitted_generation_=generation;launch_timestamp_=timestamp;
         reply_sequence_=0;reply_snapshot_=exit_snapshot_=exit_submitted_=return_snapshot_=self_return_snapshot_=returned_=false;
         exit_last_.clear();exit_input_.clear();unsigned request=0;
-        invoke_(action_,request,args);launch_request_=request;
+        symbols_.invoke_action(action_,request,args);launch_request_=request;
         return dprintf(3,"{\"stage\":\"native-model-submitted\",\"generation\":%u,\"request\":%u%s}\n",generation,request,route_fields().c_str())>=0;
     }
     bool exit_to_input(unsigned generation,uint64_t timestamp) {
@@ -517,7 +524,7 @@ public:
         // This selects the current physical input (any P1015 input), never launcher/app 206.
         std::vector<lomodelapi::Argument> args={{0,std::to_string(timestamp)},{1,"9"},{2,input},{3,"1"},
             {4,"{\"ExitBy\":\"exitKey\",\"startAppFrom\":\"201\"}"}};
-        exit_submitted_=true;exit_snapshot_=false;self_return_snapshot_=false;exit_timestamp_=timestamp;exit_revision_=snapshot_revision_;unsigned request=0;invoke_(action_,request,args);exit_request_=request;
+        exit_submitted_=true;exit_snapshot_=false;self_return_snapshot_=false;exit_timestamp_=timestamp;exit_revision_=snapshot_revision_;unsigned request=0;symbols_.invoke_action(action_,request,args);exit_request_=request;
         return dprintf(3,"{\"stage\":\"native-exit-submitted\",\"generation\":%u,\"request\":%u%s}\n",generation,request,route_fields().c_str())>=0;
     }
     bool app_reply(unsigned generation,uint64_t sequence,const std::string& encoded) {

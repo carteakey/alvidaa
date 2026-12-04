@@ -47,9 +47,9 @@ struct fmtv_gl_window_info {
  int buffer_age_ext; /* EGL_EXT_buffer_age advertised (unused: every frame is a full redraw) */
 };
 
-/* Image callback: the whole FRA1 file is returned in *buffer_out (caller frees it) and *pixels_out
- * points at its sw*sh straight-alpha BGRA pixels inside that buffer, which the backend may modify.
- * Returns 1 loaded, 0 missing, -1 invalid. */
+/* Image callback: returns an owning buffer in *buffer_out (caller frees it) and *pixels_out
+ * pointing at sw*sh straight-alpha BGRA pixels inside that buffer (decoded from FRA1 or FRA2),
+ * which the backend may modify in place. Returns 1 loaded, 0 missing, -1 invalid. */
 typedef int (*fmtv_gl_load_fra1_fn)(void *ctx, const char *name, int is_photo,
                                     const struct fmtv_gl_photo_sig *psig,
                                     uint32_t *sw_out, uint32_t *sh_out,

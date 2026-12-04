@@ -168,6 +168,26 @@ class CxxAbiGuardTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'hash mismatch'):
             check_abi(candidate, library=self.directory / 'libstdc++.so.6')
 
+    def test_custom_tv_libstdcxx_unpinned_and_cli(self):
+        candidate = self.candidate('__cxa_begin_catch', 'CXXABI_1.3')
+        custom_lib = self.directory / 'custom_libstdc++.so.6'
+        custom_lib.write_bytes(TV_LIBRARY.read_bytes() + b'\x00')
+        receipt = check_abi(candidate, library=custom_lib, expected_sha256=None)
+        self.assertEqual(receipt['status'], 'compatible')
+        self.assertNotEqual(receipt['librarySha256'], TV_SHA256)
+        cli = subprocess.run(
+            ['python3', str(HERE / 'check_cxx_abi.py'), str(candidate), '--tv-libstdcxx', str(custom_lib)],
+            check=False, capture_output=True, text=True,
+        )
+        self.assertEqual(cli.returncode, 0, cli.stderr)
+        cli_bad_pin = subprocess.run(
+            ['python3', str(HERE / 'check_cxx_abi.py'), str(candidate),
+             '--tv-libstdcxx', str(custom_lib), '--tv-libstdcxx-sha256', TV_SHA256],
+            check=False, capture_output=True, text=True,
+        )
+        self.assertNotEqual(cli_bad_pin.returncode, 0)
+        self.assertIn('hash mismatch', cli_bad_pin.stderr)
+
     def test_non_elf_rejected(self):
         candidate = self.directory / 'invalid'
         candidate.write_text('not ELF')

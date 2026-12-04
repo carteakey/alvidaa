@@ -65,7 +65,7 @@ def check_abi(candidate, library=TV_LIBRARY, expected_sha256=TV_SHA256):
 def _check_snapshot(candidate, library, expected_sha256):
     candidate, library = Path(candidate), Path(library)
     digest = hashlib.sha256(library.read_bytes()).hexdigest()
-    if digest != expected_sha256:
+    if expected_sha256 is not None and digest != expected_sha256:
         raise ValueError(f'TV libstdc++ hash mismatch: {digest}')
     exports, defaults = set(), set()
     for binding, visibility, index, name in symbols(library):
@@ -100,9 +100,17 @@ def _check_snapshot(candidate, library, expected_sha256):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('candidate', type=Path)
+    parser.add_argument('--tv-libstdcxx', type=Path,
+                        help='Target TV libstdc++.so.6 to verify against (skips 55A7KAU SHA-256 pin unless --tv-libstdcxx-sha256 is also given)')
+    parser.add_argument('--tv-libstdcxx-sha256',
+                        help='Optional expected SHA-256 hex digest for --tv-libstdcxx')
     args = parser.parse_args()
     try:
-        print(json.dumps(check_abi(args.candidate), indent=2))
+        if args.tv_libstdcxx is not None:
+            receipt = check_abi(args.candidate, library=args.tv_libstdcxx, expected_sha256=args.tv_libstdcxx_sha256)
+        else:
+            receipt = check_abi(args.candidate)
+        print(json.dumps(receipt, indent=2))
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         parser.exit(1, f'C++ ABI guard: {error}\n')
 

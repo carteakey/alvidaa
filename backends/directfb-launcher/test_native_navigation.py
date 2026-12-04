@@ -65,7 +65,7 @@ class NativeNavigationTests(unittest.TestCase):
                             *includes, *flags, '-c', str(HERE / name), '-o', str(obj)], check=True, timeout=60)
             objects.append(str(obj))
         cls.binary = root / 'navigation-tests'
-        subprocess.run(['c++', *objects, *libs, '-lm', '-ldl', '-lpthread', '-o', str(cls.binary)], check=True, timeout=60)
+        subprocess.run(['c++', *objects, *libs, '-lz', '-lm', '-ldl', '-lpthread', '-o', str(cls.binary)], check=True, timeout=60)
         # Execute the exact native-only parser branch without vendor bootstrap.
         source = (HERE / 'native_replacement.cpp').read_text()
         branch = source.split('static bool ui_command(const std::string& line) {', 1)[1].split('#ifdef ALVIDAA_NATIVE_UI', 1)[1].split('#endif', 1)[0]
@@ -73,7 +73,7 @@ class NativeNavigationTests(unittest.TestCase):
         command_source.write_text(COMMAND_FIXTURE.replace('__NATIVE_BRANCH__', branch))
         cls.command_binary = root / 'private-command'
         subprocess.run(['c++', '-std=c++11', '-Wall', '-Wextra', '-Werror', *includes,
-                        str(command_source), *objects[:-1], *libs, '-lm', '-ldl', '-lpthread', '-o', str(cls.command_binary)], check=True, timeout=60)
+                        str(command_source), *objects[:-1], *libs, '-lz', '-lm', '-ldl', '-lpthread', '-o', str(cls.command_binary)], check=True, timeout=60)
 
     @classmethod
     def tearDownClass(cls):

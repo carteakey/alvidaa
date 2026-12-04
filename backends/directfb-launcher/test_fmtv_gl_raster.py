@@ -32,6 +32,7 @@ TEST_HARNESS_CPP = r'''
 #include <sys/stat.h>
 #include <unistd.h>
 #include <vector>
+#include <zlib.h>
 
 #include "alvidaa/shell.hpp"
 
@@ -128,6 +129,18 @@ struct SceneBuilder {
     }
 };
 
+static void write_raw_file(int dirfd, const char *name, const unsigned char *data, size_t size) {
+    int fd = openat(dirfd, name, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    assert(fd >= 0);
+    size_t written = 0;
+    while (written < size) {
+        ssize_t r = write(fd, data + written, size - written);
+        assert(r > 0);
+        written += static_cast<size_t>(r);
+    }
+    close(fd);
+}
+
 static void write_fra1_solid(int dirfd, const char *name, uint32_t w, uint32_t h, uint32_t argb) {
     std::vector<unsigned char> data(12 + static_cast<size_t>(w) * h * 4);
     memcpy(data.data(), "FRA1", 4);
@@ -142,15 +155,32 @@ static void write_fra1_solid(int dirfd, const char *name, uint32_t w, uint32_t h
         px[i * 4 + 2] = static_cast<unsigned char>((argb >> 16) & 255u);
         px[i * 4 + 3] = static_cast<unsigned char>((argb >> 24) & 255u);
     }
-    int fd = openat(dirfd, name, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
-    assert(fd >= 0);
-    size_t written = 0;
-    while (written < data.size()) {
-        ssize_t r = write(fd, data.data() + written, data.size() - written);
-        assert(r > 0);
-        written += static_cast<size_t>(r);
+    write_raw_file(dirfd, name, data.data(), data.size());
+}
+
+static void write_fra2_solid(int dirfd, const char *name, uint32_t w, uint32_t h, uint32_t argb,
+                             uint32_t header_w = 0, uint32_t header_h = 0) {
+    size_t raw_len = static_cast<size_t>(w) * h * 4;
+    std::vector<unsigned char> raw(raw_len);
+    for (size_t i = 0; i < static_cast<size_t>(w) * h; i++) {
+        raw[i * 4 + 0] = static_cast<unsigned char>(argb & 255u);
+        raw[i * 4 + 1] = static_cast<unsigned char>((argb >> 8) & 255u);
+        raw[i * 4 + 2] = static_cast<unsigned char>((argb >> 16) & 255u);
+        raw[i * 4 + 3] = static_cast<unsigned char>((argb >> 24) & 255u);
     }
-    close(fd);
+    uLongf cmp_cap = compressBound(static_cast<uLong>(raw_len));
+    std::vector<unsigned char> data(12 + cmp_cap);
+    uLongf cmp_len = cmp_cap;
+    assert(compress2(data.data() + 12, &cmp_len, raw.data(), static_cast<uLong>(raw_len), Z_BEST_COMPRESSION) == Z_OK);
+    data.resize(12 + cmp_len);
+    uint32_t hw = header_w ? header_w : w;
+    uint32_t hh = header_h ? header_h : h;
+    memcpy(data.data(), "FRA2", 4);
+    for (int i = 0; i < 4; i++) {
+        data[4 + i] = static_cast<unsigned char>((hw >> (8 * i)) & 255u);
+        data[8 + i] = static_cast<unsigned char>((hh >> (8 * i)) & 255u);
+    }
+    write_raw_file(dirfd, name, data.data(), data.size());
 }
 
 static void write_fra1_pattern(int dirfd, const char *name, uint32_t w, uint32_t h, uint32_t seed) {
@@ -215,6 +245,13 @@ static void run_rendering_tests(const char *assets_path, const char *img_path) {
     write_fra1_solid(img_fd, "photo_red.rgba", 64, 64, 0xffff0000u);
     write_fra1_solid(img_fd, "photo_green.rgba", 64, 64, 0xff00ff00u);
     write_fra1_solid(img_fd, "photo_blue.rgba", 64, 64, 0xff0000ffu);
+    write_fra2_solid(img_fd, "photo_fra2.rgba", 64, 64, 0xff33aaeeu);
+    write_fra2_solid(img_fd, "photo_fra2_mismatch.rgba", 32, 32, 0xffffffffu, 64, 64);
+    write_fra2_solid(img_fd, "photo_fra2_oversize.rgba", 16, 16, 0xffffffffu, 1921, 16);
+    {
+        const unsigned char corrupt[] = {'F','R','A','2', 16,0,0,0, 16,0,0,0, 0xde,0xad,0xbe,0xef};
+        write_raw_file(img_fd, "photo_fra2_corrupt.rgba", corrupt, sizeof(corrupt));
+    }
     write_fra1_pattern(img_fd, "photo_alpha.rgba", 160, 120, 7);
     write_fra1_solid(img_fd, "photo_kb.rgba", 320, 180, 0xff2266aau);
 
@@ -291,6 +328,8 @@ static void run_rendering_tests(const char *assets_path, const char *img_path) {
         b.anim_photo("photo_kb", 1000, 50, 320, 180, 128, 20, 50);
         // Alpha pattern contain
         b.image("photo_alpha", 50, 300, 320, 120, 0, 0);
+        // Valid FRA2 compressed asset
+        b.image("photo_fra2", 450, 300, 120, 120, 0, 0);
         b.finish(2);
         assert(fmtv_raster_draw(r, b.buf.data(), b.buf.size()) == 0);
 
@@ -311,6 +350,21 @@ static void run_rendering_tests(const char *assets_path, const char *img_path) {
         // Contain letterboxing of 160x120 inside 320x120 -> centered at x=[130..290], left bar stays black
         assert(px_at(fb, 60, 360) == 0xff000000u);
         assert(px_at(fb, 210, 360) != 0xff000000u);
+        // Valid FRA2 renders exact straight-alpha pixels.
+        assert(px_at(fb, 510, 360) == 0xff33aaeeu);
+    }
+
+    // 1b2. Malformed FRA2 files (decompressed size mismatch, oversized header, corrupt zlib) must
+    //      be rejected cleanly without crashing, leaking, or poisoning subsequent draws.
+    {
+        const char *bad_names[] = {"photo_fra2_mismatch", "photo_fra2_oversize", "photo_fra2_corrupt"};
+        for (uint32_t i = 0; i < 3; i++) {
+            SceneBuilder b;
+            b.rect(0, 0, 1920, 1080, 0xff000000u, 0);
+            b.image(bad_names[i], 50, 50, 120, 120, 0, 0);
+            b.finish(100 + i);
+            assert(fmtv_raster_draw(r, b.buf.data(), b.buf.size()) != 0);
+        }
     }
 
     // 1c. Text rendering: left, center, right alignment, clipping, variable weight, missingGlyphs.
@@ -1182,7 +1236,7 @@ def compile_gl_test_binary(build_dir: Path, opt_flag: str = '-O2', extra_flags=N
     subprocess.run(
         ['c++', '-std=c++11', '-D_POSIX_C_SOURCE=200809L', opt_flag, '-Wall', '-Wextra', '-Werror',
          '-DFMTV_RASTER_TEST', *extra, *includes, str(harness_cpp), *objs,
-         *libs, '-ldl', '-lm', '-lpthread', '-o', str(binary)],
+         *libs, '-lz', '-ldl', '-lm', '-lpthread', '-o', str(binary)],
         check=True, timeout=60,
     )
     return binary
@@ -1371,7 +1425,7 @@ def compile_bench_binary(build_dir: Path):
     subprocess.run(
         ['c++', '-std=c++11', '-D_POSIX_C_SOURCE=200809L', '-O2', '-Wall', '-Wextra', '-Werror',
          '-DFMTV_RASTER_TEST', *includes, str(bench_cpp), str(shell_obj), str(raster_obj), str(gl_obj),
-         *libs, '-ldl', '-lm', '-lpthread', '-o', str(binary)],
+         *libs, '-lz', '-ldl', '-lm', '-lpthread', '-o', str(binary)],
         check=True, timeout=60,
     )
     return binary

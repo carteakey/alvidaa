@@ -33,25 +33,27 @@ private:
         std::string observed_input;
         bool invalid=false,retired=false;
         std::deque<Event> events;
-        struct String final : lomodelapi::ObserverString {
+        struct String final : native_model_abi::StringSink {
             Observers& state;const char* key;void* access=nullptr;
-            String(Observers& s,const char* k):state(s),key(k){}
-            void invalidated() override {state.invalidate();}
-            void changed(const std::string& value) override {
+            native_model_abi::DualObserverString dual;
+            String(Observers& s,const char* k):state(s),key(k),dual(*this){}
+            void on_invalidated() override {state.invalidate();}
+            void on_changed(const std::string& value) override {
                 if(value.size()>2048){state.invalidate();return;}
                 state.enqueue({Event::State,0,0,0,key,value,{}});
             }
         } input,path,app,status;
-        struct Action final : lomodelapi::ObserverAction {
+        struct Action final : native_model_abi::ActionSink {
             Observers& state;void* access=nullptr;
-            explicit Action(Observers& s):state(s){}
-            void invalidated() override {state.invalidate();}
-            void result(unsigned request,const std::vector<lomodelapi::Argument>& args) override {
+            native_model_abi::DualObserverAction dual;
+            explicit Action(Observers& s):state(s),dual(*this){}
+            void on_invalidated() override {state.invalidate();}
+            void on_result(unsigned request,const std::vector<lomodelapi::Argument>& args) override {
                 if(args.size()>32){state.invalidate();return;}
                 for(const auto& arg:args)if(arg.value.size()>1024){state.invalidate();return;}
                 state.enqueue({Event::Result,0,request,0,{},{},args});
             }
-            void error(unsigned request,int code) override {state.enqueue({Event::Error,0,request,code,{},{},{}});}
+            void on_error(unsigned request,int code) override {state.enqueue({Event::Error,0,request,code,{},{},{}});}
         } action;
         Observers():input(*this,"kilby.sl2.str.source.input.current"),path(*this,"kilby.sl2.str.source.current.path"),
             app(*this,"kilby.sl2.str.source.app.current"),status(*this,"kilby.sl2.str.source.app.status"),action(*this){}
@@ -69,12 +71,15 @@ private:
              if(retired)return;
              retired=true;invalid=true;events.clear();observed_input.clear();}
             // Callbacks may reenter here; never hold mutex over a vendor call.
-            auto disconnect=[&](const char* key,lomodelapi::Observer* observer,void*& access){
+            const bool ki=(abi.family==native_model_abi::Family::KiModelRpc);
+            auto disconnect=[&](const char* key,lomodelapi::Observer* lo_obs,kimodelapi::Observer* ki_obs,void*& access){
                 void* old=access;access=nullptr;
-                if(old&&abi.root&&abi.disconnect)abi.disconnect(abi.root,key,observer,old);
+                if(!old||!abi.root)return;
+                if(ki){if(abi.disconnect_ki)abi.disconnect_ki(abi.root,key,ki_obs,old);}
+                else{if(abi.disconnect)abi.disconnect(abi.root,key,lo_obs,old);}
             };
-            disconnect(action_key(),&action,action.access);
-            for(auto* observer:{&input,&path,&app,&status})disconnect(observer->key,observer,observer->access);
+            disconnect(action_key(),&action.dual.lo,&action.dual.ki,action.access);
+            for(auto* observer:{&input,&path,&app,&status})disconnect(observer->key,&observer->dual.lo,&observer->dual.ki,observer->access);
         }
     };
     std::shared_ptr<Root> root_;
@@ -94,28 +99,37 @@ private:
         std::lock_guard<std::mutex> lock(observers_->mutex);
         return root_->live()&&ready_&&uncertain_result_.status!=SubmitResult::Uncertain&&!retire_requested_.load()&&!observers_->invalid&&!observers_->retired;
     }
-    bool attach(const char* key,int type,lomodelapi::Observer* observer,void*& access) {
+    bool attach(const char* key,int type,lomodelapi::Observer* lo_obs,kimodelapi::Observer* ki_obs,void*& access) {
         const auto& a=root_->abi;
-        return a.type(a.root,key)==type&&a.connect(a.root,key,observer,access)>=0&&access&&
-            (*reinterpret_cast<const std::ptrdiff_t* const*>(access))[-2]==0;
+        if(a.type(a.root,key)!=type)return false;
+        const int rc=(a.family==native_model_abi::Family::KiModelRpc)
+            ?(a.connect_ki?a.connect_ki(a.root,key,ki_obs,access):-1)
+            :(a.connect?a.connect(a.root,key,lo_obs,access):-1);
+        return rc>=0&&access&&(*reinterpret_cast<const std::ptrdiff_t* const*>(access))[-2]==0;
+    }
+    void disconnect_none(const char* key,void* access) {
+        if(!access)return;
+        const auto& a=root_->abi;
+        if(a.family==native_model_abi::Family::KiModelRpc){if(a.disconnect_ki)a.disconnect_ki(a.root,key,nullptr,access);}
+        else{if(a.disconnect)a.disconnect(a.root,key,nullptr,access);}
     }
     bool integer(const char* key,int& value) {
-        void* access=nullptr;const bool ok=attach(key,1,nullptr,access);
+        void* access=nullptr;const bool ok=attach(key,1,nullptr,nullptr,access);
         if(ok)value=root_->abi.integer(access);
-        if(access)root_->abi.disconnect(root_->abi.root,key,nullptr,access);
+        disconnect_none(key,access);
         return ok;
     }
     bool string(const char* key,std::string& value) {
-        void* access=nullptr;const bool ok=attach(key,2,nullptr,access);
+        void* access=nullptr;const bool ok=attach(key,2,nullptr,nullptr,access);
         if(ok)root_->abi.get(access,value);
-        if(access)root_->abi.disconnect(root_->abi.root,key,nullptr,access);
+        disconnect_none(key,access);
         return ok&&value.size()<=2048;
     }
     bool inputs(std::vector<std::string>& values) {
         const char* key="kilby.sl2.vstr.source.input.name";void* access=nullptr;
-        bool ok=attach(key,4,nullptr,access);int size=-1;
+        bool ok=attach(key,4,nullptr,nullptr,access);int size=-1;
         if(ok){root_->abi.size(access,size);ok=size>=0&&size<=128;if(ok)root_->abi.vector(access,values);}
-        if(access)root_->abi.disconnect(root_->abi.root,key,nullptr,access);
+        disconnect_none(key,access);
         if(!ok||values.size()!=size_t(size))return false;
         for(const auto& value:values)if(value.size()>240)return false;
         return true;
@@ -164,17 +178,21 @@ public:
         if(!root_)return;
         std::lock_guard<std::recursive_mutex> gate(*root_->gate);
         const auto& a=root_->abi;
-        if(!root_->live()||!a.type||!a.connect||!a.disconnect||!a.get||!a.integer||!a.size||!a.vector||!a.invoke)return;
-        auto base=reinterpret_cast<const __cxxabiv1::__class_type_info*>(dlsym(RTLD_DEFAULT,"_ZTIN10lomodelapi8ObserverE"));
-        auto stringType=reinterpret_cast<const __cxxabiv1::__class_type_info*>(dlsym(RTLD_DEFAULT,"_ZTIN10lomodelapi14ObserverStringE"));
-        auto actionType=reinterpret_cast<const __cxxabiv1::__class_type_info*>(dlsym(RTLD_DEFAULT,"_ZTIN10lomodelapi14ObserverActionE"));
-        if(!base||!stringType||!actionType||
-           __cxxabiv1::__dynamic_cast(&observers_->input,base,stringType,0)!=&observers_->input||
-           __cxxabiv1::__dynamic_cast(&observers_->action,base,actionType,0)!=&observers_->action)return;
+        const bool ki=(a.family==native_model_abi::Family::KiModelRpc);
+        const bool familyOk=ki?(a.connect_ki&&a.disconnect_ki&&a.invoke_ki):(a.connect&&a.disconnect&&a.invoke);
+        if(!root_->live()||!a.type||!familyOk||!a.get||!a.integer||!a.size||!a.vector)return;
+        auto base=a.rtti_observer?a.rtti_observer:reinterpret_cast<const __cxxabiv1::__class_type_info*>(
+            dlsym(RTLD_DEFAULT,ki?"_ZTIN10kimodelapi8ObserverE":"_ZTIN10lomodelapi8ObserverE"));
+        auto stringType=a.rtti_observer_string?a.rtti_observer_string:reinterpret_cast<const __cxxabiv1::__class_type_info*>(
+            dlsym(RTLD_DEFAULT,ki?"_ZTIN10kimodelapi14ObserverStringE":"_ZTIN10lomodelapi14ObserverStringE"));
+        auto actionType=a.rtti_observer_action?a.rtti_observer_action:reinterpret_cast<const __cxxabiv1::__class_type_info*>(
+            dlsym(RTLD_DEFAULT,ki?"_ZTIN10kimodelapi14ObserverActionE":"_ZTIN10lomodelapi14ObserverActionE"));
+        if(!observers_->input.dual.verify_rtti(a.family,base,stringType)||
+           !observers_->action.dual.verify_rtti(a.family,base,actionType))return;
         root_->retain(observers_); // Before any callback address escapes.
         for(auto* observer:{&observers_->input,&observers_->path,&observers_->app,&observers_->status})
-            if(!attach(observer->key,2,observer,observer->access)){observers_->retire(a);return;}
-        if(!attach(action_key(),5,&observers_->action,observers_->action.access)){observers_->retire(a);return;}
+            if(!attach(observer->key,2,&observer->dual.lo,&observer->dual.ki,observer->access)){observers_->retire(a);return;}
+        if(!attach(action_key(),5,&observers_->action.dual.lo,&observers_->action.dual.ki,observers_->action.access)){observers_->retire(a);return;}
         ready_=true;
         if(!healthy_locked())observers_->retire(a);
     }
@@ -222,7 +240,13 @@ public:
             // No blocking/vendor reads after admission, and no event lock at invoke.
             if(unchanged()){
                 result.attempted=true;
-                root_->abi.invoke(observers_->action.access,result.request,args);
+                if(root_->abi.family==native_model_abi::Family::KiModelRpc){
+                    std::vector<kimodelapi::Argument> ki;ki.reserve(args.size());
+                    for(const auto& arg:args){kimodelapi::Argument ka(arg.index,arg.value);ka.reserved_type=arg.reserved_type;ka.reserved_flags=arg.reserved_flags;ki.push_back(ka);}
+                    root_->abi.invoke_ki(observers_->action.access,result.request,ki);
+                }else{
+                    root_->abi.invoke(observers_->action.access,result.request,args);
+                }
                 if(healthy_locked()&&result.request&&requests_.insert(result.request).second){
                     std::lock_guard<std::mutex> lock(observers_->mutex);
                     bool error=observers_->invalid||observers_->retired;

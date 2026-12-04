@@ -57,7 +57,7 @@ function prepareCatalog(file,directory,{artRoot,decoder=path.join(directory,'ima
     assert.ok(total+12+512*512*4<=16*1024*1024,'artwork budget');
     assert.ok(!fs.existsSync(target),'unknown artwork collision');
     fs.writeFileSync(temporary,bytes,{flag:'wx',mode:0o600});ownTemporary=true;
-    execFileSync(decoder,[temporary,target,'512','512'],{stdio:'pipe',timeout:5000});
+    execFileSync(decoder,['--compress',temporary,target,'512','512'],{stdio:'pipe',timeout:5000});
     const size=fs.statSync(target).size;assert.ok(size<=12+512*512*4,'decoded image limit');total+=size;created.add(key);
    }
    item.iconKey=key;

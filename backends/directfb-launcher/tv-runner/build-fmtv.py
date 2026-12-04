@@ -42,6 +42,9 @@ def check_glibc_versions(binary: Path, max_version: tuple[int, ...] = (2, 30)) -
 
 
 def resolve_runtime(archive: Path, vendor: Path, vendor_egl: Path | None) -> dict:
+    vendor_flags = ['-I' + str(vendor / 'include')]
+    if (vendor / 'lib').is_dir():
+        vendor_flags.append('-I' + str(vendor / 'lib'))
     egl_flags = ['-I' + str(vendor_egl)] if vendor_egl else []
     runtime_json = archive / 'runtime.json'
     if runtime_json.is_file():
@@ -63,8 +66,7 @@ def resolve_runtime(archive: Path, vendor: Path, vendor_egl: Path | None) -> dic
             use_cxa_shim = gcc_major >= 15
             common = [
                 '--sysroot=' + str(sysroot),
-                '-I' + str(vendor / 'include'),
-                '-I' + str(vendor / 'lib'),
+                *vendor_flags,
                 *egl_flags,
                 '-I' + str(deps / 'include/freetype2'),
                 '-I' + str(deps / 'include'),
@@ -102,8 +104,7 @@ def resolve_runtime(archive: Path, vendor: Path, vendor_egl: Path | None) -> dic
         '-B' + str(lib_dir) + '/',
         '-L' + str(lib_dir),
         '-L' + str(sysroot / 'lib/arm-linux-gnueabihf'),
-        '-I' + str(vendor / 'include'),
-        '-I' + str(vendor / 'lib'),
+        *vendor_flags,
         *egl_flags,
         '-I' + str(sysroot / 'usr/include/freetype2'),
         '-I' + str(hb / 'src'),
@@ -147,6 +148,22 @@ def check_needed_libraries(binary: Path, allowed: set[str]) -> list[str]:
     return needed
 
 
+def host_available_mem_kib(meminfo_path: Path = Path('/proc/meminfo')) -> int:
+    mem: dict[str, int] = {}
+    for line in meminfo_path.read_text(encoding='utf-8').splitlines():
+        if ':' not in line:
+            continue
+        key, value = line.split(':', 1)
+        parts = value.split()
+        if parts and parts[0].isdigit():
+            mem[key.strip()] = int(parts[0])
+    if 'MemAvailable' in mem:
+        return mem['MemAvailable']
+    if 'MemFree' in mem:
+        return mem['MemFree']
+    raise SystemExit(f'Cannot determine host free memory from {meminfo_path}')
+
+
 def main(argv: list[str] | None = None) -> int:
     default_egl = ROOT / 'firmware/55a7kau-09.09o/linux-gui-recon/vendor-egl/include'
     env_egl = os.environ.get('ALVIDAA_VENDOR_EGL_HEADERS', '')
@@ -159,15 +176,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('--arm-runtime', type=Path, default=Path(os.environ.get('ALVIDAA_ARM_RUNTIME', '')),
                         help='ARMv7 cross-toolchain/sysroot directory (or set ALVIDAA_ARM_RUNTIME)')
     parser.add_argument('--vendor-headers', type=Path,
-                        default=Path(os.environ.get('ALVIDAA_VENDOR_HEADERS', str(ROOT / 'firmware/55a7kau-09.09o/linux-gui-recon/vendor-source'))),
-                        help='Private vendor DirectFB headers directory (or set ALVIDAA_VENDOR_HEADERS)')
+                        default=Path(os.environ.get('ALVIDAA_VENDOR_HEADERS', str(SOURCE / 'dfb_abi'))),
+                        help='DirectFB headers directory (default: bundled clean-room dfb_abi; override via flag or ALVIDAA_VENDOR_HEADERS)')
     parser.add_argument('--vendor-egl-headers', type=Path, default=egl_default,
                         help='Optional vendor EGL/GLES2 headers directory (or set ALVIDAA_VENDOR_EGL_HEADERS)')
+    parser.add_argument('--tv-libstdcxx', type=Path,
+                        help='Target TV libstdc++.so.6 to verify C++ ABI against (for non-55A7KAU models)')
+    parser.add_argument('--tv-libstdcxx-sha256',
+                        help='Optional expected SHA-256 hex digest for --tv-libstdcxx')
     args = parser.parse_args(argv)
     if not str(args.arm_runtime):
         raise SystemExit('Specify --arm-runtime or set ALVIDAA_ARM_RUNTIME to your ARMv7 sysroot/toolchain directory')
     if args.supervisor and args.native_ui:
         raise SystemExit('Specify either --supervisor or --native-ui, not both')
+    if args.tv_libstdcxx_sha256 and args.tv_libstdcxx is None:
+        raise SystemExit('--tv-libstdcxx-sha256 requires --tv-libstdcxx')
 
     default_name = 'alvidaa-supervisor-candidate' if args.supervisor else ('alvidaa-candidate' if args.native_ui else 'fmtv-candidate')
     build_dir = (args.output or ROOT / 'firmware/directfb-launcher' / default_name).resolve()
@@ -177,10 +200,14 @@ def main(argv: list[str] | None = None) -> int:
     rt = resolve_runtime(archive, vendor, vendor_egl)
     check_abi = runpy.run_path(str(COMPAT / 'check_cxx_abi.py'))['check_abi']
 
+    def run_check_abi(binary: Path) -> dict:
+        if args.tv_libstdcxx is not None:
+            return check_abi(binary, library=args.tv_libstdcxx.resolve(), expected_sha256=args.tv_libstdcxx_sha256)
+        return check_abi(binary)
+
     if shutil.disk_usage(HERE).free < 8 * 1024**3:
         raise SystemExit('Host disk reserve not met')
-    mem = dict(line.split(':', 1) for line in Path('/proc/meminfo').read_text().splitlines())
-    if int(mem['MemAvailable'].split()[0]) < 4 * 1024**2:
+    if host_available_mem_kib() < 4 * 1024**2:
         raise SystemExit('Host memory reserve not met')
 
     build_dir.mkdir(parents=True, exist_ok=True)
@@ -221,7 +248,7 @@ def main(argv: list[str] | None = None) -> int:
             timeout=60,
         )
 
-        abi_receipt = check_abi(binary)
+        abi_receipt = run_check_abi(binary)
         glibc_versions = check_glibc_versions(binary)
         needed_libs = check_needed_libraries(
             binary,
@@ -285,7 +312,7 @@ def main(argv: list[str] | None = None) -> int:
         timeout=60,
     )
 
-    abi_receipt = check_abi(binary)  # Mandatory: no success manifest on ABI failure.
+    abi_receipt = run_check_abi(binary)  # Mandatory: no success manifest on ABI failure.
     glibc_versions = check_glibc_versions(binary)  # Mandatory: TV targets GLIBC_2.30 max.
 
     compat_inputs = [COMPAT / 'cxa_call_terminate.cpp', COMPAT / 'local.map', COMPAT / 'check_cxx_abi.py']

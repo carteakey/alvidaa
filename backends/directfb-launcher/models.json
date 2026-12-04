@@ -1,0 +1,169 @@
+{
+  "schema": 1,
+  "defaultProfile": "mtk9602-hisenseui",
+  "profiles": [
+    {
+      "id": "mtk9602-hisenseui",
+      "status": "verified",
+      "description": "MTK9602 / VIDAA U7 hisenseUI stack (verified on 55A7KAU 09.09O.P1015)",
+      "soc": "MTK9602",
+      "installDir": "/var/local/alvidaa/directfb",
+      "ipcQueue": "lmq",
+      "modelRpc": "lomodelrpc",
+      "procName": "hisenseUI",
+      "startguiPath": "/opt/hisenseUI/startgui.sh",
+      "stockUiExes": [
+        "/opt/hisenseUI/bin/hisenseUI"
+      ],
+      "lowerExes": [
+        "/usr/local/bin/systemserver",
+        "/usr/local/bin/tvmain",
+        "/basic/app_man"
+      ],
+      "uiUid": 311,
+      "webengineConfigUid": 313,
+      "adsUid": 311,
+      "adsGid": 311,
+      "secureExecPath": "/usr/local/bin/secure_exec",
+      "secureExecArg": "hisenseUI",
+      "secureExecSha256": "56d583ec6362d1c601d9da91d684fd30ca492c229d3e710fb36931506e63d06f",
+      "pinSecureExec": true,
+      "skipFirmwarePins": false,
+      "plexProfileSha256": "b8eaf4c0b434efd188f35fec8ab9c743b6a3c2f9ea9bc7a45901e0e41452b085",
+      "browserFirmwarePins": [
+        {
+          "relPath": "/hisenseUI/static/js/537.js",
+          "sha256": "a32da977444d521a7b4c81ea1fac0a5c859468d6db059d26f755d4c5549e1e48"
+        },
+        {
+          "relPath": "/hisenseUI/static/js/sdk.js",
+          "sha256": "7d4ffed168b771ef7c9705825e5c9ad9ae2278907a36b2d52e75ad80f8f348a7"
+        },
+        {
+          "relPath": "/system-ui/apps/apc-service/js/app.js",
+          "sha256": "b05166c3dc8a5b86e53963bd6767b3ffa083179c0c1fbe0fde30211c518e72ae"
+        },
+        {
+          "relPath": "/system-ui/apps/coretv-service/js/app.js",
+          "sha256": "a3b07d542745a80d362f1880ca8182a86c0945ea4fc7a2004d10b68ed4b1f862"
+        },
+        {
+          "relPath": "/operation-ui/apps/app-service/js/app.js",
+          "sha256": "30ea3242fef4fe087a3c09cf20646279ac2755a5f06004d34e43f6a1b071d5f6"
+        },
+        {
+          "relPath": "/operation-ui/apps/ads/js/app.js",
+          "sha256": "4f8657d78a13958c75504bafc69a707738ca2ba89278b0da7f4b7bb0a9851cce"
+        }
+      ],
+      "hotkeyConfigPath": "/usr/local/etc/apm/application-config-eu-au.ini",
+      "appPaths": {
+        "catalogPath": "/APPS/hisenseUI_applications/UI/launcher/AllAppsData",
+        "configIndexPath": "/APPS/hisenseUI_shared_data/appconfig/appconfig_index.json",
+        "packagesPath": "/APPS/pkgs/appinfo.json",
+        "webengineConfigDir": "/opt/webengine/configs",
+        "shadowDir1": "/APPS/hisenseUI_shared_data/appconfig",
+        "shadowDir2": "/APPS/phoenix_common/configs",
+        "adsCachePath": "/APPS/hisenseUI_applications/UI/vidaaAdsClientID",
+        "channelARoot": "/APPS/channelA"
+      }
+    },
+    {
+      "id": "mtk9655-systemui",
+      "status": "provisional",
+      "description": "MTK9655 / VIDAA U8/U9 SystemUI stack (100U7SAU V02.09.50U.Q0311: 24/24 kmq/kimodelrpc symbols, SELinux enforcing on /dev/shm & /var/local, /APPS hs_apps_file exec + override staging, APM restore_time_when_crash=10 confirmed). Shown on hardware by rtype-cpu with his field patch: takeover, GPU first frame, remote navigation (arrows via APM), 50-app catalogue, Netflix and YouTube launch and return on Home, side-loaded tiles. Not shown: this profile as committed (symlink resolution, decoder rule, tile ids, idle and key rules are re-implementations), the reboot restore, the boot hook, the Exit key. Stock SystemUI does not restart in place on this TV, so restores end in a controlled reboot.",
+      "soc": "MTK9655",
+      "installDir": "/APPS/alvidaa/directfb",
+      "runtimeDir": "/APPS/alvidaa/directfb/runtime",
+      "ipcQueue": "kmq",
+      "modelRpc": "kimodelrpc",
+      "procName": "SystemUI",
+      "startguiPath": "/opt/hisenseUI/startgui.sh",
+      "stockUiExes": [
+        "/opt/hisenseUI/bin/SystemUI"
+      ],
+      "lowerExes": [
+        "/usr/local/bin/systemserver",
+        "/usr/local/bin/tvmain",
+        "/basic/app_man"
+      ],
+      "uiUid": 311,
+      "webengineConfigUid": 313,
+      "adsUid": 311,
+      "adsGid": 311,
+      "secureExecPath": "/usr/local/bin/secure_exec",
+      "secureExecArg": "hisenseUI",
+      "secureExecSha256": "",
+      "pinSecureExec": false,
+      "skipFirmwarePins": true,
+      "plexProfileSha256": "",
+      "browserFirmwarePins": [],
+      "hotkeyConfigPath": "/usr/local/etc/apm/application-config.ini",
+      "restoreStrategy": "reboot",
+      "apmArrowKeys": true,
+      "residentIdleStatus": [
+        "browser:background",
+        "AirPlayBridge:paused"
+      ],
+      "sideLoadedTiles": "local",
+      "ldLibraryPath": "/usr/local/lib:/opt/hisenseUI/lib:/basic/lib:/mnt/vendor/linux_rootfs/tvs_rootfs/usr/lib:/opt/mmlib:/lib:/basic:/vendor/lib:/3rd/playreadypk:/vendor/lib/appipc:/vendor/lib/utopia:/vendor/lib/utopia/mi_ipc_client:/vendor/lib/directfb:/3rd/widevine_eme:/mslib:/mslib/utopia:/std_lib/lib:/tvservice/conflictlib:/system/lib:/opt/libs:/opt/cobalt/lib",
+      "extraEnv": [
+        "UI_IGNORE_DFB_WAIT=true",
+        "KMQR2_UDPHOST=127.0.0.1:12321"
+      ],
+      "appPaths": {
+        "catalogPath": "/APPS/hisenseUI_applications/UI/launcher/AllAppsData",
+        "configIndexPath": "/APPS/hisenseUI_shared_data/appconfig/appconfig_index.json",
+        "packagesPath": "/APPS/pkgs/appinfo.json",
+        "webengineConfigDir": "/opt/webengine/configs",
+        "shadowDir1": "/APPS/hisenseUI_shared_data/appconfig",
+        "shadowDir2": "/APPS/phoenix_common/configs",
+        "adsCachePath": "/APPS/hisenseUI_applications/UI/vidaaAdsClientID",
+        "channelARoot": "/APPS/channelA"
+      }
+    },
+    {
+      "id": "mtk9618-systemui",
+      "status": "provisional",
+      "description": "MTK9618 / VIDAA U8/U9 SystemUI stack (auto transport detection; provisional)",
+      "soc": "MTK9618",
+      "installDir": "/var/local/alvidaa/directfb",
+      "ipcQueue": "auto",
+      "modelRpc": "auto",
+      "procName": "SystemUI",
+      "startguiPath": "/opt/hisenseUI/startgui.sh",
+      "stockUiExes": [
+        "/opt/hisenseUI/bin/SystemUI",
+        "/mnt/tvroot/opt/hisenseUI/bin/SystemUI",
+        "/opt/hisenseUI/bin/hisenseUI"
+      ],
+      "lowerExes": [
+        "/usr/local/bin/systemserver",
+        "/usr/local/bin/tvmain",
+        "/basic/app_man"
+      ],
+      "uiUid": 311,
+      "webengineConfigUid": 313,
+      "adsUid": 311,
+      "adsGid": 311,
+      "secureExecPath": "/usr/local/bin/secure_exec",
+      "secureExecArg": "hisenseUI",
+      "secureExecSha256": "",
+      "pinSecureExec": false,
+      "skipFirmwarePins": true,
+      "plexProfileSha256": "",
+      "browserFirmwarePins": [],
+      "hotkeyConfigPath": "/usr/local/etc/apm/application-config.ini",
+      "appPaths": {
+        "catalogPath": "/APPS/hisenseUI_applications/UI/launcher/AllAppsData",
+        "configIndexPath": "/APPS/hisenseUI_shared_data/appconfig/appconfig_index.json",
+        "packagesPath": "/APPS/pkgs/appinfo.json",
+        "webengineConfigDir": "/opt/webengine/configs",
+        "shadowDir1": "/APPS/hisenseUI_shared_data/appconfig",
+        "shadowDir2": "/APPS/phoenix_common/configs",
+        "adsCachePath": "/APPS/hisenseUI_applications/UI/vidaaAdsClientID",
+        "channelARoot": "/APPS/channelA"
+      }
+    }
+  ]
+}

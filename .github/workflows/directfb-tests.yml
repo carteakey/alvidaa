@@ -1,0 +1,75 @@
+name: directfb-tests
+
+# Runs the offline host unit tests for the DirectFB native launcher (Lane 4):
+# C++ supervisor lifecycle & broker, model-profile/ABI checks, hotkeys,
+# native settings & parity, GLES3 rasterizer, installer/builder/asset scripts,
+# runtime C++ ABI compatibility, and software DirectFB emulator.
+
+on:
+  pull_request:
+    paths:
+      - 'backends/directfb-launcher/**'
+      - 'tools/launcher-host/never-touch.json'
+      - 'tools/launcher-host/input-art/**'
+      - '.github/workflows/directfb-tests.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'backends/directfb-launcher/**'
+      - 'tools/launcher-host/never-touch.json'
+      - 'tools/launcher-host/input-art/**'
+      - '.github/workflows/directfb-tests.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: directfb-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  directfb-unit-tests:
+    runs-on: ubuntu-latest
+    env:
+      LIBGL_ALWAYS_SOFTWARE: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install native build and headless GLES dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config \
+            libfreetype-dev \
+            libharfbuzz-dev \
+            zlib1g-dev \
+            libegl-dev \
+            libgles-dev \
+            libgl1-mesa-dri \
+            librsvg2-bin \
+            python3-pil
+
+      - name: Run DirectFB launcher Python/C++ unit tests
+        run: |
+          python3 -m unittest discover -s backends/directfb-launcher -p 'test_*.py' -v
+
+      - name: Run tv-runner unit tests
+        run: |
+          python3 -m unittest discover -s backends/directfb-launcher/tv-runner -p 'test_*.py' -v
+
+      - name: Run runtime_compat ABI tests
+        run: |
+          python3 backends/directfb-launcher/runtime_compat/test_runtime_compat.py -v
+
+      - name: Run software DirectFB emulator tests
+        run: |
+          node --test backends/directfb-launcher/emulator/emulator.test.cjs

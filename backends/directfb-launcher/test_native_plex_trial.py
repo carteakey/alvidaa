@@ -70,7 +70,7 @@ class NativePlexTrialTests(unittest.TestCase):
         command = root / 'plex-command.cpp'
         command.write_text(COMMAND.replace('__COMMAND__', 'static bool plex_trial_command(' + source))
         for name, file in [('shell', HERE / 'alvidaa/plex_trial_tests.cpp'), ('command', command)]:
-            subprocess.run(['c++', '-std=c++11', '-DALVIDAA_NATIVE_UI', '-Wall', '-Wextra', '-Werror', *includes, str(file), *objects, *libs, '-lm', '-ldl', '-lpthread', '-o', str(root / ('plex-' + name))], check=True, timeout=60)
+            subprocess.run(['c++', '-std=c++11', '-DALVIDAA_NATIVE_UI', '-Wall', '-Wextra', '-Werror', *includes, str(file), *objects, *libs, '-lz', '-lm', '-ldl', '-lpthread', '-o', str(root / ('plex-' + name))], check=True, timeout=60)
 
     @classmethod
     def tearDownClass(cls):

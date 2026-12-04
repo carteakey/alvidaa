@@ -6,7 +6,8 @@
 
 set -u
 
-ROOT=${ALVIDAA_DIRECTFB_ROOT:-/var/local/alvidaa/directfb}
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" 2>/dev/null && pwd)
+ROOT=${ALVIDAA_DIRECTFB_ROOT:-${SCRIPT_DIR:-/var/local/alvidaa/directfb}}
 PROC=${ALVIDAA_PROC_ROOT:-/proc}
 MAX_WAIT=${ALVIDAA_BOOT_WAIT_SEC:-90}
 MIN_UPTIME=${ALVIDAA_MIN_UPTIME_SEC:-15}
@@ -17,6 +18,7 @@ UI_BIN="$ROOT/bin/alvidaa-ui"
 ASSETS_DIR="$ROOT/assets"
 STATE_DIR="$ROOT/state"
 RUNTIME_DIR="$ROOT/runtime"
+PROFILE_FILE="$ROOT/model-profile.json"
 ENABLED_FLAG="$ROOT/enabled"
 DISABLED_FLAG="$ROOT/disabled"
 PID_FILE="$RUNTIME_DIR/supervisor.pid"
@@ -32,14 +34,28 @@ PID_FILE="$RUNTIME_DIR/supervisor.pid"
 [ -d "$STATE_DIR" ] || exit 0
 
 mkdir -p "$RUNTIME_DIR" 2>/dev/null || exit 0
-chmod 700 "$RUNTIME_DIR" 2>/dev/null || true
+chmod 711 "$RUNTIME_DIR" 2>/dev/null || true
 
+read_link() {
+    if command -v readlink >/dev/null 2>&1; then
+        readlink "$1" 2>/dev/null || true
+        return
+    fi
+    line=$(ls -ld "$1" 2>/dev/null || true)
+    case "$line" in
+        *' -> '*) printf '%s\n' "${line#* -> }" ;;
+    esac
+}
+
+# The kernel reports the real path; on MTK9655 /opt and /usr/local/bin are
+# symlinks into /mnt/tvroot. -ef compares device and inode (BusyBox test has it);
+# where it is missing the string comparison still covers the plain case.
 has_exe() {
     target=$1
     for p in "$PROC"/[0-9]*; do
         [ -L "$p/exe" ] || continue
-        link=$(readlink "$p/exe" 2>/dev/null || true)
-        if [ "$link" = "$target" ]; then
+        link=$(read_link "$p/exe")
+        if [ "$link" = "$target" ] || [ "$p/exe" -ef "$target" ] 2>/dev/null; then
             return 0
         fi
     done
@@ -63,7 +79,8 @@ baseline_ready() {
     has_exe "/usr/local/bin/systemserver" || return 1
     has_exe "/usr/local/bin/tvmain" || return 1
     has_exe "/basic/app_man" || return 1
-    has_exe "/opt/hisenseUI/bin/hisenseUI" || return 1
+    has_exe "/opt/hisenseUI/bin/hisenseUI" || \
+        has_exe "/opt/hisenseUI/bin/SystemUI" || return 1
     return 0
 }
 
@@ -80,13 +97,25 @@ done
 [ -f "$ENABLED_FLAG" ] && [ ! -e "$DISABLED_FLAG" ] || exit 0
 baseline_ready || exit 0
 
+# SELinux on MTK9655 denies /dev/shm to us: log beside the runtime state instead
+# (persistent there, so keep one rotated copy).
+if ! ( : >>"$LOG_FILE" ) 2>/dev/null; then
+    LOG_FILE="$RUNTIME_DIR/supervisor.log"
+    if [ -f "$LOG_FILE" ] && [ "$(wc -c <"$LOG_FILE" 2>/dev/null || echo 0)" -gt 262144 ]; then
+        mv -f "$LOG_FILE" "$LOG_FILE.1" 2>/dev/null || true
+    fi
+fi
+
 # Supervisor itself enforces the per-boot fallback marker, startup first-frame
-# timeout, independent watchdog restore, and stock hisenseUI fallback.
-exec "$SUPERVISOR" --run \
+# timeout, independent watchdog restore, and stock UI fallback.
+set -- --run \
     --ui "$UI_BIN" \
     --assets "$ASSETS_DIR" \
     --state "$STATE_DIR" \
     --boot-state "$RUNTIME_DIR" \
     --stop-file "$DISABLED_FLAG" \
-    --pid-file "$PID_FILE" \
-    >>"$LOG_FILE" 2>&1
+    --pid-file "$PID_FILE"
+if [ -f "$PROFILE_FILE" ]; then
+    set -- "$@" --profile "$PROFILE_FILE"
+fi
+exec "$SUPERVISOR" "$@" >>"$LOG_FILE" 2>&1

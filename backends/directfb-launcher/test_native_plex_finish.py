@@ -116,7 +116,7 @@ DFBResult launcher_draw(IDirectFBSurface* s,int w,int h,const struct launcher_mo
         objects += [str(root / (n + '.o')) for n in ['raster.c', 'gl_raster.c', 'shell.cpp', 'presentation.cpp', 'c_api.cpp']]
         libs = subprocess.check_output(['pkg-config', '--libs', 'freetype2', 'harfbuzz'], text=True).split()
         cls.binary = root / 'finish'
-        subprocess.run(['c++', '-std=c++11', '-DALVIDAA_NATIVE_UI', '-Wall', '-Wextra', '-Werror', *includes, str(root / 'finish.cpp'), *objects, *libs, '-lm', '-ldl', '-lpthread', '-o', str(cls.binary)], check=True, timeout=60)
+        subprocess.run(['c++', '-std=c++11', '-DALVIDAA_NATIVE_UI', '-Wall', '-Wextra', '-Werror', *includes, str(root / 'finish.cpp'), *objects, *libs, '-lz', '-lm', '-ldl', '-lpthread', '-o', str(cls.binary)], check=True, timeout=60)
 
     @classmethod
     def tearDownClass(cls):

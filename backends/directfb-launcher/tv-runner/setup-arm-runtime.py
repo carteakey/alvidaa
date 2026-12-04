@@ -113,6 +113,28 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def check_host_build_tools() -> None:
+    missing = [tool for tool in ('tar', 'bzip2', 'xz', 'make', 'gcc') if shutil.which(tool) is None]
+    if missing:
+        raise SystemExit(
+            'Missing required host build tools: ' + ', '.join(missing) + '. '
+            'Install them first (Debian/Ubuntu/WSL: sudo apt-get install -y build-essential tar bzip2 xz-utils; '
+            'Arch: sudo pacman -S base-devel tar bzip2 xz).'
+        )
+    probe = subprocess.run(
+        ['gcc', '-x', 'c', '-fsyntax-only', '-'],
+        input='#include <stdio.h>\nint main(void) { return 0; }\n',
+        text=True,
+        capture_output=True,
+    )
+    if probe.returncode != 0:
+        raise SystemExit(
+            'Host C compiler cannot compile against standard C headers (libc6-dev missing). '
+            'Install build-essential / libc6-dev (Debian/Ubuntu/WSL: sudo apt-get install -y build-essential).\n'
+            + probe.stderr.strip()
+        )
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     if args.jobs < 1:
@@ -122,6 +144,8 @@ def main(argv: list[str] | None = None) -> int:
     if runtime_json.exists() and not args.force:
         print(f'ARMv7 runtime already ready at {output} ({runtime_json})')
         return 0
+
+    check_host_build_tools()
 
     downloads_dir = output / '_downloads'
     build_dir = output / '_build'

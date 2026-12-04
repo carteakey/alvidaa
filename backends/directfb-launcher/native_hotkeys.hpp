@@ -1,9 +1,20 @@
 // SPDX-License-Identifier: MIT
 // Remote control hotkey table for VIDAA / DirectFB launcher sessions.
-// Symbols are explicit DirectFB hex values verified against 55A7KAU live
+// Built-in defaults are explicit DirectFB hex values verified against 55A7KAU live
 // remote captures (fmtv-20261202T100325Z) and /usr/local/etc/apm/application-config-eu-au.ini.
+// At runtime, [appHotkey] entries from the model profile's hotkeyConfigPath INI
+// (staged read-only by alvidaa-supervisor) can extend or override app bindings.
 #pragma once
+#include <cctype>
+#include <cerrno>
 #include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <fcntl.h>
+#include <string>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <vector>
 
 namespace native_hotkeys {
 
@@ -29,6 +40,8 @@ struct Hotkey {
 
 // DirectFB DIEF_REPEAT bit observed in live 55A7KAU key holds (flags = 761 | 0x400 = 1785).
 static constexpr int kRepeatFlag = 0x400;
+static constexpr size_t kMaxDynamicEntries = 256;
+static constexpr size_t kMaxIniBytes = 128 * 1024;
 
 inline bool repeats(Kind kind) {
     return kind == Kind::VolumeUp || kind == Kind::VolumeDown;
@@ -54,7 +67,7 @@ inline const char* kind_name(Kind kind) {
     }
 }
 
-inline Hotkey lookup(int key_symbol) {
+inline Hotkey default_lookup(int key_symbol) {
     switch (key_symbol) {
     // Navigation, input and TV settings hotkeys.
     case 0xF068: return {Kind::Source, nullptr, "Source"};        // DIKS_SOURCE
@@ -100,4 +113,201 @@ inline Hotkey lookup(int key_symbol) {
     }
 }
 
+namespace detail {
+
+struct DynamicEntry {
+    int symbol;
+    std::string app_id;
+    std::string name;
+};
+
+inline std::vector<DynamicEntry>& dynamic_table() {
+    static std::vector<DynamicEntry> table;
+    return table;
+}
+
+inline std::string trim_ascii(const std::string& s) {
+    size_t start = 0;
+    while (start < s.size() && (s[start] == ' ' || s[start] == '\t' || s[start] == '\r' || s[start] == '\n')) {
+        ++start;
+    }
+    size_t end = s.size();
+    while (end > start && (s[end - 1] == ' ' || s[end - 1] == '\t' || s[end - 1] == '\r' || s[end - 1] == '\n')) {
+        --end;
+    }
+    return s.substr(start, end - start);
+}
+
+inline bool parse_hex_symbol(const std::string& token, int& out) {
+    if (token.size() < 3 || token.size() > 10) return false;
+    if (token[0] != '0' || (token[1] != 'x' && token[1] != 'X')) return false;
+    uint32_t value = 0;
+    for (size_t i = 2; i < token.size(); ++i) {
+        unsigned char c = static_cast<unsigned char>(token[i]);
+        uint32_t digit = 0;
+        if (c >= '0' && c <= '9') digit = c - '0';
+        else if (c >= 'a' && c <= 'f') digit = 10 + (c - 'a');
+        else if (c >= 'A' && c <= 'F') digit = 10 + (c - 'A');
+        else return false;
+        if (value > 0x07FFFFFFu) return false;
+        value = (value << 4) | digit;
+    }
+    if (value == 0) return false;
+    out = static_cast<int>(value);
+    return true;
+}
+
+inline bool is_valid_app_id(const std::string& s) {
+    if (s.empty() || s.size() > 16) return false;
+    for (size_t i = 0; i < s.size(); ++i) {
+        if (s[i] < '0' || s[i] > '9') return false;
+    }
+    return true;
+}
+
+inline std::string sanitize_label(const std::string& raw) {
+    if (raw.empty() || raw.size() > 64) return std::string();
+    std::string out;
+    out.reserve(raw.size());
+    for (size_t i = 0; i < raw.size(); ++i) {
+        unsigned char c = static_cast<unsigned char>(raw[i]);
+        if (c < 0x20 || c > 0x7E) return std::string();
+        out.push_back(c == '_' ? ' ' : static_cast<char>(c));
+    }
+    return trim_ascii(out);
+}
+
+}  // namespace detail
+
+inline void clear_overrides() {
+    detail::dynamic_table().clear();
+}
+
+inline size_t override_count() {
+    return detail::dynamic_table().size();
+}
+
+// Parse [appHotkey] entries ("0xHEX=Name,AppId") from a VIDAA APM INI document.
+// Must be called during single-threaded initialization before lookup() is used
+// concurrently from APM/DirectFB callbacks. Replaces any previous overrides.
+inline size_t load_apm_ini_text(const std::string& text) {
+    std::vector<detail::DynamicEntry> parsed;
+    bool in_app_hotkey = false;
+    size_t pos = 0;
+    while (pos < text.size()) {
+        size_t nl = text.find('\n', pos);
+        std::string line = (nl == std::string::npos) ? text.substr(pos) : text.substr(pos, nl - pos);
+        pos = (nl == std::string::npos) ? text.size() : (nl + 1);
+
+        std::string trimmed = detail::trim_ascii(line);
+        if (trimmed.empty() || trimmed[0] == '#' || trimmed[0] == ';') continue;
+        if (trimmed[0] == '[') {
+            size_t close = trimmed.find(']');
+            if (close != std::string::npos) {
+                std::string sec = detail::trim_ascii(trimmed.substr(1, close - 1));
+                in_app_hotkey = (sec == "appHotkey");
+            } else {
+                in_app_hotkey = false;
+            }
+            continue;
+        }
+        if (!in_app_hotkey) continue;
+
+        size_t eq = trimmed.find('=');
+        if (eq == std::string::npos) continue;
+        std::string lhs = detail::trim_ascii(trimmed.substr(0, eq));
+        std::string rhs = detail::trim_ascii(trimmed.substr(eq + 1));
+        int symbol = 0;
+        if (!detail::parse_hex_symbol(lhs, symbol)) continue;
+
+        // Never let an [appHotkey] entry shadow core system/navigation/volume keys.
+        const Hotkey builtin = default_lookup(symbol);
+        if (builtin.kind != Kind::None && builtin.kind != Kind::App) continue;
+
+        size_t comma = rhs.find(',');
+        if (comma == std::string::npos) continue;
+        std::string raw_name = detail::trim_ascii(rhs.substr(0, comma));
+        std::string rest = rhs.substr(comma + 1);
+        size_t next_comma = rest.find(',');
+        std::string app_id = detail::trim_ascii(next_comma == std::string::npos ? rest : rest.substr(0, next_comma));
+        if (!detail::is_valid_app_id(app_id)) continue;
+
+        std::string label = detail::sanitize_label(raw_name);
+        if (label.empty()) continue;
+
+        // Preserve curated display labels when the INI confirms the same (symbol, app_id).
+        if (builtin.kind == Kind::App && builtin.app_id && builtin.name && app_id == builtin.app_id) {
+            label = builtin.name;
+        }
+
+        bool updated = false;
+        for (size_t i = 0; i < parsed.size(); ++i) {
+            if (parsed[i].symbol == symbol) {
+                parsed[i].app_id = app_id;
+                parsed[i].name = label;
+                updated = true;
+                break;
+            }
+        }
+        if (!updated) {
+            if (parsed.size() >= kMaxDynamicEntries) continue;
+            detail::DynamicEntry entry;
+            entry.symbol = symbol;
+            entry.app_id = app_id;
+            entry.name = label;
+            parsed.push_back(entry);
+        }
+    }
+    detail::dynamic_table().swap(parsed);
+    return detail::dynamic_table().size();
+}
+
+// Read and parse a staged APM hotkey INI file (bounded, O_NOFOLLOW, regular file).
+// On error or missing file, leaves existing table untouched and returns 0.
+inline size_t load_apm_ini_file(const char* path) {
+    if (!path || !path[0]) return 0;
+    int fd = open(path, O_RDONLY | O_NOFOLLOW);
+    if (fd < 0) return 0;
+    struct stat st = {};
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 ||
+        static_cast<uint64_t>(st.st_size) > kMaxIniBytes) {
+        close(fd);
+        return 0;
+    }
+    std::string content;
+    content.reserve(static_cast<size_t>(st.st_size));
+    char buf[4096];
+    while (content.size() < kMaxIniBytes) {
+        ssize_t n = read(fd, buf, sizeof(buf));
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            close(fd);
+            return 0;
+        }
+        if (n == 0) break;
+        if (content.size() + static_cast<size_t>(n) > kMaxIniBytes) {
+            close(fd);
+            return 0;
+        }
+        content.append(buf, static_cast<size_t>(n));
+    }
+    close(fd);
+    return load_apm_ini_text(content);
+}
+
+inline Hotkey lookup(int key_symbol) {
+    const Hotkey builtin = default_lookup(key_symbol);
+    if (builtin.kind != Kind::None && builtin.kind != Kind::App) {
+        return builtin;
+    }
+    const std::vector<detail::DynamicEntry>& table = detail::dynamic_table();
+    for (size_t i = 0; i < table.size(); ++i) {
+        if (table[i].symbol == key_symbol) {
+            return {Kind::App, table[i].app_id.c_str(), table[i].name.c_str()};
+        }
+    }
+    return builtin;
+}
+
 }  // namespace native_hotkeys
+

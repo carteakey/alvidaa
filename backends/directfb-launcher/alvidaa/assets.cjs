@@ -14,16 +14,24 @@ function prepareAssets(directory,{catalog,artRoot}={}){
   try{
    const svg=bytes.toString().replaceAll('currentColor','#ffffff');
    fs.writeFileSync(input,execFileSync('rsvg-convert',['-w','512','-h','512'],{input:svg,timeout:5000,maxBuffer:4*1024*1024}),{mode:0o600});
-   execFileSync(path.join(directory,'image-asset'),[input,path.join(directory,'art_'+path.basename(name,'.svg')+'.rgba'),'512','512'],{timeout:5000});
+   execFileSync(path.join(directory,'image-asset'),['--compress',input,path.join(directory,'art_'+path.basename(name,'.svg')+'.rgba'),'512','512'],{timeout:5000});
   }finally{fs.rmSync(input,{force:true});}
  }
  const wallpaper=path.join(directory,'.alvidaa-wallpaper.png');
  try{
   fs.writeFileSync(wallpaper,require('./reference/wallpaper.cjs').render(),{mode:0o600});
-  execFileSync(path.join(directory,'image-asset'),[wallpaper,path.join(directory,'wallpaper.rgba'),'1920','1080'],{timeout:10000});
+  execFileSync(path.join(directory,'image-asset'),['--compress',wallpaper,path.join(directory,'wallpaper.rgba'),'1920','1080'],{timeout:10000});
  }finally{fs.rmSync(wallpaper,{force:true});}
+ const lane3Art=path.resolve(__dirname,'../../../tools/launcher-host/input-art');
+ for(const [file,key] of [['wallpaper-fjord.jpg','wallpaper_fjord'],['wallpaper-waves.jpg','wallpaper_waves']]){
+  execFileSync(path.join(directory,'image-asset'),['--compress',path.join(lane3Art,file),path.join(directory,key+'.rgba'),'1920','1080'],{timeout:10000});
+ }
+ const pngDir=path.join(lane3Art,'png');
+ for(const file of fs.readdirSync(pngDir).filter(n=>n.endsWith('.png')).sort()){
+  execFileSync(path.join(directory,'image-asset'),['--compress',path.join(pngDir,file),path.join(directory,'hw_'+path.basename(file,'.png')+'.rgba'),'260','176'],{timeout:5000});
+ }
  fs.copyFileSync(path.join(root,'LICENSE'),path.join(directory,'LICENSE-alvidaa.txt'));
- fs.copyFileSync(path.join(root,'input-art/README.md'),path.join(directory,'LICENSE-device-art.txt'));
+ fs.copyFileSync(path.join(lane3Art,'README.md'),path.join(directory,'LICENSE-device-art.txt'));
  if(catalog){
   const result=require('./catalog.cjs').prepareCatalog(catalog,directory,{artRoot});
   fs.writeFileSync(path.join(directory,'catalog.json'),JSON.stringify(result.catalog)+'\n',{mode:0o600});

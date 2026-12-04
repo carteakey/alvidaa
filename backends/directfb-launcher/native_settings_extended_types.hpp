@@ -3,12 +3,12 @@
 #include <string>
 #include <vector>
 namespace native_settings {
-struct InputSource {std::string id,label;};
-struct BluetoothDevice {std::string address,label;int profile=0,state=0;};
+struct InputSource {std::string id,label;bool operator==(const InputSource& b)const{return id==b.id&&label==b.label;}};
+struct BluetoothDevice {std::string address,label;int profile=0,state=0;bool operator==(const BluetoothDevice& b)const{return address==b.address&&label==b.label&&profile==b.profile&&state==b.state;}};
 enum class BroadcastStandard { Unknown, DVB, ATSC, ISDB };
 enum class ChannelAttribute { Lock, Skip, Favourite };
 struct BroadcastChannel {std::string uid,label;BroadcastStandard standard=BroadcastStandard::Unknown;bool locked=false,skipped=false,favourite=false;};
-struct TuningChannel {std::string id,label;};
+struct TuningChannel {std::string id,label;bool operator==(const TuningChannel& b)const{return id==b.id&&label==b.label;}};
 enum class TunerProfile { Unqualified, AustralianDvbt };
 inline const char* wirelessSecurityName(int type){
  switch(type){case 0:return "Open";case 1:case 4:return "WEP (legacy)";case 2:case 5:return "WPA personal";case 3:case 6:return "WPA2 personal";case 8:return "WPA/WPA2 personal";case 9:return "WPA3 personal";case 10:return "WPA-SHA256";case 13:return "WPA3/H2E";default:return "Unsupported";}
