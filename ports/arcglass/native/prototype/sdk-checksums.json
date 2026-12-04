@@ -1,0 +1,11 @@
+{
+  "wayland-1.20.0.tar.xz": "b8a034154c7059772e0fdbd27dbfcda6c732df29cae56a82274f6ec5d7cd8725",
+  "wayland-protocols-1.25.tar.xz": "f1ff0f7199d0a0da337217dd8c99979967808dc37731a1e759e822b75b571460",
+  "include/EGL/egl.h": "a7c24c828bf2e1a4dfe6511b4f4812b948a285eb54787074015896976d4da076",
+  "include/EGL/eglplatform.h": "25b5391655effcf363a38fa00c3154f356a3eab3d35dc067847875513cf1e441",
+  "include/KHR/khrplatform.h": "7b1e01aaa7ad8f6fc34b5c7bdf79ebf5189bb09e2c4d2e79fc5d350623d11e83",
+  "include/GLES2/gl2.h": "ba5e8e1755642efeb2d0f34b4cfe261cdbf6471e7763a40c7de10dff4c3c4921",
+  "include/GLES2/gl2platform.h": "f5da0747540a50be5f44aad264aae45bdf157a192c40f17487dd9a2f99c71b6c",
+  "lib/libwayland-client.so": "a31c26ea0acb288d2ddf230eb7f1e25994221deea2d40f526f05d4aae947e9a4",
+  "lib/libwayland-egl.so": "4a3625172bef5775f7e672a95a04f885c3e35a10a4cb215e87dc030150794149"
+}

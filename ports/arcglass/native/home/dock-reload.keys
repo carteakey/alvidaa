@@ -1,0 +1,7 @@
+# Fresh-process reload: restore the persisted order and focus the moved Nuvio.
+0 CLOCK 20:14
+0 MOCK_SCOPE 1 active
+10 NATIVE 1 0xf001 1 0
+20 NATIVE 1 0xf001 1 0
+30 NATIVE 1 0xf001 1 0
+300 FRAME frame-reloaded.rgba

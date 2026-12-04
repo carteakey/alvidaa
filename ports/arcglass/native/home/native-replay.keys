@@ -1,0 +1,72 @@
+# Deterministic desktop replay. MOCK_SCOPE supplies test state only: no actual
+# application, native focus, registration, key ACK or TV action is performed.
+0 CLOCK 20:14
+0 MOCK_SCOPE 1 active
+0 FRAME frame-deck-start.rgba
+10 NATIVE 1 0xf001 1 0
+11 NATIVE 1 0xf001 2 0
+20 NATIVE 1 0xf001 1 0x400
+21 NATIVE 1 0xf001 2 0
+200 FRAME frame-dock-before.rgba
+210 NATIVE 1 0xf00b 2 0
+220 NATIVE 1 0xf00b 1 0
+230 NATIVE 1 0xf00b 1 0
+240 NATIVE 1 0xf00b 1 0x400
+250 NATIVE 1 0xf00b 2 0
+260 MOCK_SCOPE 1 inactive
+270 NATIVE 1 0xf001 1 0
+280 FRAME frame-hidden.rgba
+290 NATIVE 1 0xf00b 1 0
+300 MOCK_SCOPE 2 active
+310 NATIVE 1 0xf00b 2 0
+320 MOCK_SCOPE 1 inactive
+450 FRAME frame-app-return.rgba
+460 NATIVE 2 0xf00b 1 0
+470 MOCK_SCOPE 2 inactive
+480 MOCK_SCOPE 3 active
+490 NATIVE 2 0xf00b 2 0
+500 NATIVE 3 0xf00b 2 0
+510 FRAME frame-focus-return.rgba
+520 NATIVE 3 0xf003 1 0
+550 FRAME frame-grid-mid.rgba
+560 NATIVE 3 0xf002 1 0
+580 FRAME frame-grid-interrupted.rgba
+590 NATIVE 3 0xf003 1 0
+800 FRAME frame-grid-settled.rgba
+810 NATIVE 3 0xf003 1 0x400
+811 NATIVE 3 0xf002 1 0
+820 NATIVE 3 0xf002 1 0
+1100 FRAME frame-grid-return.rgba
+1110 NATIVE 3 0xf00b 1 0
+1500 NATIVE 3 0xf00b 1 0
+1709 TICK 3
+1710 TICK 3
+1720 FRAME frame-hold.rgba
+1730 NATIVE 3 0xf00b 2 0
+1740 NATIVE 3 0xf00b 2 0
+1800 NATIVE 3 0xf00b 1 0
+2400 NATIVE 3 0xf00b 2 0
+2410 NATIVE 3 0xf001 1 0
+2420 NATIVE 3 0xf00b 1 0
+2430 NATIVE 3 0xffff 1 0
+2440 NATIVE 3 0xf00b 2 0
+2450 NATIVE 3 0xf000 1 0
+2700 FRAME frame-cancel-return.rgba
+2710 NATIVE 3 0xf002 1 0
+2800 FRAME frame-top.rgba
+2810 NATIVE 3 0xf00b 1 0
+2820 NATIVE 3 0xf00b 2 0
+2830 NATIVE 3 0xf003 1 0
+2840 NATIVE 3 0xf003 1 0
+2850 NATIVE 3 0xf000 1 0
+2860 NATIVE 3 0xf00b 1 0
+2870 NATIVE 3 0xf00b 2 0
+2880 MOCK_SCOPE 3 inactive
+2890 TICK 3
+2900 FRAME frame-hidden-2.rgba
+3000 MOCK_SCOPE 4 active
+3100 FRAME frame-sources-return.rgba
+3110 NATIVE 4 0xf048 1 0
+3200 MOCK_SCOPE 9007199254740993 active
+3210 NATIVE 4 0xf000 1 0
+3300 FRAME frame-deck-final.rgba

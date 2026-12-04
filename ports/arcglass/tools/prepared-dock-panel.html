@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<base href="/focus/{{TOKEN}}/"><title>ArcGlass</title>
+<link rel="stylesheet" href="focus.css">
+<style>
+html,body,#home{height:100%;width:100%;margin:0;overflow:hidden;background:#08090c}
+#poster{position:fixed;inset:0;z-index:1;background:#08090c url(base.png) center/100% 100% no-repeat;pointer-events:none}
+body[data-start-slot="0"] #poster .arcglass-focus-patch{display:none}
+</style></head><body data-start-slot="{{SLOT}}"><div id="home"></div>
+<div id="poster" aria-hidden="true"><div class="arcglass-focus-patch settled"></div></div>
+<script src="vue.js"></script><script src="rendered-home.js"></script><script src="prepared-focus.js"></script><script src="dock.js"></script>
+</body></html>

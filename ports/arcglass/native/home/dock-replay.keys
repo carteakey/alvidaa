@@ -1,0 +1,55 @@
+# Offline dock editor fixture. Seed default order plus wallpaper ocean-night.
+# MOCK_SCOPE never grants real platform focus, enrollment or key ownership.
+0 CLOCK 20:14
+0 MOCK_SCOPE 1 active
+0 FRAME frame-dock-initial.rgba
+10 NATIVE 1 0xf001 1 0
+11 NATIVE 1 0xf001 2 0
+200 FRAME frame-dock-before.rgba
+210 NATIVE 1 0xf00b 1 0
+809 TICK 1
+810 TICK 1
+820 NATIVE 1 0xf00b 2 0
+830 NATIVE 1 0xf001 1 0
+840 NATIVE 1 0xf001 1 0x400
+850 NATIVE 1 0xf002 1 0
+860 NATIVE 1 0xf003 1 0
+1050 FRAME frame-dock-editing.rgba
+1060 NATIVE 1 0xf00b 1 0
+1659 TICK 1
+1660 TICK 1
+1670 NATIVE 1 0xf00b 2 0
+1680 NATIVE 1 0xf00b 2 0
+1880 FRAME frame-dock-committed.rgba
+1890 NATIVE 1 0xf00b 1 0
+1900 NATIVE 1 0xf00b 2 0
+1910 NATIVE 1 0xf00b 2 0
+1920 NATIVE 1 0xf00b 1 0
+2520 TICK 1
+2530 NATIVE 1 0xf00b 2 0
+2540 NATIVE 1 0xf000 1 0
+2550 NATIVE 1 0xf048 1 0
+2750 FRAME frame-dock-cancelled.rgba
+2760 NATIVE 1 0xf00b 1 0
+3360 TICK 1
+3370 NATIVE 1 0xf000 1 0
+3380 MOCK_SCOPE 1 inactive
+3390 FRAME frame-dock-hidden.rgba
+3400 MOCK_SCOPE 2 active
+3410 NATIVE 1 0xf00b 2 0
+3600 FRAME frame-dock-focus-return.rgba
+3610 NATIVE 2 0xf00b 1 0
+4210 NATIVE 2 0xf00b 2 0
+4220 NATIVE 2 0xf000 1 0
+4230 FRAME frame-dock-draft.rgba
+4240 MOCK_SCOPE 3 active
+4250 MOCK_SCOPE 2 inactive
+4260 NATIVE 2 0xf00b 2 0
+4450 FRAME frame-dock-scope-return.rgba
+4460 NATIVE 3 0xf00b 1 0
+5060 TICK 3
+5070 NATIVE 3 0xf00b 2 0
+5080 NATIVE 3 0xf00b 1 0
+5090 NATIVE 3 0xf00b 2 0
+5100 NATIVE 3 0xf00b 2 0
+5300 FRAME frame-dock-noop.rgba

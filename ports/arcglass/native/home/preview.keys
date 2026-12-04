@@ -1,0 +1,28 @@
+# Scripted desktop scene samples, not physical remote input or measured latency.
+0 CLOCK 20:14
+0 FRAME frame-deck-start.rgba
+10 RIGHT
+100 RIGHT
+200 FRAME frame-dock-youtube.rgba
+220 DOWN
+220 FRAME frame-t0.rgba
+236 FRAME frame-t16.rgba
+252 FRAME frame-t32.rgba
+268 FRAME frame-t48.rgba
+284 FRAME frame-t64.rgba
+300 FRAME frame-grid.rgba
+330 DOWN
+430 FRAME frame-row2.rgba
+460 UP
+560 UP
+600 FRAME frame-return-mid.rgba
+620 DOWN
+640 FRAME frame-interrupted.rgba
+700 UP
+800 FRAME frame-deck-return.rgba
+810 UP
+910 FRAME frame-top.rgba
+920 OK
+930 HOME
+1000 CLOCK 20:15
+1100 FRAME frame-clock.rgba

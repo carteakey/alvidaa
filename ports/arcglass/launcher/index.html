@@ -1,0 +1,717 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ArcGlass</title>
+<style>
+  /* Logical design canvas; fitCanvas adapts to the browser launch viewport. */
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html,body { width:100%; height:100%; overflow:hidden; background:#04060c;
+    font-family:"Roboto","Segoe UI","Helvetica Neue",Arial,sans-serif;
+    color:#eef2f8; user-select:none; }
+  /* Installed apps can open at 1080p; keep the original 720p layout canvas. */
+  #app-root { position:absolute; width:1280px; height:720px;
+    transform:scale(1); transform-origin:0 0; }
+  history-guard { display:none; }
+
+  .wp { position:fixed; inset:0; background-size:cover; background-position:center; }
+  /* Keep the 4K wallpaper's raster separate from changing focus/glass layers. */
+  #wpsharp { transform:translateZ(0); will-change:transform; }
+  #frost { position:fixed; inset:0; z-index:3;
+    background:rgba(4,6,12,.65) center / cover no-repeat;
+    opacity:0; transition:opacity .08s ease-out; pointer-events:none; }
+  #frost.on { opacity:1; }
+  .veil { position:fixed; inset:0; z-index:2;
+    background:linear-gradient(180deg, rgba(4,6,12,.42) 0%, rgba(4,6,12,.10) 45%, rgba(4,6,12,.70) 100%); }
+
+  #statusbar { position:fixed; top:20px; left:0; right:0; height:50px; display:flex;
+    align-items:center; padding:0 43px; z-index:8; }
+  #statusbar .spacer { flex:1; }
+  .sbtn { width:44px; height:34px; display:flex; align-items:center; justify-content:center;
+    border-radius:17px; border:1px solid transparent; }
+  .sbtn:focus { outline:none; background:rgba(255,255,255,.14);
+    border:1px solid rgba(255,255,255,.35); box-shadow:0 0 0 1px rgba(120,170,255,.25); }
+  .sbtn svg { width:20px; height:20px; fill:none; stroke:#fff; stroke-width:1.8;
+    filter:drop-shadow(0 1px 4px rgba(0,0,0,.7)); }
+  #time { font-size:21px; font-weight:700; color:#fff; text-shadow:0 1px 6px rgba(0,0,0,.75);
+    letter-spacing:1px; margin-right:21px; }
+
+  #scroller { position:fixed; inset:0; overflow:hidden; z-index:4; }
+  #content { position:absolute; left:0; right:0; top:0; height:1120px;
+    transform:translate3d(0,0,0); will-change:transform;
+    transition:transform .08s cubic-bezier(.2,.8,.2,1); }
+
+  /* Original live glass shelf; full-screen frost is cached separately. */
+  #dock { position:absolute; left:32px; top:520px; width:1216px; height:127px;
+    border-radius:27px;
+    background:linear-gradient(180deg, rgba(255,255,255,.13), rgba(255,255,255,.06) 45%, rgba(255,255,255,.05));
+    backdrop-filter:blur(14px) saturate(1.25);
+    -webkit-backdrop-filter:blur(14px) saturate(1.25);
+    box-shadow: inset 0 1.5px 0 rgba(255,255,255,.25),
+                inset 0 -1px 0 rgba(255,255,255,.06),
+                inset 0 8px 18px -10px rgba(255,255,255,.12),
+                0 14px 40px rgba(0,0,0,.45);
+    display:flex; align-items:center; justify-content:center; gap:32px; }
+
+  .card { position:relative; width:171px; height:90px; border-radius:16px; overflow:hidden;
+    background:rgba(16,18,23,.62);
+    display:flex; align-items:center; justify-content:center; cursor:pointer;
+    transition:transform .12s ease-out; }
+  .card .dim { position:absolute; inset:0; background:rgba(0,0,0,.10); pointer-events:none; }
+  .card .icon { width:100%; height:100%; object-fit:cover; flex:none; }
+  .card .icon.trim-bars { clip-path:inset(var(--art-trim) 0); }
+  /* Extend each store icon's brand color across the landscape tile. */
+  .card .icon.store-icon { width:74px; height:74px; object-fit:contain; }
+  .card.input-card { gap:8px; color:#d9e3ff; }
+  .input-card svg { width:24px; height:24px; flex:none; }
+  .input-card .input-label { font-size:19px; font-weight:500; letter-spacing:1.6px; }
+  .card .glyph { font-size:27px; color:rgba(238,242,248,.85); }
+  .card .name-in { padding:0 8px; text-align:center; overflow-wrap:anywhere; font-size:19px; font-weight:600; letter-spacing:1.5px;
+    background:linear-gradient(120deg,#7ab8ff,#c77dff); -webkit-background-clip:text;
+    background-clip:text; color:transparent; }
+
+  .card:focus { outline:none; }
+  .card.is-selected { transform:scale(1.30); z-index:2; }
+  /* Keep the outer edge on the glass and make room on the inward side. */
+  #dock > .card:first-child { transform-origin:25px center; }
+  #dock > .card:last-child { transform-origin:calc(100% - 25px) center; }
+  #dock > .card:first-child.is-selected + .card { transform:translateX(18px); }
+  #dock > .card:has(+ .card:last-child.is-selected) { transform:translateX(-18px); }
+  .card.active { transform:scale(.90); opacity:.85; transition:transform .15s ease, opacity .15s ease; }
+  @media (prefers-reduced-motion:reduce) {
+    .card, .card.active { transition:none; }
+  }
+  .hdmi .name-in { background:linear-gradient(120deg,#9db8ff,#d0d8ff); -webkit-background-clip:text; background-clip:text; }
+
+  #gridwrap { position:absolute; left:48px; top:688px; width:1216px; }
+  .gtitle { font-size:24px; font-weight:600; letter-spacing:1px; color:rgba(238,242,248,.85);
+    text-shadow:0 1px 5px rgba(0,0,0,.6); margin:0 0 10px 8px; }
+  .input-card { background:linear-gradient(155deg,#4658e5,#3034b7); }
+  .card.moving { outline:2px dashed white; outline-offset:-3px; }
+  #apps-status { position:absolute; top:570px; width:100%; text-align:center; pointer-events:none; }
+  #apps-status:empty { display:none; }
+  #grid { position:relative; display:grid; grid-template-columns:repeat(6, 171px); gap:16px 32px; }
+
+  #wallpaper-picker[hidden] { display:none; }
+  #wallpaper-picker { position:fixed; inset:0; z-index:30; padding:20px 48px;
+    background:rgba(6,9,17,.98); }
+  .wall-header { max-width:960px; margin:0 auto 18px; display:flex;
+    align-items:center; gap:12px; height:40px; }
+  .wall-header h1 { font-size:24px; margin-right:auto; }
+  #wallpaper-page { color:#aebbd0; font-size:14px; }
+  .wall-action { padding:8px 14px; border-radius:9px; border:1px solid rgba(255,255,255,.18);
+    background:rgba(255,255,255,.07); color:#eef2f8; font:inherit; font-size:14px; cursor:pointer; }
+  .wall-action:focus, .wall-card:focus { outline:2px solid #fff; outline-offset:3px; }
+  #wallpaper-grid { display:grid; grid-template-columns:repeat(3, 1fr);
+    gap:14px; max-width:960px; margin:0 auto; }
+  .wall-card { border:1px solid rgba(255,255,255,.15); border-radius:12px;
+    overflow:hidden; background:#151b29; color:#eef2f8; font:inherit; text-align:left; cursor:pointer; }
+  .wall-card[hidden] { display:none; }
+  .wall-card.selected { border-color:#9bc7ff; }
+  .wall-card img { display:block; width:100%; height:150px; object-fit:cover; }
+  .wall-caption { display:flex; align-items:center; justify-content:space-between;
+    gap:6px; height:34px; padding:0 10px; }
+  .wall-name { font-size:14px; font-weight:600; }
+  .wall-category { font-size:11px; color:#aebbd0; }
+  #wallpaper-status { max-width:960px; margin:12px auto 0; font-size:13px; color:#b7c2d5; }
+
+  #source-picker[hidden] { display:none; }
+  #source-picker { position:fixed; inset:0; z-index:30; display:flex; align-items:center;
+    justify-content:center; padding:48px; background:rgba(0,0,0,.32); }
+  .source-panel { width:960px; padding:28px; border-radius:26px; color:#fff;
+    background:linear-gradient(145deg,rgba(58,58,58,.67),rgba(21,21,21,.79));
+    -webkit-backdrop-filter:blur(18px);
+    backdrop-filter:blur(18px);
+    border:1px solid rgba(255,255,255,.28);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.16), 0 14px 36px rgba(0,0,0,.28); }
+  .source-panel .wall-header { margin-bottom:22px; }
+  #source-picker:focus { outline:none; }
+  #source-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; }
+  .source-choice { min-height:106px; padding:18px 20px; border-radius:16px; text-align:left;
+    font:inherit; color:inherit; background:rgba(255,255,255,.075);
+    border:1px solid rgba(255,255,255,.20); cursor:pointer; }
+  .source-choice.is-focused { outline:2px solid #fff; outline-offset:2px;
+    color:#181818; background:rgba(255,255,255,.88); }
+  .source-name { display:block; font-size:21px; font-weight:600; }
+  .source-detail { display:block; margin-top:9px; font-size:14px; color:rgba(255,255,255,.90); }
+  .source-choice.is-focused .source-detail { color:#393939; }
+  #source-status { margin-top:20px; font-size:14px; color:#fff; }
+  #source-status:empty { display:none; }
+
+  #toast { position:fixed; top:64px; left:50%; transform:translateX(-50%); z-index:20;
+    background:rgba(10,12,16,.85); border:1px solid rgba(255,255,255,.18); border-radius:12px;
+    padding:10px 22px; font-size:14px; opacity:0; transition:opacity .2s ease; pointer-events:none; }
+  #toast.on { opacity:1; }
+</style>
+</head>
+<body>
+<div id="app-root">
+  <div class="wp" id="wpsharp"></div>
+  <div class="veil"></div>
+  <div id="frost"></div>
+
+  <div id="scroller"><div id="content">
+    <div id="dock"></div><div id="apps-status" role="status"></div>
+    <div id="gridwrap"><div class="gtitle">All apps</div><div id="grid">
+      <div class="card input-card" id="app-sources" data-sources="1" role="button" aria-label="Sources" title="Sources" tabindex="-1">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="2" opacity=".25"/><path d="M12 5 5 14h14zM5 16h14v3H5z"/></svg>
+        <span class="input-label">Sources</span><div class="dim"></div>
+      </div>
+    </div></div>
+  </div></div>
+
+  <div id="statusbar">
+    <div class="sbtn" id="gear" tabindex="-1" title="Settings">
+      <svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.488.488 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
+    </div>
+    <div class="sbtn" id="wallpaper-button" tabindex="-1" role="button" title="Wallpapers" aria-label="Wallpapers">
+      <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8" cy="9" r="1.5"/><path d="m4 18 5-5 4 4 3-3 5 5" stroke-linejoin="round"/></svg>
+    </div>
+    <div class="sbtn" id="wifib" title="Network">
+      <svg viewBox="0 0 24 24"><path d="M12 20l-2.5-3a4 4 0 0 1 5 0l-2.5 3zM6.5 13.5a8 8 0 0 1 11 0M3.5 10a12.5 12.5 0 0 1 17 0" stroke-linecap="round"/></svg>
+    </div>
+    <div class="spacer"></div>
+    <div id="time">--:--</div>
+  </div>
+
+  <div id="toast"></div>
+  <section id="wallpaper-picker" role="dialog" aria-modal="true" aria-label="Wallpapers" hidden>
+    <div class="wall-header">
+      <h1>Wallpapers</h1>
+      <span id="wallpaper-page"></span>
+      <button id="wallpaper-rotation" class="wall-action" type="button">Rotate: Off</button>
+      <button id="wallpaper-close" class="wall-action" type="button">Close</button>
+    </div>
+    <div id="wallpaper-grid"></div>
+    <div id="wallpaper-status" role="status">Arrows browse · OK apply · Back close</div>
+  </section>
+  <section id="source-picker" role="dialog" aria-modal="true" aria-labelledby="source-title" tabindex="-1" hidden>
+    <div class="source-panel">
+      <div class="wall-header"><h1 id="source-title">Sources</h1></div>
+      <div id="source-grid"></div>
+      <div id="source-status" role="status">Loading sources…</div>
+    </div>
+  </section>
+
+ </div>
+<script src="wallpaper-picker.js"></script>
+<script src="source-picker.js"></script>
+<script>
+"use strict";
+function fitCanvas() {
+  var root = document.getElementById("app-root");
+  var scale = Math.min(window.innerWidth / 1280, window.innerHeight / 720);
+  root.style.transform = "scale(" + scale + ")";
+  root.style.left = (window.innerWidth - 1280 * scale) / 2 + "px";
+  root.style.top = (window.innerHeight - 720 * scale) / 2 + "px";
+}
+fitCanvas();
+window.addEventListener("resize", fitCanvas);
+history.scrollRestoration = "manual";
+var deviceHome = window.arcglassDeviceHome === true && location.origin === "http://127.0.0.1:8088";
+var BOX = deviceHome ? "http://127.0.0.1:18770" : location.origin;
+var COLORS = {
+  "icons/banners/stremio-wordmark.png":"#0a0a0c", "icons/banners/nuvio-wordmark.png":"#0b0b0e",
+  "icons/store/browser.png":"#282c33", "icons/store/channels.png":"#0f1219",
+  "icons/store/ondemand.png":"#e9752c", "icons/store/art.png":"#1ba0cb",
+  "icons/store/store.png":"#0f1219", "icons/store/weather.png":"#f36f21",
+  "icons/store/kids.png":"#3e6eff", "icons/store/smartlife.png":"#4c6dee",
+  "icons/store/manual.png":"#0f1219", "icons/store/vhome.png":"#000000",
+};
+// A personal package can supply banner art for specific installed app IDs.
+var appArtwork = {};
+var FAV = [], ALL = [], catalogueKnown = false, catalogueSignature = "";
+// Keep the familiar positions for installed grid apps. Other apps retain VIDAA order.
+var gridOrder = ["16","284","184","2243","164","15","2181","166"];
+var queuedCatalogue = null, catalogueRequest = null, refreshTimer = null, lastFetch = 0;
+var catalogueKey = "arcglass.apps.v1." + BOX;
+var catalogueRowsShown = [], catalogueRevision = 0, reorder = null, savingOrder = false;
+var gridPreference = null, gridPreferenceKey = catalogueKey + ".grid-order";
+try { gridPreference = JSON.parse(localStorage.getItem(gridPreferenceKey)); } catch(e) {}
+function gridUsesStockOrder(ids, useStock) {
+  var old = gridPreference && Array.isArray(gridPreference.ids) ? gridPreference.ids : ids;
+  var oldSet = new Set(old), newSet = new Set(ids);
+  var commonBefore = old.filter(function(id){return newSet.has(id);});
+  var commonNow = ids.filter(function(id){return oldSet.has(id);});
+  var nativeOrder = !!useStock || !!(gridPreference && gridPreference.nativeOrder) ||
+    commonBefore.some(function(id,i){return commonNow[i] !== id;});
+  gridPreference = {ids:ids,nativeOrder:nativeOrder};
+  try { localStorage.setItem(gridPreferenceKey,JSON.stringify(gridPreference)); } catch(e) {}
+  return nativeOrder;
+}
+function normalizeApps(rows) {
+  if (!Array.isArray(rows)) throw new Error("Invalid installed catalogue");
+  var seen = new Set(), apps = [];
+  rows.forEach(function(row){
+    if (!row || (typeof row.appId !== "string" && !Number.isSafeInteger(row.appId)) || typeof row.name !== "string") return;
+    var id = String(row.appId).trim(), name = row.name.trim();
+    if (!id || id.length > 128 || !name || seen.has(id)) return;
+    seen.add(id);
+    apps.push({appId:id, name:name, hasThumbnail:row.hasThumbnail === true});
+  });
+  return apps;
+}
+function catalogueTile(row) {
+  var id = row.appId, art = Object.prototype.hasOwnProperty.call(appArtwork,id) && appArtwork[id];
+  var icon = art ? "icons/" + art : id === "arcglass-launcher" ? "icons/arcglass.svg" : "";
+  if (!icon && row.hasThumbnail) icon = (deviceHome ? "/device/app-icon" : BOX + "/api/app-icon") + "?appId=" + encodeURIComponent(id);
+  return {id:id, name:row.name, launch:row.name, icon:icon, source:id === "284" ? "TV" : "",
+    trim:!art ? 0 : id === "2568" ? 8.2 : id === "sidee_nuvio_linux" ? 3.8 : 0};
+}
+
+function tile(app) {
+  var d = document.createElement("div");
+  d.className = "card"; d.tabIndex = -1;
+  d.dataset.appId = app.id; d.dataset.launch = app.launch; d.title = app.name;
+  if (app.source) d.dataset.source = app.source;
+  d.setAttribute("aria-label", d.title);
+  if (app.icon) { var im = document.createElement("img"); im.className = "icon"; im.alt = d.title;
+    im.onerror = function(){ im.onerror = null; im.style.display = "none";
+      var label = document.createElement("div"); label.className = "name-in";
+      label.textContent = d.title; d.appendChild(label); };
+    im.src = app.icon;
+    if (app.icon.indexOf("icons/store/") === 0 || app.icon.indexOf("app-icon?") >= 0) im.classList.add("store-icon");
+    d.appendChild(im);
+    var bgc = COLORS[app.icon]; if (bgc) d.style.background = bgc;
+    if (app.trim) {
+      // Hide source letterbox bars; extend the artwork's background behind
+      // them while leaving the foreground logo at its original proportions.
+      im.classList.add("trim-bars");
+      im.style.setProperty("--art-trim", app.trim + "%");
+      d.style.backgroundImage = 'url("' + app.icon + '")';
+      d.style.backgroundSize = "100% 130%";
+      d.style.backgroundPosition = "center";
+    }
+  }
+  else {
+    var label = document.createElement("div"); label.className = "name-in";
+    label.textContent = app.name; d.appendChild(label);
+  }
+  var dm = document.createElement("div"); dm.className = "dim"; d.appendChild(dm);
+  d.addEventListener("click", function(e){ activate(d,e); });
+  return d;
+}
+
+var dock = document.getElementById("dock"), grid = document.getElementById("grid");
+var gear = document.getElementById("gear");
+var wallpaperButton = document.getElementById("wallpaper-button");
+var topButtons = [gear, wallpaperButton], TOP_COUNT = topButtons.length;
+var focusables = topButtons.slice();
+var highlightedTile = null;
+var appSources = document.getElementById("app-sources"), appsStatus = document.getElementById("apps-status");
+var gridwrap = document.getElementById("gridwrap");
+var homeMounted = false, lastDock = 0, lastDockName = "", lastDockId = "";
+try {
+  lastDockId = localStorage.getItem("arcglass.focusedAppId") || "";
+  lastDockName = localStorage.getItem("arcglass.focusedApp") || "";
+} catch(e) {}
+var fi = TOP_COUNT, okPress = null, holdTimer = null, swallowOkUntilRelease = false;
+function dockSpot(index) {
+  return FAV.length ? TOP_COUNT + Math.max(0, Math.min(index, FAV.length - 1)) : 0;
+}
+function updateFocusables() {
+  focusables = topButtons.concat(Array.from(dock.children), Array.from(grid.children));
+}
+function flushCatalogue() {
+  if (!homeMounted || queuedCatalogue === null || sourcesOpen || wallpaperOpen || okPress || reorder || savingOrder || document.hidden) return;
+  var rows = queuedCatalogue; queuedCatalogue = null;
+  var signature = JSON.stringify(rows);
+  if (catalogueKnown && signature === catalogueSignature) return;
+  var old = focusables[fi], fromGrid = old && grid.contains(old), fromDock = old && dock.contains(old);
+  var slot = fromGrid ? Array.from(grid.children).indexOf(old) : fi - TOP_COUNT;
+  var first = !catalogueKnown;
+  catalogueKnown = true; catalogueSignature = signature; catalogueRowsShown = rows;
+  FAV = rows.slice(0,6).map(catalogueTile);
+  var remaining = new Map(rows.slice(6).map(function(row){ return [row.appId,catalogueTile(row)]; }));
+  ALL = [];
+  var stockGrid = gridUsesStockOrder(Array.from(remaining.keys()),false);
+  if (!stockGrid) gridOrder.forEach(function(id){
+    if (remaining.has(id)) { ALL.push(remaining.get(id)); remaining.delete(id); }
+  });
+  remaining.forEach(function(app){ ALL.push(app); });
+  var saved = FAV.findIndex(function(a){return lastDockId ? a.id === lastDockId : a.launch === lastDockName;});
+  lastDock = saved >= 0 ? saved : Math.max(0, Math.min(lastDock, FAV.length - 1));
+  function fill(container, apps) {
+    var children = document.createDocumentFragment();
+    apps.forEach(function(app){children.appendChild(tile(app));});
+    container.textContent = ""; container.appendChild(children);
+  }
+  fill(dock,FAV); fill(grid,ALL);
+  grid.insertBefore(appSources,grid.children[1] || null);
+  updateFocusables();
+  content.style.height = Math.max(1120, gridwrap.offsetTop + gridwrap.offsetHeight + 48) + "px";
+  var target = first ? dockSpot(lastDock) : focusables.indexOf(old);
+  if (old === appSources) target = focusables.indexOf(appSources);
+  else if (fromGrid || fromDock) {
+    var same = focusables.findIndex(function(item){return item.dataset.appId === old.dataset.appId;});
+    var group = fromGrid ? grid : dock;
+    var fallback = group.children[Math.min(slot,group.children.length-1)] || appSources;
+    target = same >= 0 ? same : focusables.indexOf(fallback);
+  }
+  appsStatus.textContent = rows.length ? "" : "No installed apps";
+  setFocus(target >= 0 ? target : dockSpot(lastDock), true);
+  window.dispatchEvent(new Event("arcglass-apps-rendered"));
+}
+function scheduleCatalogue(delay) {
+  clearTimeout(refreshTimer);
+  if (!document.hidden) refreshTimer = setTimeout(refreshCatalogue, delay);
+}
+function refreshCatalogue() {
+  if (!homeMounted || document.hidden || catalogueRequest || savingOrder) return;
+  var request = new AbortController(); catalogueRequest = request; lastFetch=Date.now();
+  var revision = catalogueRevision;
+  var wait = 60000, timeout = setTimeout(function(){ request.abort(); }, 8500);
+  return fetch(BOX + "/api/apps?view=home", {mode:"cors",cache:"no-store",signal:request.signal})
+    .then(function(response){ if (!response.ok) throw new Error("Apps unavailable"); return response.json(); })
+    .then(function(result){
+      if (revision !== catalogueRevision) return;
+      if (!result.ok) throw new Error("Apps unavailable");
+      var rows=normalizeApps(result.apps);
+      try { localStorage.setItem(catalogueKey,JSON.stringify(rows)); } catch(e) {}
+      queuedCatalogue=rows;flushCatalogue();
+    }).catch(function(){
+      wait=5000;
+      if (!catalogueKnown) appsStatus.textContent="Installed apps unavailable";
+    }).finally(function(){clearTimeout(timeout);catalogueRequest=null;scheduleCatalogue(wait);});
+}
+function resumeCatalogue() {
+  flushCatalogue();
+  if (homeMounted && !document.hidden && Date.now()-lastFetch>=1000) refreshCatalogue();
+}
+document.addEventListener("visibilitychange",function(){
+  if (document.hidden) clearTimeout(refreshTimer); else resumeCatalogue();
+});
+window.addEventListener("pageshow",resumeCatalogue);
+window.addEventListener("focus",resumeCatalogue);
+appSources.addEventListener("click",function(e){activate(appSources,e);});
+function highlightTile(el) {
+  var card = el && el.classList.contains("card") ? el : null;
+  if (highlightedTile === card) return;
+  if (highlightedTile) highlightedTile.classList.remove("is-selected");
+  highlightedTile = card;
+  if (card) card.classList.add("is-selected");
+}
+
+function setFocus(i, scroll) {
+  if (i < 0 || i >= focusables.length) return;
+  if (focusables[fi]) focusables[fi].blur();
+  fi = i;
+  var el = focusables[fi];
+  highlightTile(el);
+  if (!reorder && !savingOrder && dock.contains(el) && el.dataset.appId) {
+    lastDock = fi - TOP_COUNT;
+    if (lastDockId !== el.dataset.appId || lastDockName !== el.dataset.launch) {
+      lastDockId = el.dataset.appId; lastDockName = el.dataset.launch;
+      try {
+        localStorage.setItem("arcglass.focusedAppId",lastDockId);
+        localStorage.setItem("arcglass.focusedApp",lastDockName);
+      } catch(e) {}
+    }
+  }
+  el.focus({ preventScroll: true });
+  var inGrid = document.getElementById("gridwrap").contains(el);
+  document.getElementById("frost").classList.toggle("on", inGrid);
+  if (scroll !== false) {
+    var bottom = grid.contains(el) ? gridwrap.offsetTop + grid.offsetTop + el.offsetTop + el.offsetHeight + 36 : 0;
+    animateScroll(scroller, inGrid ? Math.max(400, bottom - scroller.clientHeight) : 0);
+  }
+  if (queuedCatalogue !== null) setTimeout(flushCatalogue,0);
+}
+
+function move(dx, dy) {
+  ensureFocus();
+  var cur = focusables[fi], inDock = dock.contains(cur);
+  if (topButtons.indexOf(cur) !== -1) {
+    if (dx) setFocus(Math.max(0, Math.min(fi + dx, TOP_COUNT - 1)), false);
+    if (dy === 1) setFocus(FAV.length ? dockSpot(lastDock) : focusables.indexOf(appSources), true);
+    return;
+  }
+  if (inDock) {
+    var p = fi - TOP_COUNT;
+    if (dy === -1) { lastDock = p; setFocus(0, true); }
+    else if (dy === 1) setFocus(TOP_COUNT + FAV.length + Math.min(p, grid.children.length - 1), true);
+    else { var np = p + dx; if (np >= 0 && np < FAV.length) setFocus(dockSpot(np), false); }
+    return;
+  }
+  var g = fi - TOP_COUNT - FAV.length, col = g % 6, row = Math.floor(g / 6);
+  if (dy === -1) {
+    if (row > 0) setFocus(fi - 6, true);
+    else if (FAV.length) setFocus(dockSpot(col), true);
+    else setFocus(0,true);
+    return;
+  }
+  if (dy === 1) { if (g + 6 < grid.children.length) setFocus(fi + 6, true); return; }
+  if (dx !== 0) {
+    var nc = col + dx;
+    if (nc >= 0 && nc < 6 && g + dx >= 0 && g + dx < grid.children.length) setFocus(fi + dx, false);
+  }
+}
+
+function launch(id, name, event) {
+  if (deviceHome) {
+    window.arcglassOpenTile(name, event, id).catch(function(err){ flash(err.message); });
+    return;
+  }
+  fetch(BOX + "/api/launch?appId=" + encodeURIComponent(id), {mode:"cors"})
+    .then(function(r){ return r.json(); })
+    .then(function(j){ if (!j.ok) flash("launch failed: " + (j.error || "?")); })
+    .catch(function(){ flash("bridge unreachable"); });
+}
+function activate(el, event) {
+  if (reorder || savingOrder) return;
+  if (el.dataset.source) openSources(el.dataset.source);
+  else if (el === appSources) openSources();
+  else if (el.dataset.appId === "arcglass-launcher") routeRemoteKey("home");
+  else if (el.dataset.appId) launch(el.dataset.appId,el.dataset.launch,event);
+}
+var flashT = null;
+function flash(msg) {
+  var h = document.getElementById("toast");
+  h.textContent = msg; h.classList.add("on");
+  clearTimeout(flashT);
+  flashT = setTimeout(function(){ h.classList.remove("on"); }, 2600);
+}
+function stockSettings() {
+  fetch(deviceHome ? BOX + "/api/quick-settings" : "/api/quick-settings", deviceHome ? {method:"POST", mode:"cors"} : {}).then(function(r){ return r.json(); })
+    .then(function(j){ if (!j.ok) flash("settings unavailable"); })
+    .catch(function(){ flash("local server unreachable"); });
+}
+
+// Narrow entry point for the TV-side HOME/SOURCE controller. No viewport or
+// browser-history changes; repeated commands are safe on the existing page.
+function routeRemoteKey(action) {
+  if (action !== "home" && action !== "sources") return {ok:false};
+  if (reorder) cancelTileMove();
+  clearTimeout(holdTimer); holdTimer = null; okPress = null; swallowOkUntilRelease = false;
+  if (wallpaperOpen) closeWallpapers(false, false);
+  if (action === "home") {
+    if (sourcesOpen) closeSources(false);
+    setFocus(dockSpot(lastDock), true);
+  } else openSources();
+  return {ok:true, action:action, viewOffset:viewOffset, sourcesOpen:sourcesOpen};
+}
+
+function ensureFocus() {
+  if (wallpaperOpen || sourcesOpen) return;
+  var el = focusables[fi];
+  if (!el || !document.contains(el)) {
+    updateFocusables();
+    if (fi >= focusables.length) fi = focusables.length - 1;
+    el = focusables[fi];
+  }
+  if (document.activeElement !== el) { try { el.focus({ preventScroll: true }); } catch(err) {} }
+}
+
+function restoreHomeFocus() {
+  if (homeMounted && !document.hidden && document.hasFocus() &&
+      (document.activeElement === document.body || document.activeElement === document.documentElement)) ensureFocus();
+}
+window.addEventListener("focus", restoreHomeFocus);
+window.addEventListener("pageshow", restoreHomeFocus);
+document.addEventListener("visibilitychange", restoreHomeFocus);
+document.addEventListener("focusin", function(e) {
+  if (e.target instanceof Element && e.target !== document.body && e.target !== document.documentElement) highlightTile(e.target);
+});
+
+// A moving pointer selects the same tile as the remote. A parked pointer
+// leaves the next arrow selection alone, including during the zoom animation.
+function pointAtTile(e) {
+  if (!homeMounted || okPress || reorder || savingOrder || sourcesOpen || wallpaperOpen) return;
+  if (e.type === "pointermove" && (e.pointerType === "touch" || e.buttons)) return;
+  var card = e.target.closest(".card");
+  if (!card) return;
+  var index = focusables.indexOf(card);
+  if (index >= 0 && (index !== fi || document.activeElement !== card)) setFocus(index, false);
+}
+document.getElementById("scroller").addEventListener("pointermove", pointAtTile);
+document.getElementById("scroller").addEventListener("pointerdown", pointAtTile);
+
+function editableTiles(box) {
+  return Array.from(box.children).filter(function(el){return !!el.dataset.appId;});
+}
+function arrangeTiles(edit,tiles) {
+  var fragment=document.createDocumentFragment();
+  tiles.forEach(function(el){fragment.appendChild(el);});
+  edit.box.appendChild(fragment);
+  if (edit.box===grid) {
+    appSources.remove();
+    grid.insertBefore(appSources,grid.children[1] || null);
+  }
+  updateFocusables();
+  setFocus(focusables.indexOf(edit.tile),true);
+}
+function beginTileMove(el) {
+  if (!el.dataset.appId || !catalogueKnown) return;
+  var box=el.parentNode, original=editableTiles(box);
+  if (original.length<2) return;
+  reorder={box:box,tile:el,original:original,base:catalogueRowsShown.map(function(row){return row.appId;})};
+  el.classList.add("moving");
+  flash("Move " + el.title);
+}
+function moveEditedTile(dx,dy) {
+  var edit=reorder, box=edit.box, cells=Array.from(box.children), pos=cells.indexOf(edit.tile);
+  if (box===dock && dy) return;
+  var row=Math.floor(pos/6), dest=pos+dx+dy*6;
+  if (dest<0 || dest>=cells.length || (dx && Math.floor(dest/6)!==row)) return;
+  if (cells[dest]===appSources) {
+    dest+=dx || (cells[dest+1] ? 1 : -1);
+    if (dest<0 || dest>=cells.length || (dx && Math.floor(dest/6)!==row)) return;
+  }
+  var tiles=editableTiles(box), target=tiles.indexOf(cells[dest]);
+  if (target<0) return;
+  tiles.splice(tiles.indexOf(edit.tile),1);
+  tiles.splice(target,0,edit.tile);
+  arrangeTiles(edit,tiles);
+}
+function cancelTileMove() {
+  var edit=reorder;
+  if (!edit) return;
+  edit.tile.classList.remove("moving");
+  reorder=null;
+  arrangeTiles(edit,edit.original);
+  flushCatalogue();
+}
+function finishTileMove() {
+  var edit=reorder, tiles=editableTiles(edit.box);
+  if (tiles.every(function(el,i){return el===edit.original[i];})) {cancelTileMove();return;}
+  var section=edit.box===dock ? "dock" : "grid";
+  var order=tiles.map(function(el){return el.dataset.appId;});
+  var expected=section==="dock" ? order.concat(edit.base.slice(6)) : edit.base.slice(0,6).concat(order);
+  savingOrder=true; reorder=null; edit.tile.classList.remove("moving");
+  catalogueRevision++; queuedCatalogue=null;
+  if (catalogueRequest) catalogueRequest.abort();
+  var request=new AbortController(), timer=setTimeout(function(){request.abort();},16000);
+  flash("Saving order…");
+  return fetch(BOX + "/api/app-order",{method:"POST",mode:"cors",cache:"no-store",signal:request.signal,
+    headers:{"Content-Type":"application/json"},body:JSON.stringify({section:section,base:edit.base,order:order})})
+    .then(function(response){return response.json();})
+    .then(function(result){
+      if (!result.ok) throw new Error(result.error || "Could not save the order");
+      var rows=normalizeApps(result.apps);
+      if (rows.length!==expected.length || rows.some(function(row,i){return row.appId!==expected[i];})) {
+        throw new Error("VIDAA did not confirm the new app order");
+      }
+      if (section==="grid") gridUsesStockOrder(expected.slice(6),true);
+      try { localStorage.setItem(catalogueKey,JSON.stringify(rows)); } catch(e) {}
+      // Re-render even if a grid edit exactly matched VIDAA's existing order.
+      catalogueSignature="";queuedCatalogue=rows;
+      flash("Order saved");
+    }).catch(function(error){
+      if (document.activeElement===edit.tile && !document.hidden && !sourcesOpen) arrangeTiles(edit,edit.original);
+      catalogueSignature="";
+      if (queuedCatalogue===null) queuedCatalogue=catalogueRowsShown;
+      flash(error.name==="AbortError" ? "Checking the order with VIDAA" : error.message);
+    }).finally(function(){
+      clearTimeout(timer);savingOrder=false;flushCatalogue();scheduleCatalogue(150);
+    });
+}
+
+document.addEventListener("keydown", function(e) {
+  if (e.key === "Home") {
+    e.preventDefault();
+    if (!e.repeat) routeRemoteKey("home");
+    return;
+  }
+  if ((e.key === "Enter" || e.key === " ") && swallowOkUntilRelease) { e.preventDefault(); return; }
+  if (sourcesOpen) { sourceKey(e); return; }
+  if (wallpaperOpen) { wallpaperKey(e); return; }
+  if (savingOrder) { e.preventDefault();return; }
+  if (e.key === "Enter" || e.key === " ") {
+    e.preventDefault();
+    if (okPress) return; // repeated keydowns belong to the same press
+    ensureFocus();
+    okPress = { el: focusables[fi], consumed: !!reorder };
+    if (reorder) { finishTileMove(); return; }
+    if (okPress.el.classList.contains("card")) holdTimer = setTimeout(function(){
+      holdTimer = null;
+      if (okPress && document.activeElement === okPress.el) {
+        okPress.consumed = true; beginTileMove(okPress.el);
+      }
+    }, 600);
+    return;
+  }
+  // Moving while OK is held must not launch the previous tile on release.
+  if (okPress) { clearTimeout(holdTimer); okPress.consumed = true; }
+  if (reorder) {
+    switch (e.key) {
+      case "ArrowRight": moveEditedTile(1,0); break;
+      case "ArrowLeft": moveEditedTile(-1,0); break;
+      case "ArrowUp": moveEditedTile(0,-1); break;
+      case "ArrowDown": moveEditedTile(0,1); break;
+      case "Escape": case "Backspace": cancelTileMove(); break;
+      default: return;
+    }
+    e.preventDefault();return;
+  }
+  ensureFocus();
+  switch (e.key) {
+    case "ArrowRight": move(1,0); e.preventDefault(); break;
+    case "ArrowLeft":  move(-1,0); e.preventDefault(); break;
+    case "ArrowDown":  move(0,1); e.preventDefault(); break;
+    case "ArrowUp":    move(0,-1); e.preventDefault(); break;
+    case "Escape": case "Backspace":
+      setFocus(dockSpot(0), true); e.preventDefault(); break;
+  }
+});
+document.addEventListener("keyup", function(e) {
+  if (e.key !== "Enter" && e.key !== " ") return;
+  e.preventDefault(); clearTimeout(holdTimer); holdTimer = null;
+  if (swallowOkUntilRelease) { swallowOkUntilRelease = false; okPress = null; return; }
+  var press = okPress; okPress = null;
+  if (!press || press.consumed || document.activeElement !== press.el) return;
+  if (press.el === gear) stockSettings();
+  else if (press.el === wallpaperButton) openWallpapers();
+  else activate(press.el,e);
+});
+document.addEventListener("keyup",function(){ if (queuedCatalogue !== null) setTimeout(flushCatalogue,0); });
+window.addEventListener("blur", function(){
+  clearTimeout(holdTimer); holdTimer = null; okPress = null; swallowOkUntilRelease = false;
+  if (reorder) cancelTileMove();
+});
+
+/* Compositor movement avoids per-frame scrollTop writes on the UI thread. */
+var scroller = document.getElementById("scroller");
+var content = document.getElementById("content"), viewOffset = 0;
+function animateScroll(el, to) {
+  to = Math.max(0, Math.min(to, content.offsetHeight - el.clientHeight));
+  if (viewOffset === to) return;
+  viewOffset = to;
+  content.style.transform = "translate3d(0," + (-to) + "px,0)";
+}
+
+var clockTime = document.getElementById("time");
+function tick(now = new Date()) {
+  var time = String(now.getHours()).padStart(2,"0") + ":" + String(now.getMinutes()).padStart(2,"0");
+  if (clockTime.textContent !== time) clockTime.textContent = time;
+}
+setInterval(tick, 1000); tick();
+document.addEventListener("visibilitychange", function(){ if (!document.hidden) tick(); });
+
+function mountHome() {
+  if (homeMounted) return;
+  homeMounted = true;
+  document.removeEventListener("keydown", mountHome, true);
+  updateFocusables();
+  initWallpapers();
+  appsStatus.textContent = "Loading installed apps…";
+  setFocus(dockSpot(0), false);
+  try {
+    var cached = JSON.parse(localStorage.getItem(catalogueKey) || "null");
+    if (Array.isArray(cached)) {queuedCatalogue=normalizeApps(cached);flushCatalogue();}
+  } catch(e) {}
+  refreshCatalogue();
+  if (document.querySelector('meta[name="arcglass-residency"]')) performance.mark("arcglass-dock-focus");
+  window.dispatchEvent(new Event("arcglass-home-mounted"));
+}
+if (deviceHome && document.readyState !== "complete") {
+  // The app host can acknowledge the document before icon and wallpaper
+  // requests enter its loading barrier. The next task mounts the real UI.
+  window.addEventListener("load", function(){ setTimeout(mountHome, 0); }, {once:true});
+  document.addEventListener("keydown", mountHome, true);
+} else mountHome();
+
+gear.addEventListener("click", stockSettings);
+wallpaperButton.addEventListener("click", openWallpapers);
+</script>
+</body>
+</html>

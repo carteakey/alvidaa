@@ -254,6 +254,18 @@ func iconURL(app map[string]any) string {
 	return ""
 }
 
+// homeApps preserves the TV's app order, independent of the default UI's filters.
+func homeApps(apps []map[string]any) []map[string]any {
+	out := make([]map[string]any, 0, len(apps))
+	for _, app := range apps {
+		name, _ := app["name"].(string)
+		if app["appId"] != nil && name != "" {
+			out = append(out, map[string]any{"appId": fmt.Sprint(app["appId"]), "name": name, "hasThumbnail": iconURL(app) != ""})
+		}
+	}
+	return out
+}
+
 func (b *Bridge) visibleApps() []map[string]any {
 	cfg := b.config()
 	only := map[string]bool{}
@@ -327,6 +339,7 @@ func (b *Bridge) visibleSources() []map[string]any {
 		sig := s["is_signal"] == "1" || s["has_signal"] == "1"
 		out = append(out, map[string]any{
 			"id":     s["sourceid"],
+			"kind":   name,
 			"name":   display,
 			"glyph":  over.Glyph,
 			"bg":     over.BG,
@@ -335,6 +348,15 @@ func (b *Bridge) visibleSources() []map[string]any {
 		})
 	}
 	return out
+}
+
+func (b *Bridge) launchByID(id string) map[string]any {
+	for _, app := range b.appsList() {
+		if id != "" && app["appId"] != nil && fmt.Sprint(app["appId"]) == id {
+			return b.launchApp(app)
+		}
+	}
+	return map[string]any{"ok": false, "error": "App is no longer installed"}
 }
 
 func (b *Bridge) launch(name string) map[string]any {
@@ -358,6 +380,10 @@ func (b *Bridge) launch(name string) map[string]any {
 	if app == nil {
 		return map[string]any{"ok": false, "error": "app not found: " + name}
 	}
+	return b.launchApp(app)
+}
+
+func (b *Bridge) launchApp(app map[string]any) map[string]any {
 	b.call("ui_service", "launchapp", appPayload(app))
 	return map[string]any{"ok": true, "launched": app["name"]}
 }

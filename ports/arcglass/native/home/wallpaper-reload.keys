@@ -1,0 +1,6 @@
+# Fresh process loads the saved ocean-sunset bundle before first display.
+0 CLOCK 20:14
+0 MOCK_SCOPE 1 active
+10 NATIVE 1 0xf002 1 0
+20 NATIVE 1 0xf001 1 0
+300 FRAME frame-reloaded.rgba

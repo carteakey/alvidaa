@@ -1,0 +1,57 @@
+# Offline wallpapers: seed order stremio/youtube/appletv/nuvio/netflix/spotify,
+# current cappadocia. Missing matterhorn wallpaper.rgb is an owned host fault.
+# MOCK_SCOPE never establishes real TV focus or key authority.
+0 CLOCK 20:14
+0 MOCK_SCOPE 1 active
+10 NATIVE 1 0xf002 1 0
+20 NATIVE 1 0xf001 1 0
+200 FRAME frame-before-gallery.rgba
+210 NATIVE 1 0xf00b 1 0
+220 NATIVE 1 0xf00b 2 0
+230 NATIVE 1 0xf001 1 0
+240 FRAME frame-gallery.rgba
+250 NATIVE 1 0xf00b 1 0
+260 NATIVE 1 0xf00b 2 0
+280 FRAME frame-failed-gallery.rgba
+300 NATIVE 1 0xf048 1 0
+500 FRAME frame-failed-home.rgba
+510 NATIVE 1 0xf00b 1 0
+520 NATIVE 1 0xf00b 2 0
+530 NATIVE 1 0xf003 1 0
+540 NATIVE 1 0xf003 1 0
+550 NATIVE 1 0xf001 1 0
+600 FRAME frame-ocean-selected.rgba
+610 NATIVE 1 0xf00b 1 0
+620 NATIVE 1 0xf00b 2 0
+850 FRAME frame-applied.rgba
+860 NATIVE 1 0xf00b 1 0
+870 NATIVE 1 0xf00b 2 0
+880 NATIVE 1 0xf00b 1 0
+890 NATIVE 1 0xf00b 2 0
+1100 FRAME frame-unchanged.rgba
+1110 NATIVE 1 0xf00b 1 0
+1120 NATIVE 1 0xf00b 2 0
+1130 NATIVE 1 0xf003 1 0
+1200 FRAME frame-page-2.rgba
+1210 NATIVE 1 0xf003 1 0
+1220 NATIVE 1 0xf003 1 0
+1230 NATIVE 1 0xf003 1 0
+1240 NATIVE 1 0xf003 1 0
+1250 NATIVE 1 0xf001 1 0
+1300 FRAME frame-last-page.rgba
+1310 NATIVE 1 0xf048 1 0
+1500 FRAME frame-after-cancel.rgba
+1510 NATIVE 1 0xf00b 1 0
+1520 NATIVE 1 0xf00b 2 0
+1530 NATIVE 1 0xf000 1 0
+1540 MOCK_SCOPE 1 inactive
+1550 FRAME frame-hidden.rgba
+1560 MOCK_SCOPE 2 active
+1570 NATIVE 1 0xf00b 2 0
+1800 FRAME frame-scope-return.rgba
+1810 NATIVE 2 0xf00b 1 0
+1820 NATIVE 2 0xf00b 2 0
+1830 MOCK_SCOPE 3 active
+1840 MOCK_SCOPE 2 inactive
+1850 NATIVE 2 0xf00b 2 0
+2100 FRAME frame-scope-final.rgba

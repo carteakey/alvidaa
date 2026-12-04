@@ -1,0 +1,8 @@
+[
+  {"favorite":0,"key":"stremio","name":"Stremio Lite","appId":"2568"},
+  {"favorite":1,"key":"nuvio","name":"Nuvio Linux","appId":"sidee_nuvio_linux"},
+  {"favorite":2,"key":"youtube","name":"YouTube","appId":"3"},
+  {"favorite":3,"key":"appletv","name":"Apple TV","appId":"351"},
+  {"favorite":4,"key":"netflix","name":"Netflix","appId":"1"},
+  {"favorite":5,"key":"spotify","name":"Spotify : Music & Podcasts","appId":"2256"}
+]

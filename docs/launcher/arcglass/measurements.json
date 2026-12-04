@@ -1,0 +1,752 @@
+{
+  "model": "Hisense 50A6Q",
+  "chipset": "Novatek NT72690",
+  "firmware": "V0000.09.61B.Q0721",
+  "legacyHelper": {
+    "date": "2026-11-07",
+    "physicalFullRouting": "user confirmed HOME from app and SOURCE opens ArcGlass chooser",
+    "nativeBackExit": "E-Manual passed",
+    "automaticHomeNotification": "YouTube passed",
+    "nativeSettings": "quick/full remained open; Back returns ArcGlass",
+    "sourceReturn": {
+      "HDMI1": "passed",
+      "AirPlay": "passed",
+      "AnyviewCast": "switch accepted; network interruption prevented return verification"
+    },
+    "unavailableBridge": "restored default keys and disarmed; native fallback",
+    "controllerCrash": {
+      "restoredMs": 166,
+      "supervisorRearmed": true
+    },
+    "coldBoot": {
+      "result": "User confirmed ArcGlass became visible automatically",
+      "approximateLaunchUptimeSeconds": 57,
+      "limitation": "Stock Home visible until Wi-Fi/helper readiness"
+    }
+  },
+  "installedApps": {
+    "beforeIDs": [
+      "3",
+      "sidee_nuvio_linux",
+      "2568",
+      "351",
+      "1",
+      "2256",
+      "284",
+      "2181",
+      "16",
+      "2243",
+      "184",
+      "164",
+      "15",
+      "166",
+      "arcglass-launcher"
+    ],
+    "afterIDs": [
+      "3",
+      "2568",
+      "351",
+      "sidee_nuvio_linux",
+      "1",
+      "2256",
+      "16",
+      "184",
+      "284",
+      "2243",
+      "164",
+      "15",
+      "2181",
+      "166",
+      "arcglass-launcher"
+    ],
+    "stockMetadataPreserved": true,
+    "unpublishedPositionsPreserved": true,
+    "keyArmed": true,
+    "ownerReport": "Both moves saved and Sources stayed second",
+    "exactStockRestored": true,
+    "dock": [
+      "3",
+      "2568",
+      "351",
+      "sidee_nuvio_linux",
+      "1",
+      "2256"
+    ],
+    "installedCount": 15
+  },
+  "currentBootRecovery": {
+    "failedStartupDeadlineSeconds": 30,
+    "failedStartupRestoredStockKeys": true,
+    "pendingRecordSurvivedMainsLoss": true,
+    "laterEvaluation": "Owner-triggered after reboot, selected stock before a candidate open",
+    "coldBoot": "VIDAA",
+    "firstRight": "Moved the stock highlight",
+    "homeFromYouTube": "VIDAA"
+  },
+  "standby": {
+    "date": "2026-12-04",
+    "method": "Physical remote standby and wake, mains connected, Linux helper disconnected. Controller remained on TV.",
+    "ownerObservation": "VIDAA was visible for a couple of seconds, ArcGlass took over and arrow navigation worked.",
+    "intervalsMs": {
+      "wakeToStockNotification": 954,
+      "stockToLaunchRequest": 359,
+      "requestToAppNotification": 2627,
+      "stockToAppNotification": 2986,
+      "wakeToAppNotification": 3940
+    },
+    "launchRequests": 1,
+    "kernelUnchanged": true,
+    "controllerCount": 1,
+    "inputArmed": true,
+    "sameDockOrder": true,
+    "verifiedLiveFiles": 9,
+    "meaningOfTiming": "Foreground notifications. Physical panel latency and the first individual keypress are unmeasured."
+  },
+  "warmHome": {
+    "date": "2026-12-02",
+    "completedPhysicalReturns": 20,
+    "returnedToNuvio": 20,
+    "allStatsMs": {
+      "triggerToPublish": {
+        "n": 20,
+        "median": 2.1,
+        "p95": 5.3,
+        "worst": 6.4
+      },
+      "foreground": {
+        "n": 20,
+        "median": 681.3,
+        "p95": 816.2,
+        "worst": 839.7
+      },
+      "focusedReceipt": {
+        "n": 20,
+        "median": 1689.5,
+        "p95": 1812.4,
+        "worst": 1827.8
+      },
+      "focusedFrame": {
+        "lower": {
+          "n": 20,
+          "median": 1600.3,
+          "p95": 1787.9,
+          "worst": 1809.7
+        },
+        "upper": {
+          "n": 20,
+          "median": 1640.3,
+          "p95": 1797.2,
+          "worst": 1812.2
+        }
+      },
+      "contentPaint": {
+        "lower": {
+          "n": 20,
+          "median": 1931.2,
+          "p95": 2037.5,
+          "worst": 2046.2
+        },
+        "upper": {
+          "n": 20,
+          "median": 1934.3,
+          "p95": 2040.0,
+          "worst": 2055.5
+        }
+      }
+    },
+    "laterInSessionStatsMs": {
+      "triggerToPublish": {
+        "n": 19,
+        "median": 2.0,
+        "p95": 6.4,
+        "worst": 6.4
+      },
+      "foreground": {
+        "n": 19,
+        "median": 662.4,
+        "p95": 839.7,
+        "worst": 839.7
+      },
+      "focusedReceipt": {
+        "n": 19,
+        "median": 1686.7,
+        "p95": 1827.8,
+        "worst": 1827.8
+      },
+      "focusedFrame": {
+        "lower": {
+          "n": 19,
+          "median": 1591.6,
+          "p95": 1809.7,
+          "worst": 1809.7
+        },
+        "upper": {
+          "n": 19,
+          "median": 1641.1,
+          "p95": 1812.2,
+          "worst": 1812.2
+        }
+      },
+      "contentPaint": {
+        "lower": {
+          "n": 19,
+          "median": 1931.0,
+          "p95": 2046.2,
+          "worst": 2046.2
+        },
+        "upper": {
+          "n": 19,
+          "median": 1934.2,
+          "p95": 2055.5,
+          "worst": 2055.5
+        }
+      }
+    },
+    "physicalArrowInThisBatch": null
+  },
+  "nativeHome": {
+    "runs": [
+      {
+        "case": "native-01",
+        "trigger": "software request",
+        "selectionBefore": "Nuvio",
+        "returnSelection": "Nuvio",
+        "homeMs": {
+          "handlerReceived": 1,
+          "registeredRequest": 3,
+          "nativeResidentNuvioConfirmed": 8,
+          "registeredForeground": 610,
+          "navigationTimeOrigin": [
+            515.0,
+            523.3
+          ],
+          "nativeImageDecodedOrDrawn": [
+            1789.8,
+            1798.1
+          ],
+          "focusedAnimationCallback": [
+            1824.6,
+            1832.9
+          ],
+          "focusReportReceived": 1868,
+          "browserFirstContentfulPaint": [
+            2171.7,
+            2180.0
+          ],
+          "nuvioElementPaint": null
+        },
+        "leftMs": {
+          "trustedPageKey": null,
+          "workerStarted": null,
+          "nativePixelsReady": null,
+          "encodedPatchReady": null,
+          "imageUpdate": null,
+          "animationCallback": null
+        }
+      },
+      {
+        "case": "native-physical",
+        "trigger": "physical HOME",
+        "selectionBefore": "Nuvio",
+        "returnSelection": "Nuvio",
+        "homeMs": {
+          "handlerReceived": 1.9,
+          "registeredRequest": 18,
+          "nativeResidentNuvioConfirmed": 24.9,
+          "registeredForeground": 816,
+          "navigationTimeOrigin": [
+            742.7,
+            744.4
+          ],
+          "nativeImageDecodedOrDrawn": [
+            1664.1,
+            1665.8
+          ],
+          "focusedAnimationCallback": [
+            1690.2,
+            1691.9
+          ],
+          "focusReportReceived": 1715,
+          "browserFirstContentfulPaint": [
+            1637.6,
+            1639.3
+          ],
+          "nuvioElementPaint": null
+        },
+        "leftMs": {
+          "trustedPageKey": [
+            14.9,
+            16.6
+          ],
+          "workerStarted": 43.0,
+          "nativePixelsReady": 127.0,
+          "encodedPatchReady": 438.0,
+          "imageUpdate": null,
+          "animationCallback": null
+        }
+      },
+      {
+        "case": "fixed-soft",
+        "trigger": "software request",
+        "selectionBefore": "Nuvio",
+        "returnSelection": "Nuvio",
+        "homeMs": {
+          "handlerReceived": 1,
+          "registeredRequest": 5,
+          "nativeResidentNuvioConfirmed": 6,
+          "registeredForeground": 680,
+          "navigationTimeOrigin": [
+            576.9,
+            578.5
+          ],
+          "nativeImageDecodedOrDrawn": [
+            1564.1,
+            1565.7
+          ],
+          "focusedAnimationCallback": [
+            1602.2,
+            1603.8
+          ],
+          "focusReportReceived": 1634,
+          "browserFirstContentfulPaint": [
+            1763.5,
+            1765.1
+          ],
+          "nuvioElementPaint": [
+            1763.5,
+            1765.1
+          ]
+        },
+        "leftMs": {
+          "trustedPageKey": null,
+          "workerStarted": null,
+          "nativePixelsReady": null,
+          "encodedPatchReady": null,
+          "imageUpdate": null,
+          "animationCallback": null
+        }
+      },
+      {
+        "case": "fixed-physical",
+        "trigger": "physical HOME",
+        "selectionBefore": "Nuvio",
+        "returnSelection": "Nuvio",
+        "homeMs": {
+          "handlerReceived": 1.4,
+          "registeredRequest": 18,
+          "nativeResidentNuvioConfirmed": 23.4,
+          "registeredForeground": 655,
+          "navigationTimeOrigin": [
+            565.5,
+            567.9
+          ],
+          "nativeImageDecodedOrDrawn": [
+            1385.9,
+            1388.3
+          ],
+          "focusedAnimationCallback": [
+            1410.5,
+            1412.9
+          ],
+          "focusReportReceived": 1435,
+          "browserFirstContentfulPaint": [
+            1543.9,
+            1546.3
+          ],
+          "nuvioElementPaint": [
+            1543.9,
+            1546.3
+          ]
+        },
+        "leftMs": {
+          "trustedPageKey": [
+            13.8,
+            16.2
+          ],
+          "workerStarted": 39.4,
+          "nativePixelsReady": 130.4,
+          "encodedPatchReady": 154.4,
+          "imageUpdate": [
+            458.1,
+            460.5
+          ],
+          "animationCallback": [
+            473.0,
+            475.4
+          ]
+        }
+      }
+    ]
+  },
+  "browserResidency": {
+    "runs": [
+      {
+        "strategy": "auxiliary window",
+        "trigger": "software request",
+        "outcome": "no focused retained ArcGlass return",
+        "wakeDispatchAfterInputMs": 4,
+        "focusAfterInputMs": null,
+        "foregroundAfterInputMs": null,
+        "stockForegroundAfterInputMs": 3751
+      },
+      {
+        "strategy": "same-origin history relay",
+        "trigger": "physical HOME",
+        "outcome": "no focused retained ArcGlass return",
+        "wakeDispatchAfterInputMs": 4,
+        "focusAfterInputMs": null,
+        "foregroundAfterInputMs": null,
+        "stockForegroundAfterInputMs": 3764
+      }
+    ]
+  },
+  "dockTransition": {
+    "viewport": [
+      1920,
+      1080
+    ],
+    "cachedFrost": true,
+    "samples": [
+      {
+        "mode": "previous",
+        "frames": [
+          {
+            "t": 48.71300000595875,
+            "y": 21
+          },
+          {
+            "t": 215.37300000596224,
+            "y": 400
+          },
+          {
+            "t": 265.37100000596183,
+            "y": 400
+          },
+          {
+            "t": 398.69900000595953,
+            "y": 400
+          },
+          {
+            "t": 448.6970000059591,
+            "y": 400
+          },
+          {
+            "t": 498.6950000059587,
+            "y": 400
+          }
+        ],
+        "end": 400
+      },
+      {
+        "mode": "updated",
+        "frames": [
+          {
+            "t": -1.5249999970183126,
+            "y": 0
+          },
+          {
+            "t": 31.807000002980203,
+            "y": 0
+          },
+          {
+            "t": 48.47300000298128,
+            "y": 279.289
+          },
+          {
+            "t": 65.13900000297872,
+            "y": 364.875
+          },
+          {
+            "t": 131.8030000029794,
+            "y": 400
+          },
+          {
+            "t": 215.13300000298113,
+            "y": 400
+          },
+          {
+            "t": 281.7970000029818,
+            "y": 400
+          },
+          {
+            "t": 365.1270000029799,
+            "y": 400
+          },
+          {
+            "t": 381.793000002981,
+            "y": 400
+          },
+          {
+            "t": 415.1250000029795,
+            "y": 400
+          },
+          {
+            "t": 431.7910000029806,
+            "y": 400
+          },
+          {
+            "t": 448.45700000298166,
+            "y": 400
+          },
+          {
+            "t": 465.1230000029791,
+            "y": 400
+          },
+          {
+            "t": 481.7890000029802,
+            "y": 400
+          },
+          {
+            "t": 498.45500000298125,
+            "y": 400
+          },
+          {
+            "t": 515.1210000029787,
+            "y": 400
+          },
+          {
+            "t": 531.7870000029798,
+            "y": 400
+          },
+          {
+            "t": 548.4530000029808,
+            "y": 400
+          },
+          {
+            "t": 565.1190000029819,
+            "y": 400
+          }
+        ],
+        "end": 400
+      },
+      {
+        "mode": "previous",
+        "frames": [
+          {
+            "t": 99.06499999999869,
+            "y": 272
+          },
+          {
+            "t": 215.72699999999895,
+            "y": 400
+          },
+          {
+            "t": 265.72499999999854,
+            "y": 400
+          },
+          {
+            "t": 399.0529999999999,
+            "y": 400
+          },
+          {
+            "t": 432.3849999999984,
+            "y": 400
+          },
+          {
+            "t": 499.04899999999907,
+            "y": 400
+          }
+        ],
+        "end": 400
+      },
+      {
+        "mode": "updated",
+        "frames": [
+          {
+            "t": -3.9369999970185745,
+            "y": 0
+          },
+          {
+            "t": 29.39500000297994,
+            "y": 0
+          },
+          {
+            "t": 46.06100000298102,
+            "y": 279.289
+          },
+          {
+            "t": 62.72700000297846,
+            "y": 364.875
+          },
+          {
+            "t": 96.05900000298061,
+            "y": 398.587
+          },
+          {
+            "t": 196.0550000029798,
+            "y": 400
+          },
+          {
+            "t": 246.0530000029794,
+            "y": 400
+          },
+          {
+            "t": 262.71900000298047,
+            "y": 400
+          },
+          {
+            "t": 312.71700000298006,
+            "y": 400
+          },
+          {
+            "t": 329.38300000298113,
+            "y": 400
+          },
+          {
+            "t": 462.71100000297884,
+            "y": 400
+          },
+          {
+            "t": 479.3770000029799,
+            "y": 400
+          },
+          {
+            "t": 496.043000002981,
+            "y": 400
+          },
+          {
+            "t": 512.7090000029784,
+            "y": 400
+          },
+          {
+            "t": 529.3750000029795,
+            "y": 400
+          },
+          {
+            "t": 546.0410000029806,
+            "y": 400
+          },
+          {
+            "t": 562.7070000029817,
+            "y": 400
+          }
+        ],
+        "end": 400
+      },
+      {
+        "mode": "previous",
+        "frames": [
+          {
+            "t": 30.18900000298163,
+            "y": 2
+          },
+          {
+            "t": 46.85500000297907,
+            "y": 2
+          },
+          {
+            "t": 163.51700000297933,
+            "y": 399
+          },
+          {
+            "t": 180.1830000029804,
+            "y": 400
+          },
+          {
+            "t": 280.1790000029796,
+            "y": 400
+          },
+          {
+            "t": 346.84300000298026,
+            "y": 400
+          },
+          {
+            "t": 413.50700000298093,
+            "y": 400
+          },
+          {
+            "t": 496.83700000297904,
+            "y": 400
+          }
+        ],
+        "end": 400
+      },
+      {
+        "mode": "updated",
+        "frames": [
+          {
+            "t": 8.383000001489563,
+            "y": 0
+          },
+          {
+            "t": 25.04900000149064,
+            "y": 0
+          },
+          {
+            "t": 41.71500000149172,
+            "y": 0
+          },
+          {
+            "t": 58.381000001489156,
+            "y": 279.289
+          },
+          {
+            "t": 125.04500000148983,
+            "y": 400
+          },
+          {
+            "t": 225.041000001489,
+            "y": 400
+          },
+          {
+            "t": 275.0390000014886,
+            "y": 400
+          },
+          {
+            "t": 291.7050000014897,
+            "y": 400
+          },
+          {
+            "t": 308.37100000149076,
+            "y": 400
+          },
+          {
+            "t": 391.70100000148886,
+            "y": 400
+          },
+          {
+            "t": 408.36700000148994,
+            "y": 400
+          },
+          {
+            "t": 425.033000001491,
+            "y": 400
+          },
+          {
+            "t": 441.69900000148846,
+            "y": 400
+          },
+          {
+            "t": 458.36500000148953,
+            "y": 400
+          },
+          {
+            "t": 475.0310000014906,
+            "y": 400
+          },
+          {
+            "t": 491.6970000014917,
+            "y": 400
+          },
+          {
+            "t": 508.3630000014891,
+            "y": 400
+          },
+          {
+            "t": 525.0290000014902,
+            "y": 400
+          },
+          {
+            "t": 541.6950000014913,
+            "y": 400
+          },
+          {
+            "t": 558.3610000014887,
+            "y": 400
+          }
+        ],
+        "end": 400
+      }
+    ]
+  }
+}

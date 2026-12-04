@@ -65,6 +65,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.json(w, map[string]any{"ok": true, "version": version, "mqtt": connected, "clients": h.b.hub.Count()})
 		return
 	case r.URL.Path == "/api/launch":
+		if r.URL.Query().Has("appId") {
+			h.json(w, h.b.launchByID(r.URL.Query().Get("appId")))
+			return
+		}
 		h.json(w, h.b.launch(r.URL.Query().Get("name")))
 		return
 	case r.URL.Path == "/api/source":
@@ -92,6 +96,15 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.serveDebug(w, r)
 		return
 	case r.URL.Path == "/api/apps":
+		if r.URL.Query().Get("view") == "home" {
+			apps := h.b.appsList()
+			if apps == nil {
+				h.json(w, map[string]any{"ok": false, "error": "Installed apps unavailable"})
+				return
+			}
+			h.json(w, map[string]any{"ok": true, "apps": homeApps(apps)})
+			return
+		}
 		h.json(w, map[string]any{"ok": true, "apps": h.b.visibleApps()})
 		return
 	case r.URL.Path == "/api/sources":

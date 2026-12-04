@@ -558,6 +558,12 @@ class TVBridge:
             self.sources = fresh
         return self.sources or []
 
+    def home_apps(self):
+        """Expose the installed row in the order returned by the TV."""
+        return [{"appId": str(app["appId"]), "name": app["name"],
+                 "hasThumbnail": bool(icon_url(app))}
+                for app in self.apps_list() if app.get("appId") is not None and app.get("name")]
+
     def visible_apps(self):
         """applist with config.json filtering applied ("only" allowlist wins)."""
         cfg = load_config()
@@ -588,13 +594,19 @@ class TVBridge:
         for s in self.sources_list():
             key = (s.get("sourcename") or "").lower()
             over = inputs.get(key, {})
-            out.append({"id": s.get("sourceid"),
+            out.append({"id": s.get("sourceid"), "kind": s.get("sourcename"),
                         "name": over.get("name") or s.get("displayname") or s.get("sourcename"),
                         "glyph": over.get("glyph", ""),
                         "bg": over.get("bg", ""),
                         "logo": over.get("logo", ""),
                         "signal": s.get("is_signal") == "1" or s.get("has_signal") == "1"})
         return out
+
+    def launch_by_id(self, app_id):
+        for app in self.apps_list():
+            if app_id and app.get("appId") is not None and str(app["appId"]) == app_id:
+                return self.launch_app(app)
+        return {"ok": False, "error": "App is no longer installed"}
 
     def launch(self, name):
         want = name.strip().lower()
@@ -603,6 +615,9 @@ class TVBridge:
             app = next((a for a in self.apps_list() if want in a.get("name", "").lower()), None)
         if app is None:
             return {"ok": False, "error": f"app not found: {name}"}
+        return self.launch_app(app)
+
+    def launch_app(self, app):
         self.call("ui_service", "launchapp", {k: app[k] for k in ("appId", "name", "url", "urlType", "storeType") if k in app})
         return {"ok": True, "launched": app.get("name")}
 
@@ -925,7 +940,7 @@ class Handler(SimpleHTTPRequestHandler):
             return
 
         if u.path.startswith("/icon/"):
-            app_id = u.path[len("/icon/"):]
+            app_id = urllib.parse.unquote(u.path[len("/icon/"):])
             url = None
             for a in self.bridge.apps_list():
                 if str(a.get("appId")) == app_id and icon_url(a):
@@ -949,7 +964,17 @@ class Handler(SimpleHTTPRequestHandler):
 
         if u.path == "/api/state":
             return self._json({"ok": True, "state": (self.bridge.state or {}).get("statetype")})
+        if u.path in ("/api/apps", "/api/sources"):
+            try:
+                if u.path == "/api/sources":
+                    return self._json({"ok": True, "sources": self.bridge.visible_sources()})
+                apps = self.bridge.home_apps() if q.get("view") == "home" else self.bridge.visible_apps()
+                return self._json({"ok": True, "apps": apps})
+            except (TimeoutError, OSError) as e:
+                return self._json({"ok": False, "error": str(e)}, 503)
         if u.path == "/api/launch":
+            if "appId" in urllib.parse.parse_qs(u.query, keep_blank_values=True):
+                return self._json(self.bridge.launch_by_id(q.get("appId", "")))
             return self._json(self.bridge.launch(q.get("name", "")))
         if u.path == "/api/source":
             return self._json(self.bridge.source(q.get("id", "")))

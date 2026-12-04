@@ -13,6 +13,7 @@ its app registry, which is why the layout is flat and the names are stable.
 | --- | --- | --- |
 | `index.html` | `/` on the on-TV Go bridge | **The launcher.** Single canvas, 1920×1080, clock + inputs dock at the bottom, one Apps tile that opens the app list as an overlay. |
 | `next/app.html` | `/` on the external Python server | The currently routed two-row launcher page, with a remote-navigable settings gear beside the status indicator. |
+| [`arcglass/index.html`](../docs/launcher/arcglass/README.md) | `/arcglass/` | Optional wallpaper-backed six-app dock, All Apps and frosted Sources chooser. |
 | `settings.html` | `/settings.html` | External Python-server settings page for the Home watcher delay and pause/resume controls, navigable with the TV remote. Not supported by the on-TV Go bridge. |
 | `debug.html` | `/debug.html` | **Root Status.** Fetches `/api/debug` every 10s: bridge version, MQTT identity, hook version and kill-switch, disk, TV model/firmware. Bound to the launcher's Root Status tile. |
 | `recon.html` | `/recon.html` | **Onboarding probe.** The read-only recon page that fingerprints a new model. `TESTED-MODELS.md` points at it, and it is installed as a TV app on the reference unit. |
