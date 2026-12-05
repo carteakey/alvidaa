@@ -144,8 +144,8 @@ never hand-edit between the markers.
 
 **43A6K (internal 43A53FEVS_0011) — V0000.09.09C.P0930**
 - `pairing` **working** — RemoteNow PIN pairing and subsequent control worked; SSDP transport_protocol 3290 was independently read again on 2026-11-12.
-- `launcher` **working** — Adapted Alvidaa-based web launcher: app launch, regular/quick TV settings and Home-watcher redirect worked. Native lane 3 was not tested; web relaunch delay remained.
-- `native_home` **untested** — Not exercised. A web Home-watcher redirect is not a native Home replacement. Custom poster rows under the stock Home shortcut remain unresolved: the owner still saw the VIDAA placeholder.
+- `launcher` **working** — Adapted Alvidaa-based web launcher: app launch, regular and quick TV settings, and Home-watcher redirect worked. Web relaunch delay remained.
+- `native_home` **working** — Owner-observed on 2026-12-04: the upstream alvidaa v3.1 component rendered inside the stock VIDAA Home runtime. The TV displayed nine input sources and reported HDMI1 connected. Trial rollback restored the previous KinoHub launcher byte-for-byte. A subsequent confirmed activation worked and the application registry hash was preserved. Cold-boot persistence and app launch were not tested in this run.
 - `file_bridge_traversal` **open** — Native HiUtils file bridge mode 6 reads ../ paths, including the stock rc.local and the hook location.
 - `file_bridge_write` **open** — Native text fileWrite staged ../var/local/otaTest.sh and was read back exactly; this does not mean every protected path is writable.
 - `identity_gate` **untested** — Per-app identity/origin gate behaviour and the ISC/service-origin bypass were not independently tested on this unit; do not infer their result from successful native file-bridge access.

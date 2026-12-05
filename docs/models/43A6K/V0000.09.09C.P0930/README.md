@@ -49,9 +49,23 @@ CONFIG_LEGACY_PTY_COUNT=256
 
 ## Launcher scope
 
-An adapted Alvidaa-based web launcher was exercised on this unit: app launch, the regular and quick TV settings paths, and the Home-watcher redirect worked. This is the browser/web launcher lane, **not** a verified native lane-3 replacement. The owner later preferred the stock Home because relaunching the web UI introduced a visible delay.
+In the earlier web-launcher test, app launch, regular and quick TV settings, and the Home-watcher redirect worked. Relaunching the web UI introduced a visible delay.
 
-PIN pairing/control were used successfully. This report does not establish the euladpp untar, developer-code forging, IPK/superwatch, or native Home replacement paths on this build.
+PIN pairing and control worked in that test. euladpp untar, developer-code forging, and IPK/superwatch remain outside its scope.
+
+## Native alvidaa v3.1 (Lane 3)
+
+On 2026-12-04, the owner tested [alvidaa v3.1](https://github.com/carteakey/alvidaa/releases/tag/v3.1) (`67f3bb9`) on the same 43A6K with `V0000.09.09C.P0930`. The test used the upstream `native-alvidaa` component and the existing VIDAA Home runtime.
+
+The KinoHub Home switcher used the stock `operation-ui` launcher bundle read from this unit as the base. The v3.1 native entry selected alvidaa for the `/Launcher` route in the running VIDAA shell. The switcher verified the stock and active module before applying a trial and kept a copy of the previous launcher. The application registry was outside the switch.
+
+| Claim | Evidence | Observation |
+| --- | --- | --- |
+| Native Home renders | Community reported (owner-observed) | A 1920 × 1080 capture from the TV showed the alvidaa clock, input dock, nine input sources and HDMI1 marked connected. The owner opened the screen and confirmed it was visible. |
+| Timed rollback works | Community reported (owner-observed) | The trial timed out and restored the previous KinoHub launcher. The previous module hash matched and the TV displayed the KinoHub dock again. |
+| Confirmed activation works | Community reported (owner-observed) | A subsequent trial was confirmed. The controller reported `ACTIVE` and `DONE`, and the active module hash matched the tested candidate. The app registry hash matched before and after. |
+
+For teardown, the switcher restores the saved launcher module and reloads the VIDAA Home runtime. The return to the previous KinoHub module was observed on the TV, and the factory module was retained in a hash-checked backup. Persistence across a cold boot, app launch from this variant, all remote keys and actual HDMI switching remain untested in this run.
 
 ## Additional owner findings
 
@@ -60,7 +74,7 @@ PIN pairing/control were used successfully. This report does not establish the e
 - **`boot_persistence` working within the tested scope** — a changed boot ID and SSH availability after restart / owner Power-on were recorded without opening the browser again. Separate mains-removal persistence and unattended reboot-and-return are unconfirmed.
 - **`pty` blocked in the current setup** — UNIX98 PTYs are disabled in this kernel. Private legacy PTY nodes allocate, but a standalone probe still reads EAGAIN in both directions. An isolated workqueue trace observed `flush_to_ldisc` executing, ruling out the narrower hypothesis that its worker never runs. The cause and fix remain unknown.
 - **`stock_home_posters` unresolved** — changing custom shortcut metadata and serving a candidate content feed did not produce an owner-confirmed poster shelf; the stock VIDAA placeholder remained. The successful web launcher does not establish stock-Home content-service integration.
-- **`home_source_readout` working** — root permitted reading the installed operation-ui and system-ui JavaScript/HTML files (773 files) for offline inspection. This is not a claim that these vendor files were modified or that a native replacement was installed.
+- **`home_source_readout` working** — the earlier inspection read 773 installed operation-ui and system-ui JavaScript/HTML files. The separate v3.1 runtime test is described above.
 - **`backup` copied and integrity-checked, restore untested** — a full 3,959,422,976-byte mmcblk0 image, two 2 MiB boot areas and a separate writable-file archive were saved privately. Stream hashes, local hashes, partition boundaries and both kernel-image CRCs were checked. The filesystems were mounted during capture, so this is not an atomic snapshot or a proven recovery procedure; RPMB, OTP and eFuses are excluded.
 - **`media_codecs` unconfirmed** — local multimedia libraries and device nodes were observed, but no extra codec or player was installed. Their presence does not establish that unsupported torrent audio can be decoded locally.
 - **`torrserver` untested on this TV** — no TorrServer installation or runtime compatibility result is claimed.
