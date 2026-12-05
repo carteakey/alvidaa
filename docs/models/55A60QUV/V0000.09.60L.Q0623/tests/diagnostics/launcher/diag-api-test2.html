@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>API Test 2</title>
+<style>
+  html, body { margin: 0; padding: 10px; background: #000; color: #ccc; font-family: monospace; }
+  #out { padding: 10px; white-space: pre-wrap; border: 1px solid #444; margin: 10px 0; background: #111; min-height: 200px; }
+  .ok { color: #8f8; } .err { color: #f88; } .warn { color: #fd6; } .hdr { color: #6cf; font-weight: bold; }
+  button { background: #222; color: #8f8; border: 2px solid #8f8; padding: 10px; margin: 5px; cursor: pointer; font-size: 14px; }
+</style>
+</head>
+<body>
+<h1>API Test 2</h1>
+<div class="section">
+<button onclick="testFileRead()">TEST FILE READ</button>
+<button onclick="testBridge()">TEST BRIDGE 9009</button>
+<button onclick="testFileWrite()">TEST FILE WRITE</button>
+<button onclick="clearOutput()">LIMPAR</button>
+</div>
+<div id="out">Clique para testar...</div>
+
+<script>
+function line(text, cls) {
+  var d = document.createElement("div");
+  d.textContent = text;
+  if (cls) d.className = cls;
+  document.getElementById("out").appendChild(d);
+}
+
+function clearOutput() {
+  document.getElementById("out").innerHTML = "";
+}
+
+function testFileRead() {
+  line("=== TEST FILE READ ===", "hdr");
+  try {
+    var r = HiUtils_createRequest("fileRead", {path: "../etc/passwd", mode: 0});
+    line("Result: " + JSON.stringify(r), "ok");
+    if (r && r.ret && r.msg) {
+      line("PASSWD first line: " + r.msg.split("\n")[0], "ok");
+    }
+  } catch(e) {
+    line("Exception: " + e.message, "err");
+  }
+}
+
+function testBridge() {
+  line("=== TEST BRIDGE 9009 ===", "hdr");
+  try {
+    var xhr = new XMLHttpRequest();
+    xhr.open("GET", "http://localhost:9009/", true);
+    xhr.timeout = 5000;
+    xhr.onload = function() {
+      line("Status: " + xhr.status, xhr.status == 200 ? "ok" : "err");
+      line("Response: " + xhr.responseText.substring(0, 200), "warn");
+    };
+    xhr.onerror = function() { line("Error: Network error", "err"); };
+    xhr.send();
+  } catch(e) {
+    line("Exception: " + e.message, "err");
+  }
+}
+
+function testFileWrite() {
+  line("=== TEST FILE WRITE ===", "hdr");
+  try {
+    var r = HiUtils_createRequest("fileWrite", {
+      path: "/var/local/test_hook.sh",
+      mode: 0,
+      writedata: "#!/bin/sh\necho test"
+    });
+    line("Result: " + JSON.stringify(r), "ok");
+  } catch(e) {
+    line("Exception: " + e.message, "err");
+  }
+}
+</script>
+</body>
+</html>

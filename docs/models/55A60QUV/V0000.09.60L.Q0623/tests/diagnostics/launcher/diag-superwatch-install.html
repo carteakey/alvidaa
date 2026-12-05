@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Superwatch Install DOOM</title>
+<style>
+  html, body { margin: 0; padding: 10px; background: #000; color: #ccc; font-family: monospace; }
+  #out { padding: 10px; white-space: pre-wrap; border: 1px solid #444; margin: 10px 0; background: #111; }
+  .ok { color: #8f8; } .err { color: #f88; } .warn { color: #fd6; } .hdr { color: #6cf; font-weight: bold; }
+  button { background: #222; color: #8f8; border: 2px solid #8f8; padding: 12px 24px; margin: 5px; cursor: pointer; font-size: 16px; }
+</style>
+</head>
+<body>
+<h1>Superwatch IPK Install</h1>
+<div class="section">
+<button onclick="installIPK()">INSTALAR DOOM IPK</button>
+<button onclick="clearOutput()">LIMPAR</button>
+</div>
+<div id="out">Clique para instalar DOOM...</div>
+
+<script>
+(function () {
+  var el = document.getElementById("out");
+  function line(t, c) { var d = document.createElement("div"); d.textContent = t; if (c) d.className = c; el.appendChild(d); }
+
+  function clearOutput() { el.innerHTML = ''; }
+
+  async function installIPK() {
+    line("=== SUPERWATCH IPK INSTALL ===", "hdr");
+    line("Timestamp: " + new Date().toISOString(), "warn");
+
+    var ipkPath = "/APPS/pkgs/alvidaa-doom-55A60QUV.ipk";
+
+    // Try direct install via superwatch service
+    try {
+      line("\n[TENTATIVA 1] Install via superwatch service", "warn");
+      var args = { url: "file://" + ipkPath };
+      var r = window.vowOS?.service?.execute?.('phoenix://service/installer', {
+        method: 'install',
+        args: JSON.stringify(args)
+      });
+      line("Result: " + JSON.stringify(r), r?.ok ? "ok" : "err");
+    } catch(e) {
+      line("Exception: " + e.message, "err");
+    }
+
+    // Alternative: Try via fetcher
+    try {
+      line("\n[TENTATIVA 2] Fetcher-based install", "warn");
+      var name = 'sw_install_' + Date.now().toString(36);
+      var DIR = '/APPS/pkgs/tv.vidaa.jsservice.basic/CHA/functions/fetch/';
+      var target = DIR + name + '.js';
+
+      // Fetch the install module
+      var args = { url: 'http://192.168.15.99:8765/docs/models/55A60QUV/V0000.09.60L.Q0623/tests/diagnostics/launcher/diag-superwatch-install.js', directory: target };
+      var wr = window.vowOS?.service?.syncExecute?.('basic/fetcher', {
+        api: 'fetchFile',
+        args: JSON.stringify(args)
+      });
+      line("Fetcher result: " + JSON.stringify(wr), wr?.ret ? "ok" : "err");
+    } catch(e) {
+      line("Fetcher exception: " + e.message, "err");
+    }
+  }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,44 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>VIDAA pkgmgr Inspection</title><script src="/api/server-config.js"></script></head>
+<body>
+<pre id="out">Lendo módulos do pkgmgr...</pre>
+<script>
+(async function () {
+  const out = document.getElementById("out");
+  const paths = [
+    'pkgs/tv.vidaa.jsservice.system/CHA/services/pkgmgr/PackageInstall.js',
+    'pkgs/tv.vidaa.jsservice.system/CHA/services/pkgmgr/PackageCtrl.js',
+    'pkgs/tv.vidaa.jsservice.system/CHA/services/pkgmgr/Authority.js',
+    'pkgs/tv.vidaa.jsservice.system/CHA/services/pkgmgr/MessageCtrl.js',
+    'pkgs/tv.vidaa.jsservice.system/CHA/services/pkgmgr/State.js'
+  ];
+
+  for (const path of paths) {
+    out.textContent += "\n\n--- " + path + " ---";
+    try {
+      const r = window.HiUtils_createRequest(
+        "fileRead", {path, mode: 6}
+      );
+      out.textContent += "\nret: " + r?.ret;
+      let msg = r?.msg;
+      if (typeof msg !== "string") msg = JSON.stringify(msg, null, 2);
+      out.textContent += "\n" + String(msg || "").slice(0, 6500);
+    } catch (e) {
+      out.textContent += "\nErro: " + String(e);
+    }
+  }
+
+  try {
+    await fetch(AlvidaaConfig.reportUrl, {
+      method: "POST", mode: "no-cors",
+      headers: {"Content-Type": "text/plain"},
+      body: out.textContent
+    });
+  } catch (e) {
+    out.textContent += "\nFalha no envio: " + e;
+  }
+})();
+</script>
+</body>
+</html>

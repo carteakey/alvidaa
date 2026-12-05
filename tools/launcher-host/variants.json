@@ -27,6 +27,17 @@
       ]
     },
     {
+      "id": "alvidaa-55a60quv",
+      "name": "alvidaa (55A6NV / U09.60L)",
+      "author": "carteakey",
+      "summary": "Alvidaa native Home using the U09.60 SDK adapter; verified on 55A6NV for apps, inputs and Settings during the current boot.",
+      "build": "build-native-alvidaa-55a60quv.cjs",
+      "parts": ["native-platform-75u8qtuk.js", "native-alvidaa.js", "native-entry.js"],
+      "verified": [
+        { "model": "55A6NV", "firmware": "V0000.09.60L.Q0623" }
+      ]
+    },
+    {
       "id": "free-my-tv-09o",
       "name": "Free My TV (U09.09 operation-ui)",
       "author": "aleskxyz",

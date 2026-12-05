@@ -1,0 +1,56 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Read TV app registry</title><style>
+body{margin:0;background:#10131a;color:#eef2f7;font:18px system-ui,sans-serif;padding:6vh 6vw}main{max-width:900px;margin:auto}h1{font-size:30px}p{line-height:1.5;color:#b8c1ce}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#080a0f;border-radius:12px;padding:16px;min-height:80px}
+</style></head><body><main>
+<h1>Read TV app registry</h1>
+<p>Read-only. Starts the Fetcher, stages a temporary module, reads
+<code>/APPS/websdk/Appinfo.json</code> and <code>/APPS/pkgs/appinfo.json</code>,
+then the module deletes itself. No registry writes.</p>
+<pre id="out">Starting…</pre>
+</main><script src="/api/server-config.js"></script><script>
+(function(){"use strict";
+var out=document.getElementById("out"),service=window.vowOS&&window.vowOS.service;
+var DIR="/APPS/pkgs/tv.vidaa.jsservice.basic/CHA/functions/fetch/";
+function show(label,value){out.textContent=label+"\n"+(typeof value==="string"?value:JSON.stringify(value,null,2));}
+function report(value){
+  try{return fetch(location.origin+"/api/probe",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({kind:"appinfo-read",at:new Date().toISOString(),ua:navigator.userAgent,result:value})});}
+  catch(e){return Promise.resolve();}
+}
+function startFetcher(){return new Promise(function(resolve){
+  var done=false,t=setTimeout(function(){finish({event:"timeout"});},12000);
+  function finish(v){if(done)return;done=true;clearTimeout(t);resolve(v);}
+  try{
+    var q=service.execute("phoenix://service/basic/fetcher",{method:"start",timeout:10,
+      onComplete:function(m){finish({event:"complete",message:m});},
+      onError:function(m){finish({event:"error",message:m});}});
+    if(q!==true)finish({event:"not_queued",value:q});
+  }catch(e){finish({event:"exception",message:String(e)});}
+});}
+function post(name,args){return fetch("http://localhost:9009/function/basic/fetch/"+name,{
+  method:"POST",headers:{"Content-Type":"application/json","identifier":""},
+  body:JSON.stringify(args||{})}).then(function(r){
+    return r.text().then(function(text){return{status:r.status,text:text};});
+  }).catch(function(e){return{error:String(e)};});}
+async function main(){
+  try{
+    if(!service||typeof service.syncExecute!=="function"||typeof service.execute!=="function")
+      throw new Error("VIDAA Fetcher is unavailable on this page");
+    show("Starting Fetcher…");
+    var start=await startFetcher();
+    if(start.event!=="complete")throw new Error("Could not start Fetcher: "+JSON.stringify(start));
+    var name="alvidaa_appinfo_read_"+Date.now().toString(36);
+    var staged=service.syncExecute("basic/fetcher",{api:"fetchFile",
+      args:JSON.stringify({url:AlvidaaConfig.serverUrl+"/docs/models/55A60QUV/V0000.09.60L.Q0623/tests/diagnostics/launcher/diag-appinfo-read.js",directory:DIR+name+".js"})});
+    if(!staged||staged.ret!==true)throw new Error("Could not stage the read module: "+JSON.stringify(staged));
+    var result=await post(name,{});
+    show("Registry read result",result);
+    await report({start:start,staged:staged,result:result});
+  }catch(e){
+    show("Read did not complete",String(e));
+    await report({error:String(e)});
+  }
+}
+if(/[?&]run=1/.test(location.search))main();
+else{out.textContent='Waiting — open with ?run=1 to start.';}
+})();
+</script></body></html>

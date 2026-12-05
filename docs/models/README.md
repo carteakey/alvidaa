@@ -14,6 +14,7 @@ recorded on. Cross-model material lives in `docs/research/`.
 - [65UR9S / MTK9655 guide](65UR9S/V0000.09.60V.Q0618/README.md)
 - [75U7KQ / U09.09 guide](75U7KQ/V0000.09.09O.P0930/README.md)
 - [55U65QEVS / MTK9618 guide](55U65QEVS/V0000.09.60A.Q0602/README.md)
+- [55A6NV / MTK9603 guide](55A60QUV/V0000.09.60L.Q0623/README.md)
 - [85U75LEVS / MTK9618 guide](85U75LEVS/V0000.09.61B.Q0704/README.md)
 - [method inventory](../research/EXPLOITS.md)
 - [inventory](../research/inventory.json)

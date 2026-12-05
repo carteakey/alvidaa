@@ -1,0 +1,61 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>VIDAA Package Read</title><script src="/api/server-config.js"></script></head>
+<body>
+<pre id="out">Consultando pacotes...</pre>
+<script>
+(async function () {
+  const out = document.getElementById("out");
+  const s = window.vowOS?.service;
+
+  try {
+    if (typeof s?.syncExecute !== "function") {
+      throw new Error("syncExecute indisponível");
+    }
+
+    const result = s.syncExecute("pkgmgr", {
+      api: "getInstalledPkgs"
+    });
+
+    let data = result;
+
+    if (typeof data === "string") {
+      try { data = JSON.parse(data); } catch (_) {}
+    }
+
+    const packages = Array.isArray(data?.msg)
+      ? data.msg
+      : [];
+
+    const relevant = packages.filter(p =>
+      /basic|superwatch|opkg|jsservice|fetcher/i.test(
+        String(p.name || "") + " " + String(p.path || "")
+      )
+    );
+
+    out.textContent = JSON.stringify({
+      result_type: typeof result,
+      ret: data?.ret,
+      code: data?.code,
+      total_packages: packages.length,
+      relevant_packages: relevant
+    }, null, 2);
+
+  } catch (e) {
+    out.textContent = "Erro: " + String(e);
+  }
+
+  try {
+    await fetch(AlvidaaConfig.reportUrl, {
+      method: "POST",
+      mode: "no-cors",
+      headers: {"Content-Type": "text/plain"},
+      body: out.textContent
+    });
+  } catch (e) {
+    out.textContent += "\nFalha ao enviar relatório: " + e;
+  }
+})();
+</script>
+</body>
+</html>

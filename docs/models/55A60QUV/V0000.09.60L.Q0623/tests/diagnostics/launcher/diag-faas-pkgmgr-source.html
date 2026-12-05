@@ -1,0 +1,17 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Read-only package manager source check</title></head><body><pre id="out">Reading package manager sources…</pre><script>
+(async()=>{
+  const out=document.getElementById('out');
+  const report=async data=>{try{await fetch('/api/probe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})}catch(_){}};
+  try {
+    const s=window.vowOS&&window.vowOS.service; if(!s) throw new Error('service API unavailable');
+    const started=await new Promise(resolve=>{let done=false;const t=setTimeout(()=>finish({event:'timeout'}),12000);function finish(v){if(done)return;done=true;clearTimeout(t);resolve(v)}try{const q=s.execute('phoenix://service/basic/fetcher',{method:'start',timeout:10,onComplete:m=>finish({event:'complete',message:m}),onError:m=>finish({event:'error',message:m})});if(q!==true)finish({event:'not_queued',value:q})}catch(e){finish({event:'exception',message:String(e)})}});
+    if(started.event!=='complete') throw new Error('fetcher start: '+JSON.stringify(started));
+    const name='alvidaa_pkgsrc_'+Date.now().toString(36), directory='/APPS/pkgs/tv.vidaa.jsservice.basic/CHA/functions/fetch/'+name+'.js';
+    const staged=s.syncExecute('basic/fetcher',{api:'fetchFile',args:JSON.stringify({url:location.origin+'/docs/models/55A60QUV/V0000.09.60L.Q0623/tests/diagnostics/launcher/diag-faas-pkgmgr-source.js',directory})});
+    if(!staged||staged.ret!==true) throw new Error('stage: '+JSON.stringify(staged));
+    const r=await fetch('http://localhost:9009/function/basic/fetch/'+name,{method:'POST',headers:{'Content-Type':'application/json','identifier':''},body:'{}'});
+    const text=await r.text(); out.textContent='HTTP '+r.status+'\n'+text;
+    await report({kind:'faas-pkgmgr-source-readonly',status:r.status,body:text,at:new Date().toISOString()});
+  } catch(e) { out.textContent=String(e); await report({kind:'faas-pkgmgr-source-readonly',error:String(e),at:new Date().toISOString()}); }
+})();
+</script></body></html>

@@ -64,7 +64,7 @@ CONNACK_MEANING = {
 # ---- doom: the game tile (spawned over SSH from this host, drawn on fb0)
 
 DOOM_KEY = os.path.join(KEYS, "tv_root_ed25519")
-DOOM_DIR = "/var/local/doom"
+DOOM_DIR = "/APPS/.alvidaa-doom"
 
 def doom_ssh(cmd, timeout=15):
     """Run a command on the TV over the root SSH channel."""
@@ -84,7 +84,7 @@ def doom_start():
     # auto-kill after an hour in case the exit path is lost; the watcher
     # also stops doom the moment the home watcher bounces back to alvidaa
     r = doom_ssh(f"(cd {DOOM_DIR} && HOME={DOOM_DIR} "
-                 "/var/local/busybox setsid /var/local/busybox timeout 3600 "
+                 "/usr/local/bin/busybox setsid /usr/local/bin/busybox timeout 3600 "
                  "./doom_fb -iwad doom1.wad > doom.log 2>&1 &); sleep 1; pidof doom_fb")
     pid = r.stdout.strip()
     if r.returncode == 0 and pid:
@@ -92,7 +92,12 @@ def doom_start():
     return {"ok": False, "error": ((r.stderr or r.stdout or "spawn failed")[-200:])}
 
 def doom_stop():
-    r = doom_ssh("kill $(pidof doom_fb) 2>/dev/null; sleep 1; pidof doom_fb")
+    # Non-rooted units have no SSH on 2222: the watcher still calls this on
+    # every bounce, so a timeout is an expected "not running", not a crash.
+    try:
+        r = doom_ssh("kill $(pidof doom_fb) 2>/dev/null; sleep 1; pidof doom_fb")
+    except (subprocess.TimeoutExpired, OSError):
+        return {"ok": False, "error": "root SSH not reachable"}
     return {"ok": r.returncode == 0 and not r.stdout.strip()}
 
 DOOM_PAGE = (b"<!doctype html><html><head><meta charset=utf-8><title>DOOM</title></head>"
@@ -282,7 +287,8 @@ def configured_server_urls():
     host = f"[{hostname}]" if ":" in hostname else hostname
     netloc = f"{host}:{port}" if port is not None else host
     origin = urllib.parse.urlunsplit((parsed.scheme, netloc, "", "", ""))
-    report_origin = urllib.parse.urlunsplit((parsed.scheme, f"{host}:8766", "", "", ""))
+    # Use the actual server port (PORT) for the report endpoint, not hardcoded 8766
+    report_origin = urllib.parse.urlunsplit((parsed.scheme, f"{host}:{PORT}", "", "", ""))
     return origin, origin + "/", report_origin + "/report"
 
 def tls_context():
@@ -424,6 +430,11 @@ class TVBridge:
         self.c.tls_set_context(tls_context())
         self.c.on_connect = self._on_connect
         self.c.on_message = self._on_message
+        # paho's default backoff climbs to 120 s. The TV is off for minutes
+        # during a power cycle, so a default reconnect can land a minute or two
+        # after the UI is up — the Home button then does nothing until the tile
+        # is opened. Keep the retry window tight (1..5 s).
+        self.c.reconnect_delay_set(min_delay=1, max_delay=5)
         self.last_launch = 0.0
         self.bounce_lock = threading.Lock()
         self.apps_at = 0.0
@@ -470,8 +481,15 @@ class TVBridge:
         if isinstance(payload, dict):
             topic = msg.topic.rsplit("/", 1)[-1]
             if topic in ("state", "gettvstate") and "statetype" in payload:
+                prev = (self.state or {}).get("statetype")
                 self.state = payload
                 st = payload.get("statetype")
+                if st != prev:
+                    # One line per transition. The watcher's entire input is
+                    # this value, so an unexplained no-bounce starts here: a
+                    # boot state we never see is as important as one we reject.
+                    print(f"state: {st} name={payload.get('name', '')!r} "
+                          f"appId={payload.get('appId', '')!r}", flush=True)
                 self._emit({"t": "tvstate", "state": st})
                 if st == "remote_launcher":
                     threading.Thread(target=self._maybe_bounce_home, daemon=True).start()
@@ -692,6 +710,15 @@ class TVBridge:
         if app is None:
             cfg = load_config()
             lurl = cfg.get("launcherUrl")
+            if not lurl:
+                # The registry entry only reaches the boot-time applist after a
+                # full power cycle. Until then, launch the configured Home URL
+                # directly: launchapp with urlType "1" loads it without needing
+                # an applist entry (the /api/open lane on this generation).
+                try:
+                    lurl = configured_server_urls()[1]
+                except ValueError:
+                    lurl = ""
             if lurl:
                 self.call("ui_service", "launchapp",
                           {"appId": "vidaa-home", "name": "Home",
@@ -980,15 +1007,13 @@ class Handler(SimpleHTTPRequestHandler):
                               "url": url, "urlType": "1", "storeType": "custom"})
             return self._json({"ok": True, "opened": url})
         if u.path == "/doom":
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html")
-            self.send_header("Content-Length", str(len(DOOM_PAGE)))
+            self.send_response(302)
+            self.send_header("Location", "/doomweb/")
             self.end_headers()
-            self.wfile.write(DOOM_PAGE)
             return
         if u.path == "/api/doom/start":
-            threading.Thread(target=lambda: doom_start(), daemon=True).start()
-            return self._json({"ok": True, "spawning": True})
+            return self._json({"ok": False,
+                               "error": "Use /doomweb/: this TV firmware blocks native framebuffer access."})
         if u.path == "/api/doom/stop":
             return self._json(doom_stop())
         return super().do_GET()

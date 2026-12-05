@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Direct Write Test</title>
+<style>
+  html, body { margin: 0; padding: 10px; background: #000; color: #ccc; font-family: monospace; }
+  #out { padding: 10px; white-space: pre-wrap; border: 1px solid #444; margin: 10px 0; background: #111; min-height: 200px; }
+  .ok { color: #8f8; } .err { color: #f88; } .warn { color: #fd6; } .hdr { color: #6cf; font-weight: bold; }
+  button { background: #222; color: #8f8; border: 2px solid #8f8; padding: 10px; margin: 5px; cursor: pointer; font-size: 14px; }
+</style>
+</head>
+<body>
+<h1>Direct Write Test</h1>
+<div class="section">
+<button onclick="tryWrite()">TRY DIRECT WRITE</button>
+<button onclick="clearOutput()">LIMPAR</button>
+</div>
+<div id="out">Clique para tentar escrever...</div>
+
+<script>
+function line(text, cls) {
+  var d = document.createElement("div");
+  d.textContent = text;
+  if (cls) d.className = cls;
+  document.getElementById("out").appendChild(d);
+}
+
+function clearOutput() {
+  document.getElementById("out").innerHTML = "";
+}
+
+function tryWrite() {
+  var out = document.getElementById("out");
+  out.innerHTML = "";
+  line("=== DIRECT WRITE TEST ===", "hdr");
+
+  // Test 1: Write hook
+  line("\n[1] Writing /var/local/otaTest.sh", "warn");
+  try {
+    var r = HiUtils_createRequest("fileWrite", {
+      path: "/var/local/otaTest.sh",
+      mode: 0,
+      writedata: "#!/bin/sh\necho test\n"
+    });
+    line("Result: " + JSON.stringify(r), "ok");
+  } catch(e) {
+    line("Exception: " + e.message, "err");
+  }
+
+  // Test 2: Try different path
+  line("\n[2] Trying ../var/local/otaTest.sh", "warn");
+  try {
+    var r = HiUtils_createRequest("fileWrite", {
+      path: "../var/local/otaTest.sh",
+      mode: 0,
+      writedata: "#!/bin/sh\necho test2\n"
+    });
+    line("Result: " + JSON.stringify(r), "ok");
+  } catch(e) {
+    line("Exception: " + e.message, "err");
+  }
+}
+</script>
+</body>
+</html>

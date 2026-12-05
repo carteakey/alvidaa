@@ -17,6 +17,7 @@ put it on a TV, see [VARIANTS.md](VARIANTS.md).
 | **Free My TV** (75U8QTUK port) | [@Kingpandacc](https://github.com/Kingpandacc) | 75U8QTUK / `09.60I.Q0813` | `free-my-tv-native-75u8qtuk.js`, `native-platform-75u8qtuk.js`, `build-native-75u8qtuk.cjs` | merged, owner-verified on that unit |
 | **Free My TV** (U09.09 operation-ui) | [@aleskxyz](https://github.com/aleskxyz) | 75U7KQ / `09.09O.P0930` (CHB) | `build-native-09o.cjs`: `native-platform.js` + `free-my-tv-native-75u8qtuk.js` | owner-verified; `getCurrentShowApps` like generic, vidaahub icons like 75U8 port |
 | **alvidaa design** | this repo | any build with the writable bundle | `native-alvidaa.js`, `native-platform.js`, `build-native-alvidaa.cjs` | **installed and rendering** on 50A51HUV / `09.01O.P0813` (2026-11-09); input switch, apps overlay and Settings pending. See [NATIVE-ALVIDAA.md](NATIVE-ALVIDAA.md) and issue #35 |
+| **alvidaa design** (55A60QUV) | this repo | 55A6NV / `V0000.09.60L.Q0623` (CHB, MTK9603) | `build-native-alvidaa-55a60quv.cjs`: `native-platform-75u8qtuk.js` + `native-alvidaa.js` | owner-verified for app launch, tested inputs/sources, system Settings and Back during current boot; rollback and reinstall passed; reboot persistence untested. See the model's [finding 07](../../docs/models/55A60QUV/V0000.09.60L.Q0623/findings/07-lane3-native-home-preflight.md) |
 
 The Free My TV variants are the same product: an offline clock-and-shelf home
 that lists apps and inputs through the vendor SDK and opens the real stock

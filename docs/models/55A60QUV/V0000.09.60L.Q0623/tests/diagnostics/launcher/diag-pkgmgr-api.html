@@ -1,0 +1,56 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>VIDAA pkgmgr API Inspection</title><script src="/api/server-config.js"></script></head>
+<body><pre id="out">Inspecionando métodos do pkgmgr...</pre>
+<script>
+(async function () {
+  const out = document.getElementById("out");
+  const targets = [
+    {
+      path: "pkgs/tv.vidaa.jsservice.system/CHA/services/pkgmgr/index.js",
+      patterns: ["ipkCapability", "getInstalledPkgs", "debugInstall", "installNewApps"]
+    },
+    {
+      path: "pkgs/tv.vidaa.jsservice.system/CHA/services/pkgmgr/Authority.js",
+      patterns: ["getDirectoryUsedSize", "sendMsgToSuperwatch", "COMMON_CONDITION_TYPES"]
+    }
+  ];
+
+  for (const target of targets) {
+    out.textContent += "\n\n=== " + target.path + " ===";
+    try {
+      const r = window.HiUtils_createRequest("fileRead", {
+        path: target.path, mode: 6
+      });
+      if (!r?.ret) {
+        out.textContent += "\nREAD FAILED: " + JSON.stringify(r?.msg);
+        continue;
+      }
+      const source = String(r.msg || "");
+      for (const pattern of target.patterns) {
+        out.textContent += "\n\n--- occurrences: " + pattern + " ---";
+        let pos = 0, count = 0;
+        while ((pos = source.indexOf(pattern, pos)) !== -1 && count < 5) {
+          const start = Math.max(0, pos - 1000);
+          const end = Math.min(source.length, pos + 2600);
+          out.textContent += "\n" + source.slice(start, end);
+          pos += pattern.length;
+          count++;
+        }
+        if (!count) out.textContent += "\nNOT FOUND";
+      }
+    } catch (e) {
+      out.textContent += "\nERROR: " + String(e);
+    }
+  }
+
+  try {
+    await fetch(AlvidaaConfig.reportUrl, {
+      method: "POST", mode: "no-cors",
+      headers: {"Content-Type": "text/plain"},
+      body: out.textContent
+    });
+  } catch (e) {
+    out.textContent += "\nREPORT ERROR: " + String(e);
+  }
+})();
+</script></body></html>

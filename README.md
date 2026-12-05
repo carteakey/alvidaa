@@ -2,7 +2,7 @@
 
 ![alvidaa native launcher, live on a Hisense VIDAA TV — minimal dark-glass redesign with Nordic Fjord backdrop, studio device art, and clock, captured from the TV itself](docs/img/launcher-home.png)
 
-**[Docs site](https://carteakey.github.io/alvidaa/)** · **[Latest release (`v3.1`)](https://github.com/carteakey/alvidaa/releases/tag/v3.1)** · **[Tested models (<!-- COUNT:BUILDS -->40<!-- /COUNT:BUILDS --> builds / <!-- COUNT:GUIDES -->37<!-- /COUNT:GUIDES --> guides)](#tested-models)** · **[Security & disclosure](SECURITY.md)** · **[Publication policy](docs/DISCLOSURE.md)**
+**[Docs site](https://carteakey.github.io/alvidaa/)** · **[Latest release (`v3.1`)](https://github.com/carteakey/alvidaa/releases/tag/v3.1)** · **[Tested models (<!-- COUNT:BUILDS -->40<!-- /COUNT:BUILDS --> builds / <!-- COUNT:GUIDES -->38<!-- /COUNT:GUIDES --> guides)](#tested-models)** · **[Security & disclosure](SECURITY.md)** · **[Publication policy](docs/DISCLOSURE.md)**
 
 Two projects in one repo — both LAN-local, own-TV-only, and designed to be undone:
 
@@ -102,7 +102,7 @@ Newer `09.09` / `09.60` / `09.62` builds use different paths (such as `basic/fet
 | `launcher/`, `server/`, `bridge/` | No-root web launcher, Python MQTT server, and Go loopback bridge |
 | `tools/launcher-host/` | Lane 3 native Home scaffold (`native-alvidaa`, `Free My TV`, rollback & verification) |
 | `backends/directfb-launcher/` | Lane 4 (experimental) standalone C++/GLES3 DirectFB launcher, C++ supervisor, and offline software-TV emulator |
-| `docs/models/<Model>/<FW>/` | **<!-- COUNT:GUIDES -->37<!-- /COUNT:GUIDES --> model- and firmware-specific guides**, evidence, and modding notes |
+| `docs/models/<Model>/<FW>/` | **<!-- COUNT:GUIDES -->38<!-- /COUNT:GUIDES --> model- and firmware-specific guides**, evidence, and modding notes |
 | `docs/research/` | `inventory.json`, `exploits.json`, [TESTED-MODELS.md](docs/research/TESTED-MODELS.md), [EXPLOITS.md](docs/research/EXPLOITS.md), and the patched-firmware playbook |
 | `docs/launcher/` | Deployment guides, lane architecture ([LANES.md](docs/launcher/LANES.md)), and Android launcher comparisons |
 | `docs/project/` | [STORY.md](docs/project/STORY.md) and the AI prompt ladder ([HACK-YOUR-OWN.md](docs/project/HACK-YOUR-OWN.md)) |
@@ -150,7 +150,7 @@ Compact scan — model / firmware / launcher / root / reporter. The full table w
 | 65U7NQTUK | 09.61B.Q0704 | blocked | untested | [@ponciusz](https://github.com/ponciusz) |
 | 65U70QEVS | V0000.09.60I.Q0804 | working | achieved | [@jasimancas](https://github.com/jasimancas) |
 | 100U7SAU | V02.09.50U.Q0311 | working | achieved | [@rtype-cpu](https://github.com/rtype-cpu) |
-| 55A6NV | V0000.09.60L.Q0623 | working | untested | [@TioLen](https://github.com/TioLen) |
+| 55A6NV | V0000.09.60L.Q0623 | working | achieved | [@TioLen](https://github.com/TioLen) |
 | 85U7SE | V0000.09.62M.Q0921 | untested | achieved | [@vsinh14](https://github.com/vsinh14) |
 | 65UR9S | V0000.09.60V.Q0618 | untested | achieved | unit owner |
 | 43E7HQ | V0000.09.09G.P0930 | untested | achieved | [@AlexBsrd](https://github.com/AlexBsrd) |

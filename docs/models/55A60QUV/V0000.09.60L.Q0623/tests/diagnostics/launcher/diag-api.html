@@ -1,0 +1,87 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>VIDAA API Inspection</title><script src="/api/server-config.js"></script></head>
+<body>
+<pre id="out">Inspecionando...</pre>
+<script>
+(async function () {
+  const out = document.getElementById("out");
+
+  function log(s) {
+    out.textContent += "\n" + String(s);
+  }
+
+  const service = window.vowOS && window.vowOS.service;
+
+  log("=== IMPLEMENTAÇÃO DAS APIs ===");
+
+  for (const name of [
+    "execute", "socketonopen", "socketonmessage", "socketonerror", "socketonclose",
+    "syncExecute",
+    "executeHttpRequest",
+    "httpRequest",
+    "getIdentifier",
+    "processResponse",
+    "reLaunchService"
+  ]) {
+    try {
+      const fn = service && service[name];
+      log("\n--- " + name + " ---");
+      log(typeof fn === "function"
+        ? String(fn).slice(0, 6000)
+        : "indisponível");
+    } catch (e) {
+      log(String(e));
+    }
+  }
+
+  log("\n=== LOCALIZAÇÃO DOS ARQUIVOS ===");
+
+  const paths = [
+    "pkgs/tv.vidaa.jsservice.basic/CHA/serviceList.json",
+    "pkgs/tv.vidaa.jsservice.basic/current/serviceList.json",
+    "pkgs/tv.vidaa.jsservice.basic/serviceList.json",
+    "pkgs/tv.vidaa.jsservice.basic/CHA/node_modules/@sdk/baseService.js",
+    "pkgs/tv.vidaa.jsservice.basic/CHA/node_modules/@sdk/faas/baasCallFunction.js",
+    "pkgs/tv.vidaa.jsservice.basic/CHA/node_modules/@sdk/router/internalServiceCall.js",
+    "pkgs/tv.vidaa.jsservice.basic/CHA/node_modules/@utils/util_common.js",
+    "pkgs/tv.vidaa.jsservice.basic/CHA/services/fetcher/package.json"
+  ];
+
+  for (const path of paths) {
+    log("\n--- " + path + " ---");
+    try {
+      const r = window.HiUtils_createRequest(
+        "fileRead", {path: path, mode: 6}
+      );
+
+      if (r && typeof r === "object") {
+        log("ret: " + r.ret);
+        let msg = r.msg;
+        if (typeof msg !== "string") {
+          msg = JSON.stringify(msg);
+        }
+        log((msg || "").slice(0, 1800));
+      } else {
+        log(String(r));
+      }
+    } catch (e) {
+      log("Erro: " + String(e));
+    }
+  }
+
+  try {
+    await fetch(AlvidaaConfig.reportUrl, {
+      method: "POST",
+      mode: "no-cors",
+      headers: {"Content-Type": "text/plain"},
+      body: out.textContent
+    });
+    log("\nRelatório enviado ao BigLinux.");
+  } catch (e) {
+    log("\nFalha no envio: " + String(e));
+  }
+})();
+</script>
+</body>
+</html>

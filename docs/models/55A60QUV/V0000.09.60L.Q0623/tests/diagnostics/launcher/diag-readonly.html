@@ -1,0 +1,164 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>VIDAA - Read Only Diagnostics</title>
+<script src="/api/server-config.js"></script>
+<style>
+body {
+  background: #111;
+  color: #ddd;
+  font: 15px monospace;
+  padding: 16px;
+}
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+</style>
+</head>
+<body>
+<h3>VIDAA - Diagnóstico somente leitura</h3>
+<pre id="out">Iniciando...</pre>
+
+<script>
+(function () {
+  "use strict";
+
+  var out = document.getElementById("out");
+
+  function line(s) {
+    out.textContent += "\n" + String(s);
+  }
+
+  function safeType(fn) {
+    try { return typeof fn; }
+    catch (e) { return "error: " + e; }
+  }
+
+  line("User-Agent: " + navigator.userAgent);
+  line("");
+  line("=== APIs DISPONÍVEIS ===");
+
+  line("HiUtils_createRequest: " +
+       safeType(window.HiUtils_createRequest));
+
+  line("Hisense_installApp: " +
+       safeType(window.Hisense_installApp));
+
+  line("WebSDK_createFileRequest: " +
+       safeType(window.WebSDK_createFileRequest));
+
+  line("vowOS: " + safeType(window.vowOS));
+
+  try {
+    line("vowOS.service.syncExecute: " +
+         safeType(window.vowOS.service.syncExecute));
+  } catch (e) {
+    line("vowOS.service.syncExecute: unavailable");
+  }
+
+  try {
+    var svc = window.vowOS.service;
+    line("vowOS.service own properties: " +
+      Object.getOwnPropertyNames(svc).sort().join(", "));
+
+    var proto = Object.getPrototypeOf(svc);
+    if (proto) {
+      line("vowOS.service prototype: " +
+        Object.getOwnPropertyNames(proto).sort().join(", "));
+    }
+  } catch (e) {
+    line("Service introspection: " + String(e));
+  }
+
+  function readFile(path) {
+    try {
+      var r = window.HiUtils_createRequest(
+        "fileRead",
+        { path: path, mode: 6 }
+      );
+
+      if (r && typeof r === "object") {
+        var msg = r.msg;
+
+        if (typeof msg !== "string") {
+          try { msg = JSON.stringify(msg); }
+          catch (e) { msg = String(msg); }
+        }
+
+        return {
+          ret: r.ret,
+          msg: String(msg == null ? "" : msg).slice(0, 4500)
+        };
+      }
+
+      return { value: String(r) };
+    } catch (e) {
+      return { exception: String(e) };
+    }
+  }
+
+  if (typeof window.HiUtils_createRequest !== "function") {
+    line("\nHiUtils indisponível. Leituras não executadas.");
+    return;
+  }
+
+  var paths = [
+    "pkgs/tv.vidaa.jsservice.basic/CHA/package.json",
+    "pkgs/tv.vidaa.jsservice.basic/CHA/serviceList.json",
+    "pkgs/tv.vidaa.jsservice.basic/CHA/services/fetcher/index.js",
+    "pkgs/tv.vidaa.jsservice.basic/CHA/sdk/baseService.js",
+    "pkgs/tv.vidaa.jsservice.basic/CHA/sdk/faas/baasCallFunction.js",
+    "pkgs/tv.vidaa.jsservice.basic/CHA/utils/util_common.js",
+    "pkgs/tv.vidaa.jsservice.basic/CHA/functions/fetch/fetchresponse.js",
+    "pkgs/tv.vidaa.jsservice.basic/CHA/functions/fetch/fetchhead.js",
+    "pkgs/tv.vidaa.jsservice.basic/CHA/services/fetcher/package.json",
+    "pkgs/tv.vidaa.jsservice.basic/CHA/functions/fetch/fetchfile.js",
+    "pkgs/tv.vidaa.jsservice.basic/current/package.json",
+    "pkgs/tv.vidaa.jsservice.basic/current/functions/fetch/fetchfile.js",
+    "../proc/uptime"
+  ];
+
+  line("\n=== FILE READ / MODE 6 ===");
+
+  for (var i = 0; i < paths.length; i++) {
+    line("\n--- " + paths[i] + " ---");
+
+    var result = readFile(paths[i]);
+
+    line("ret: " + result.ret);
+    if (result.value !== undefined) line("value: " + result.value);
+    if (result.exception) line("exception: " + result.exception);
+    if (result.msg !== undefined) line("msg:\n" + result.msg);
+  }
+
+  line("\n=== FIM ===");
+})();
+</script>
+</body>
+</html>
+
+<script>
+(function () {
+    const output = document.getElementById("out");
+    const report = output.textContent;
+
+    fetch(AlvidaaConfig.reportUrl, {
+        method: "POST",
+        mode: "no-cors",
+        headers: {
+            "Content-Type": "text/plain;charset=UTF-8"
+        },
+        body: report
+    })
+    .then(() => {
+        output.textContent +=
+            "\n\n[Relatório enviado ao computador. Verifique o terminal.]";
+    })
+    .catch(error => {
+        output.textContent +=
+            "\n\n[Falha no envio: " + error + "]";
+    });
+})();
+</script>

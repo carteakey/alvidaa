@@ -31,6 +31,12 @@ in `docs/models/50A51HUV/09.01O.P0813/findings/` and LAUNCHER_V2.md.
   When the watcher sees the VIDAA home state it (re)launches that app, so the
   browser lands on the launcher page. The ~1s stock-home flash before the
   bounce is inherent to this lane.
+- The watcher only acts while the MQTT session is up, so the server must
+  reconnect quickly after a mains cycle: `reconnect_delay_set(1, 5)` replaces
+  paho's default backoff (up to 120 s), which otherwise leaves the first Home
+  presses after boot unanswered. One log line per `statetype` transition
+  (`state: app name='home' …`) plus the `watcher:` bounce line make a missed
+  bounce diagnosable from the host.
 - `server/config.json` drives it; **`watcher.enabled: true` is what makes the
   home bounce work**. Config keys: `only`, `hidden`, `rename`, `shortcuts`,
   `watcher` (`app`, `interval`, `cooldown`).

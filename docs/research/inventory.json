@@ -976,10 +976,10 @@
     {
       "id": "V0000.09.60L.Q0623",
       "model": "55A6NV (platform model 55A60QUV)",
-      "region": "BRA (Hisense_GetRegion AM; SSDP region ?)",
+      "region": "BRA (Hisense_GetRegion AM; SSDP region 13)",
       "soc": "MTK9603",
       "vidaa_os": "U09.60",
-      "transport_protocol": "?",
+      "transport_protocol": "3290",
       "browser": "Chromium 111.5563.5.1 \"Odin\" (armv7l)",
       "build_date": "?",
       "tested_by": [
@@ -991,15 +991,17 @@
         "native_home": "untested",
         "file_bridge_traversal": "untested",
         "file_bridge_write": "untested",
-        "identity_gate": "untested",
+        "identity_gate": "gated",
         "euladpp_untar": "untested",
         "devtools_forge": "untested",
-        "root": "untested",
-        "notes": "Owner-reported label: 55A6NV. Read-only browser calls returned Hisense_GetModelName=55A60QUV, Hisense_GetFirmWareVersion=V0000.09.60L.Q0623, Hisense_GetChipSetName=MTK9603, Hisense_GetOSVersion=U09.60, Hisense_GetCountryCode=BRA, and Hisense_GetRegion=AM; see docs/models/55A60QUV/V0000.09.60L.Q0623/findings/01-firmware-fingerprint.md. TV About software field reported V0000.09.60L.10623; the API result agrees with the UA and minor version."
+        "root": "achieved",
+        "notes": "Owner-reported label: 55A6NV. Read-only browser calls returned Hisense_GetModelName=55A60QUV, Hisense_GetFirmWareVersion=V0000.09.60L.Q0623, Hisense_GetChipSetName=MTK9603, Hisense_GetOSVersion=U09.60, Hisense_GetCountryCode=BRA, and Hisense_GetRegion=AM; SSDP reports transport_protocol=3290 and region=13. The owner confirmed software version V0000.09.60L.Q0623, extended version X0002.W01.Y01.J01, minor version L.Q0623.9.61.00-a20260727u, and RC version ERF2J38V1.05; see the model firmware fingerprint finding. Lane 1 and the Home watcher were verified across two cold power cycles. Direct page fileWrite / INSTALL AS APP remains gated. Root SSH was verified on TCP 2222 with key-only authentication and uid 0; it is temporary for the current boot and has no re-arm hook."
       },
       "capability_detail": {
-        "pairing": "RemoteNow pairing and control for the external Python server are owner-confirmed on this TV; see the project progress note.",
-        "launcher": "External-server Home, WebSocket connection, and return via the Home watcher are owner-confirmed; native Home is not verified."
+        "pairing": "RemoteNow pairing with modern profile + colon-formatted MAC completed; tokens.json generated. Factory reset required re-pairing.",
+        "launcher": "External-server Home lane (Lane 1) verified end-to-end: Alvidaa Home page loads, WebSocket connects, the 'Home' tile enters the MQTT applist after a full power cycle, and the Home-button watcher logs launched: 'Home' with the server URL. The web-app registry /APPS/websdk/Appinfo.json is written through the FaaS fetchFile lane as uid 314; the installer now creates it when missing (factory state) and treats a missing file as alreadyRemoved on teardown. Registry and its .alvidaa-home.bak backup survived a cold power cycle. A second cold boot (2026-11-29) kept the tile in the applist, and the Home button bounced on the first press, before any manual app launch; the server's MQTT reconnect window is pinned to 1-5 s so the watcher is live by the time the UI is up.",
+        "identity_gate": "fileWrite returns 503 'client request permission check error, please check appconfig'; the browser 'INSTALL AS APP' path fails with the same permission check. The FaaS fetchFile lane is the working write primitive.",
+        "root": "Superwatch operation 82 installs a standard IPK whose postinst starts key-only ARMv7 Dropbear on TCP 2222. SSH reported Uid: 0 0 0 0. The host firewall limits connections to notebook 192.168.15.99. The daemon and generated host key are under /APPS/.alvidaa-lane2ssh; there is no boot re-arm hook."
       }
     },
     {

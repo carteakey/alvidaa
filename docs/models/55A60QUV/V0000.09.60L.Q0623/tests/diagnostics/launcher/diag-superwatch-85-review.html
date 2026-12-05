@@ -1,0 +1,8 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Superwatch 85 Read-Only Review</title><script src="/api/server-config.js"></script></head><body><pre id="out">Lendo o caminho de consulta 85...</pre><script>
+(async()=>{const out=document.getElementById('out');const targets=[
+{path:'pkgs/tv.vidaa.jsservice.system/CHA/services/pkgmgr/Authority.js',patterns:['async function getDirectoryUsedSize','getDirectoryUsedSize','parseSuperwatchResultFile','checkInstallSpaceCondition','module.exports']},
+{path:'pkgs/tv.vidaa.jsservice.system/CHA/services/pkgmgr/SuperwatchCtrl.js',patterns:['async function parseSuperwatchResultFile','function sendMsgToSuperwatch','module.exports']}
+];
+for(const t of targets){out.textContent+='\n\n=== '+t.path+' ===';try{const r=window.HiUtils_createRequest('fileRead',{path:t.path,mode:6});if(!r?.ret){out.textContent+='\nREAD FAILED: '+JSON.stringify(r?.msg);continue;}const s=String(r.msg||'');for(const p of t.patterns){out.textContent+='\n\n--- '+p+' ---';let pos=0,n=0;while((pos=s.indexOf(p,pos))!==-1&&n<2){out.textContent+='\n'+s.slice(Math.max(0,pos-800),Math.min(s.length,pos+3500));pos+=p.length;n++;}if(!n)out.textContent+='\nNOT FOUND';}}catch(e){out.textContent+='\nERROR: '+String(e)}}
+try{await fetch(AlvidaaConfig.reportUrl,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain'},body:out.textContent})}catch(e){out.textContent+='\nREPORT ERROR: '+String(e)}})();
+</script></body></html>

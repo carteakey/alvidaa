@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>API Check</title>
+<style>
+  html, body { margin: 0; padding: 10px; background: #000; color: #ccc; font-family: monospace; }
+  #out { padding: 10px; white-space: pre-wrap; border: 1px solid #444; margin: 10px 0; background: #111; min-height: 200px; }
+  .ok { color: #8f8; } .err { color: #f88; } .warn { color: #fd6; } .hdr { color: #6cf; font-weight: bold; }
+  button { background: #222; color: #8f8; border: 2px solid #8f8; padding: 10px; margin: 5px; cursor: pointer; font-size: 14px; }
+</style>
+</head>
+<body>
+<h1>API Check</h1>
+<div class="section">
+<button onclick="checkAPI()">CHECK API</button>
+<button onclick="clearOutput()">LIMPAR</button>
+</div>
+<div id="out">Clique para verificar APIs...</div>
+
+<script>
+function line(text, cls) {
+  var d = document.createElement("div");
+  d.textContent = text;
+  if (cls) d.className = cls;
+  document.getElementById("out").appendChild(d);
+}
+
+function clearOutput() {
+  document.getElementById("out").innerHTML = "";
+}
+
+function checkAPI() {
+  var out = document.getElementById("out");
+  out.innerHTML = ""; // Clear
+
+  line("=== API CHECK ===", "hdr");
+
+  // Basic checks
+  line("HiUtils_createRequest: " + (typeof window.HiUtils_createRequest !== 'undefined' ? 'YES' : 'NO'), typeof window.HiUtils_createRequest !== 'undefined' ? "ok" : "err");
+  line("vowOS: " + (window.vowOS ? 'YES' : 'NO'), window.vowOS ? "ok" : "warn");
+  line("fetch: " + (typeof window.fetch !== 'undefined' ? 'YES' : 'NO'), typeof window.fetch !== 'undefined' ? "ok" : "err");
+
+  // Check vowOS if available
+  if (window.vowOS) {
+    line("vowOS.service: " + (window.vowOS.service ? 'YES' : 'NO'), window.vowOS.service ? "ok" : "warn");
+  }
+
+  alert("Check complete! See output below.");
+}
+
+// Auto-run check on load
+window.onload = function() {
+  // Small delay to ensure page is ready
+  setTimeout(function() {
+    line("Page loaded. Press CHECK API.", "warn");
+  }, 500);
+};
+</script>
+</body>
+</html>

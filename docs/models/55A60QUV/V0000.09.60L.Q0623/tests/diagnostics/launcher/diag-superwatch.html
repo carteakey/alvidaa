@@ -1,0 +1,34 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>VIDAA Superwatch Inspection</title><script src="/api/server-config.js"></script></head>
+<body><pre id="out">Lendo Superwatch e auxiliares do pkgmgr...</pre>
+<script>
+(async function () {
+  const out = document.getElementById("out");
+  const paths = [
+    'pkgs/tv.vidaa.jsservice.system/CHA/services/pkgmgr/SuperwatchCtrl.js',
+    'pkgs/tv.vidaa.jsservice.system/CHA/services/pkgmgr/PackageInstall.js',
+    'pkgs/tv.vidaa.jsservice.system/CHA/services/pkgmgr/PackageInstallQueue.js',
+    'pkgs/tv.vidaa.jsservice.system/CHA/services/pkgmgr/StateMachine.js'
+  ];
+  for (const path of paths) {
+    out.textContent += "\n\n--- " + path + " ---";
+    try {
+      const r = window.HiUtils_createRequest("fileRead", {path, mode: 6});
+      out.textContent += "\nret: " + r?.ret;
+      let msg = r?.msg;
+      if (typeof msg !== "string") msg = JSON.stringify(msg, null, 2);
+      const limit = path.endsWith("PackageInstall.js") ? 18000 : 12000;
+      out.textContent += "\n" + String(msg || "").slice(0, limit);
+    } catch (e) {
+      out.textContent += "\nErro: " + String(e);
+    }
+  }
+  try {
+    await fetch(AlvidaaConfig.reportUrl, {
+      method: "POST", mode: "no-cors",
+      headers: {"Content-Type": "text/plain"},
+      body: out.textContent
+    });
+  } catch (e) { out.textContent += "\nFalha no envio: " + e; }
+})();
+</script></body></html>

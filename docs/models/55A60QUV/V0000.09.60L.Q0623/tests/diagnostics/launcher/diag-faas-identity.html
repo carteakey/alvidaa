@@ -1,0 +1,33 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>VIDAA FaaS identity probe</title><script src="/api/server-config.js"></script>
+<style>body{background:#111;color:#ddd;font:16px monospace;padding:20px}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style></head>
+<body><h2>Consulta curta de identidade do Fetcher</h2>
+<p>Lê UID/GID e metadados do socket Superwatch. Cria um único módulo temporário que se apaga ao ser carregado. Não envia comando ao socket, não chama instalação e não grava resultado na TV.</p>
+<pre id="out">Iniciando consulta...</pre>
+<script>
+(async function(){
+ const out=document.getElementById('out');
+ const BASE=location.origin, DIR='/APPS/pkgs/tv.vidaa.jsservice.basic/CHA/functions/fetch/';
+ function show(k,v){out.textContent += '\n'+k+': '+(typeof v==='string'?v:JSON.stringify(v));}
+ function postFunction(base,name){return fetch(base+'/function/basic/fetch/'+name,{method:'POST',headers:{'Content-Type':'application/json','identifier':''},body:'{}'}).then(async r=>({status:r.status,text:await r.text()})).catch(e=>({error:String(e)}));}
+ async function startFetcher(){return new Promise(resolve=>{let done=false;function finish(v){if(done)return;done=true;clearTimeout(timer);resolve(v)}const timer=setTimeout(()=>finish({event:'timeout'}),12000);try{const queued=window.vowOS.service.execute('phoenix://service/basic/fetcher',{method:'start',timeout:10,onComplete:m=>finish({event:'complete',message:m}),onError:m=>finish({event:'error',message:m})});if(queued!==true)finish({event:'not_queued',value:queued})}catch(e){finish({event:'exception',message:String(e)})}})}
+ (async()=>{
+   const start=await startFetcher(); show('fetcher_start',start);
+   if(!start||start.event!=='complete'){show('execution','cancelada: inicialização do serviço não confirmada');try{await fetch(AlvidaaConfig.reportUrl,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain'},body:out.textContent})}catch(e){}return;}
+   const name='idprobe_'+Date.now().toString(36);
+   const target=DIR+name+'.js';
+   try{
+     const args={url:BASE+'/docs/models/55A60QUV/V0000.09.60L.Q0623/tests/diagnostics/launcher/diag-faas-identity.js',directory:target};
+     const wr=window.vowOS.service.syncExecute('basic/fetcher',{api:'fetchFile',args:JSON.stringify(args)});
+     show('temporary_module_write',wr);
+     if(!wr||wr.ret!==true){show('execution','não executado; sem confirmação de gravação');}
+     else{
+       let r=await postFunction('http://localhost:9009',name);
+       if(r.status===undefined||r.status>=400||r.error) r=await postFunction('https://localhost:9888',name);
+       show('faas_response',r);
+     }
+   }catch(e){show('error',String(e))}
+   try{await fetch(AlvidaaConfig.reportUrl,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain'},body:out.textContent})}catch(e){show('report_error',String(e))}
+ })();
+})();
+</script></body></html>

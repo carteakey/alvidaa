@@ -1,0 +1,13 @@
+#!/bin/sh
+BASE=/var/local/alvidaa-doom
+if [ -e "$BASE" ]; then
+    [ -d "$BASE" ] || { echo 'Refusing install: target path is not a directory.' >&2; exit 1; }
+    for f in "$BASE"/* "$BASE"/.[!.]*; do
+        [ -e "$f" ] || continue
+        case "${f##*/}" in
+            doom_fb|doom1.wad|dropbear|dropbearkey|authorized_keys|dropbear_host_ed25519|dropbear.pid|dropbear.log|doom.log|INSTALLATION.txt) ;;
+            *) echo "Refusing install: unexpected existing file $f" >&2; exit 1 ;;
+        esac
+    done
+fi
+exit 0

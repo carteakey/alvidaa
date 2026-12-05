@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>FaaS Hook Writer - 55A60QUV</title>
+<style>
+  html, body { margin: 0; padding: 10px; background: #000; color: #ccc; font-family: monospace; }
+  #out { padding: 10px; white-space: pre-wrap; }
+  .ok { color: #8f8; } .err { color: #f88; } .warn { color: #fd6; } .hdr { color: #6cf; }
+  button { background: #222; color: #8f8; border: 2px solid #8f8; padding: 10px 20px; margin: 5px; font-size: 16px; cursor: pointer; }
+  button:hover { background: #333; }
+</style>
+</head>
+<body>
+<h1>FaaS Hook Writer</h1>
+<div class="section">
+<button onclick="tryFaaSHook()">TRY FAAAS HOOK WRITE</button>
+<button onclick="clearOutput()">CLEAR</button>
+</div>
+<div id="out">Clique para tentar instalar hook via FaaS...</div>
+
+<script>
+(function () {
+  var el = document.getElementById("out");
+
+  function line(t, c) {
+    var d = document.createElement("div");
+    d.textContent = t;
+    if (c) d.className = c;
+    el.appendChild(d);
+  }
+
+  async function tryFaaSHook() {
+    line("=== FAAAS HOOK WRITER ===", "hdr");
+    line("Timestamp: " + new Date().toISOString(), "warn");
+
+    // Verificar se pkgmgr está disponível
+    try {
+      var s = window.vowOS?.service;
+      if (!s || typeof s.syncExecute !== 'function') {
+        line("✗ pkgmgr/syncExecute NÃO disponível", "err");
+        return;
+      }
+      line("✓ pkgmgr disponível", "ok");
+    } catch(e) {
+      line("✗ Erro ao acessar pkgmgr: " + e.message, "err");
+      return;
+    }
+
+    // Carregar o módulo FaaS
+    var name = 'faas_hook_' + Date.now().toString(36);
+    var DIR = '/APPS/pkgs/tv.vidaa.jsservice.basic/CHA/functions/fetch/';
+    var target = DIR + name + '.js';
+    var scriptUrl = location.origin + '/docs/models/55A60QUV/V0000.09.60L.Q0623/tests/diagnostics/launcher/diag-faas-hook-write.js';
+
+    try {
+      line("Carregando módulo FaaS...", "warn");
+      var args = { url: scriptUrl, directory: target };
+      var wr = window.vowOS.service.syncExecute('basic/fetcher', {
+        api: 'fetchFile',
+        args: JSON.stringify(args)
+      });
+      line("fetchFile result: " + JSON.stringify(wr), isOk(wr?.ret) ? "ok" : "err");
+
+      if (!wr || wr.ret !== true) {
+        line("✗ Falha ao carregar módulo FaaS", "err");
+        return;
+      }
+
+      // Executar o módulo
+      line("Executando módulo...", "warn");
+      var r = await fetch('http://localhost:9009/' + name);
+      var resultText = await r.text();
+      line("Result: " + resultText, "ok");
+
+      // Verificar se o hook foi criado
+      var check = window.HiUtils_createRequest('fileRead', { path: '/var/local/otaTest.sh', mode: 6 });
+      if (isOk(check?.ret)) {
+        line("✓ Hook criado com sucesso!", "ok");
+        line("Conteúdo: " + check.msg.substring(0, 100), "ok");
+      } else {
+        line("✗ Hook não foi criado", "err");
+      }
+
+    } catch(e) {
+      line("✗ Erro: " + String(e), "err");
+    }
+  }
+
+  function isOk(ret) {
+    if (ret === true) return true;
+    if (typeof ret === 'number') return ret !== 0;
+    if (typeof ret === 'string') return ret !== '' && ret !== '0';
+    return false;
+  }
+
+  function clearOutput() {
+    el.innerHTML = '';
+  }
+
+})();
+</script>
+</body>
+</html>

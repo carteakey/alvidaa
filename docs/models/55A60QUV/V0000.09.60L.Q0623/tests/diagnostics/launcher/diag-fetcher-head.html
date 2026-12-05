@@ -1,0 +1,131 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>VIDAA Fetcher HEAD Test</title>
+<script src="/api/server-config.js"></script>
+<style>
+body { background:#111; color:#ddd; font:16px monospace; padding:20px; }
+button { font-size:18px; padding:12px; }
+pre { white-space:pre-wrap; overflow-wrap:anywhere; }
+</style>
+</head>
+<body>
+<h2>Fetcher - teste HEAD</h2>
+<p>Uma inicialização temporária e uma consulta HTTP sem gravação.</p>
+<button id="run">EXECUTAR TESTE ÚNICO</button>
+<pre id="out">Aguardando ação manual...</pre>
+
+<script>
+(function () {
+  const btn = document.getElementById("run");
+  const out = document.getElementById("out");
+  const svc = window.vowOS && window.vowOS.service;
+  const report = [];
+
+  function log(label, value) {
+    let text;
+    try { text = JSON.stringify(value); }
+    catch (_) { text = String(value); }
+    report.push(label + ": " + text);
+    out.textContent = report.join("\n");
+  }
+
+  async function sendReport() {
+    try {
+      await fetch(AlvidaaConfig.reportUrl, {
+        method: "POST",
+        mode: "no-cors",
+        headers: {"Content-Type":"text/plain"},
+        body: report.join("\n")
+      });
+    } catch (e) {
+      log("report_error", String(e));
+    }
+  }
+
+  btn.addEventListener("click", async function () {
+    btn.disabled = true;
+
+    if (!svc || typeof svc.execute !== "function" ||
+        typeof svc.syncExecute !== "function") {
+      log("error", "APIs vowOS indisponíveis");
+      await sendReport();
+      return;
+    }
+
+    log("stage", "starting basic/fetcher");
+
+    const start = await new Promise(resolve => {
+      let finished = false;
+
+      function finish(result) {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        resolve(result);
+      }
+
+      const timer = setTimeout(() => {
+        finish({event:"timeout"});
+      }, 12000);
+
+      try {
+        const queued = svc.execute(
+          "phoenix://service/basic/fetcher",
+          {
+            method: "start",
+            timeout: 10,
+            onComplete: msg => finish({
+              event:"complete", message:msg
+            }),
+            onError: msg => finish({
+              event:"error", message:msg
+            })
+          }
+        );
+
+        log("start_queued", queued);
+
+        if (queued !== true) {
+          finish({event:"not_queued", value:queued});
+        }
+      } catch (e) {
+        finish({event:"exception", message:String(e)});
+      }
+    });
+
+    log("start_result", start);
+
+    if (start.event !== "complete") {
+      log("head_test", "not executed because service start was not confirmed");
+      await sendReport();
+      return;
+    }
+
+    log("stage", "calling fetchHead");
+
+    try {
+      const args = {
+        url: AlvidaaConfig.reportBaseUrl + "/health",
+        method: "head",
+        timeout: 5,
+        withCredentials: false
+      };
+
+      const result = svc.syncExecute("basic/fetcher", {
+        api: "fetchHead",
+        args: JSON.stringify(args)
+      });
+
+      log("fetchHead_result", result);
+    } catch (e) {
+      log("fetchHead_exception", String(e));
+    }
+
+    await sendReport();
+  });
+})();
+</script>
+</body>
+</html>

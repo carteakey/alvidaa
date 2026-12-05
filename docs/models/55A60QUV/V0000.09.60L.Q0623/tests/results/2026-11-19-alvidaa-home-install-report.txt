@@ -1,0 +1,4 @@
+Data: 19/11/2026 15:22:25
+
+Alvidaa Home install verification
+verification: {"status":200,"text":"{\"selfDeleted\":true,\"uid\":314,\"current\":{\"bytes\":10079,\"uid\":314,\"gid\":902,\"mode\":\"664\",\"appCount\":5,\"targetCount\":1,\"entry\":{\"Id\":\"vidaa-home\",\"AppName\":\"Home\",\"Title\":\"Home\",\"URL\":\"http://192.168.15.99:8765/\",\"StartCommand\":\"http://192.168.15.99:8765/\",\"IconURL\":\"http://192.168.15.99:8765/icon.png\",\"Icon_96\":\"http://192.168.15.99:8765/icon.png\",\"Image\":\"http://192.168.15.99:8765/icon.png\",\"Thumb\":\"http://192.168.15.99:8765/icon.png\",\"Type\":\"Browser\",\"InstallTime\":\"2026-11-19\",\"RunTimes\":0,\"StoreType\":\"custom\",\"PreInstall\":false}},\"backup\":{\"path\":\"/APPS/websdk/Appinfo.json.alvidaa-home.bak\",\"bytes\":9667,\"uid\":314,\"gid\":314,\"mode\":\"600\",\"appCount\":4},\"otherEntriesUnchanged\":true,\"valid\":true}"}

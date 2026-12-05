@@ -49,6 +49,12 @@ These controls are not implemented by the Go bridge running on the TV.
   native VIDAA Home screen, the server reopens the Alvidaa Home app. This makes
   the TV's Home button return to Alvidaa; the owner confirmed this automatic
   return after pressing the button. The server reads the setting live.
+- The watcher depends on a live MQTT session. The server reconnects within 1–5
+  seconds after the TV returns (`reconnect_delay_set`); before that change the
+  default backoff could reach 120 seconds, and Home presses during that window
+  went unanswered until Alvidaa had been opened by hand. The server logs one
+  `state:` line per `statetype` transition and one `watcher:` line per bounce, so
+  the cause of a missed bounce is visible in the log.
 - The TV had to be power-cycled to refresh the app list. Afterward, the H tile
   appeared and opened Alvidaa.
 - Before installation, `Appinfo.json` was a regular 9,667-byte file, owned by

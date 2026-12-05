@@ -1,0 +1,60 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>VIDAA System Inspection</title><script src="/api/server-config.js"></script></head>
+<body>
+<pre id="out">Inspecionando pacote system...</pre>
+<script>
+(async function () {
+  const out = document.getElementById("out");
+  const paths = [
+    'pkgs/tv.vidaa.jsservice.system/CHA/package.json',
+    'pkgs/tv.vidaa.jsservice.system/CHA/services/pkgmgr/package.json',
+    'pkgs/tv.vidaa.jsservice.system/CHA/services/pkgmgr/index.js',
+    'pkgs/tv.vidaa.jsservice.system/CHA/services/superwatch/package.json',
+    'pkgs/tv.vidaa.jsservice.system/CHA/services/superwatch/index.js',
+    'pkgs/tv.vidaa.jsservice.system/CHA/services/opkg/package.json',
+    'pkgs/tv.vidaa.jsservice.system/CHA/services/opkg/index.js',
+  ];
+
+  function log(value) {
+    out.textContent += "\n" + String(value);
+  }
+
+  for (const path of paths) {
+    log("\n--- " + path + " ---");
+
+    try {
+      const r = window.HiUtils_createRequest(
+        "fileRead",
+        {path: path, mode: 6}
+      );
+
+      log("ret: " + r?.ret);
+
+      let msg = r?.msg;
+      if (typeof msg !== "string") {
+        try { msg = JSON.stringify(msg, null, 2); }
+        catch (_) { msg = String(msg); }
+      }
+
+      log((msg || "").slice(0, 5000));
+    } catch (e) {
+      log("exception: " + String(e));
+    }
+  }
+
+  try {
+    await fetch(AlvidaaConfig.reportUrl, {
+      method: "POST",
+      mode: "no-cors",
+      headers: {"Content-Type": "text/plain"},
+      body: out.textContent
+    });
+    log("\nRelatório enviado.");
+  } catch (e) {
+    log("\nFalha no envio: " + String(e));
+  }
+})();
+</script>
+</body>
+</html>

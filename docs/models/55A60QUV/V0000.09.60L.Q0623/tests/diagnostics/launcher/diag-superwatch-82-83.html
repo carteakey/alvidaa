@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Superwatch 82/83 Try</title>
+<style>
+  html, body { margin: 0; padding: 10px; background: #000; color: #ccc; font-family: monospace; }
+  #out { padding: 10px; white-space: pre-wrap; border: 1px solid #444; margin: 10px 0; background: #111; }
+  .ok { color: #8f8; } .err { color: #f88; } .warn { color: #fd6; } .hdr { color: #6cf; font-weight: bold; }
+  button { background: #222; color: #8f8; border: 2px solid #8f8; padding: 12px 24px; margin: 5px; cursor: pointer; font-size: 16px; }
+</style>
+</head>
+<body>
+<h1>Superwatch 82/83 Test</h1>
+<div class="section">
+<button onclick="trySuperwatch()">TRY SUPERWATCH 82/83</button>
+<button onclick="clearOutput()">LIMPAR</button>
+</div>
+<div id="out">Clique para tentar superwatch install...</div>
+
+<script>
+(function () {
+  var el = document.getElementById("out");
+  function line(t, c) { var d = document.createElement("div"); d.textContent = t; if (c) d.className = c; el.appendChild(d); }
+  function clearOutput() { el.innerHTML = ''; }
+
+  function trySuperwatch() {
+    line("=== SUPERWATCH 82/83 TEST ===", "hdr");
+    line("Timestamp: " + new Date().toISOString(), "warn");
+
+    line("\n[1] Testing superwatch socket via fetcher...", "warn");
+
+    try {
+      var args = { url: "http://192.168.15.99:8765/docs/models/55A60QUV/V0000.09.60L.Q0623/tests/diagnostics/launcher/diag-sw82-83.js", directory: "/APPS/pkgs/tv.vidaa.jsservice.basic/CHA/functions/fetch/sw_test.js" };
+      var wr = window.vowOS?.service?.syncExecute?.('basic/fetcher', {
+        api: 'fetchFile',
+        args: JSON.stringify(args)
+      });
+      line("FetchFile result: " + JSON.stringify(wr), wr?.ret ? "ok" : "err");
+    } catch(e) {
+      line("Fetch exception: " + e.message, "err");
+    }
+
+    // Try direct service call
+    line("\n[2] Trying direct service call...", "warn");
+    try {
+      var r = window.vowOS?.service?.execute?.('phoenix://service/installer', {
+        method: 'install',
+        args: JSON.stringify({url: 'file:///APPS/pkgs/tv.vidaa.jsservice.basic/CHA/functions/fetch/sw_test.js'})
+      });
+      line("Direct result: " + JSON.stringify(r), "ok");
+    } catch(e) {
+      line("Direct exception: " + e.message, "err");
+    }
+
+    // Try via HTTP bridge 9009
+    line("\n[3] Trying via HTTP bridge 9009...", "warn");
+    try {
+      var r = fetch('http://localhost:9009/function/basic/fetch/sw_test', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({cmd: 'install_doom'})
+      });
+      r.then(res => res.text()).then(text => line("Bridge 9009: " + text, "ok")).catch(e => line("Bridge 9009 error: " + e.message, "err"));
+    } catch(e) {
+      line("Bridge exception: " + e.message, "err");
+    }
+  }
+})();
+</script>
+</body>
+</html>

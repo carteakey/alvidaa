@@ -1,0 +1,64 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>VIDAA Context Diagnostic</title><script src="/api/server-config.js"></script></head>
+<body>
+<pre id="out">Verificando contexto...</pre>
+<script>
+(async function () {
+    const out = document.getElementById("out");
+
+    function show(label, value) {
+        out.textContent += "\n" + label + ": " + String(value);
+    }
+
+    const svc = window.vowOS && window.vowOS.service;
+    const ctx = window.vowOSContext;
+
+    out.textContent = "=== CONTEXTO DA APLICACAO ===";
+
+    show("URL", location.href);
+    show("Origin", location.origin);
+    show("navigator.appIdentifier", navigator.appIdentifier);
+    show("typeof vowOSContext", typeof ctx);
+    show("typeof getAppIdentifier",
+         typeof ctx?.getAppIdentifier);
+
+    try {
+        show("vowOSContext.getAppIdentifier()",
+             typeof ctx?.getAppIdentifier === "function"
+             ? ctx.getAppIdentifier()
+             : "indisponível");
+    } catch (e) {
+        show("getAppIdentifier exception", e);
+    }
+
+    out.textContent += "\n\n=== IDENTIDADE E PORTAS ===";
+
+    try {
+        show("service.getIdentifier()", svc.getIdentifier());
+    } catch (e) {
+        show("getIdentifier exception", e);
+    }
+
+    show("service.port", svc.port);
+    show("service.portValidated", svc.portValidated);
+    show("service.httpOption", svc.httpOption);
+    show("service.socket", svc.socket ? "instanciado" : "null");
+    show("service.httpRequest",
+         svc.httpRequest ? "instanciado" : "null");
+
+    try {
+        await fetch(AlvidaaConfig.reportUrl, {
+            method: "POST",
+            mode: "no-cors",
+            headers: {"Content-Type": "text/plain"},
+            body: out.textContent
+        });
+        show("Envio", "solicitado");
+    } catch (e) {
+        show("Falha no envio", e);
+    }
+})();
+</script>
+</body>
+</html>
