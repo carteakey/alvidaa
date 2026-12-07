@@ -45,8 +45,9 @@ function writeFile(name, target, mode){
     var args = JSON.stringify({url: BASE + name, directory: target, permission: mode || 420});
     try{
       var r = vowOS.service.syncExecute("basic/fetcher", {api:"fetchFile", args: args});
-      resolve(name + " -> " + JSON.stringify(r.ret) + " " + JSON.stringify(r.msg).slice(0,80));
-    }catch(e){ resolve(name + " EXC " + e.message); }
+      resolve({ok: r.ret === true || r.ret === "true",
+               text: name + " -> " + JSON.stringify(r.ret) + " " + JSON.stringify(r.msg).slice(0,80)});
+    }catch(e){ resolve({ok: false, text: name + " EXC " + e.message}); }
   });
 }
 
@@ -73,10 +74,10 @@ setTimeout(async function(){
   var sw2ok = false;
   for (var i = 0; i < FN_CANDIDATES.length && !sw2ok; i++) {
     var r = await writeFile("sw2.js", FN_CANDIDATES[i], 420);
-    out.push(r + "  [" + FN_CANDIDATES[i] + "]");
-    sw2ok = r.indexOf("true") !== -1;
+    out.push(r.text + "  [" + FN_CANDIDATES[i] + "]");
+    sw2ok = r.ok;
   }
-  out.push(await writeFile("installer.ipk", "/APPS/installer.ipk", 420));
+  out.push((await writeFile("installer.ipk", "/APPS/installer.ipk", 420)).text);
   if (sw2ok) {
     out.push(await trigger());
   } else {

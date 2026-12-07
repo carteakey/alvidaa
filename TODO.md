@@ -57,7 +57,7 @@ without a device observation stays labelled as a claim.
       `… (EU_A) (EU_A (DEU))` in `EXPLOITS.md` because the id already carries
       the region. Rename the id to `09.60W.Q0612` and update the one
       `firmware_ref` that points at it. (Better: see *Keys, not labels* below.)
-- [ ] **`install.html` success check.** `sw2ok = r.indexOf("true") !== -1`
+- [x] **`install.html` success check.** `sw2ok = r.indexOf("true") !== -1`
       matches "true" anywhere, including inside a failure string. Have
       `writeFile` resolve `{ok: r.ret, text: …}` and test `ok`.
 - [ ] **Name the two write primitives.** `TESTED-MODELS.md` describes
