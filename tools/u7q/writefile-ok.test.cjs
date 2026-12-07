@@ -14,7 +14,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const HERE = __dirname;
+const HERE = path.join(__dirname, 'web');
 const PAGES = ['install.html', 'install-u909.html'];
 
 /* Load a page's inline script in a stubbed context and hand back the
