@@ -53,10 +53,10 @@ without a device observation stays labelled as a claim.
       pristine copy lives. Reversibility is the design law — write the path
       (or state that the original was captured and where) into
       `docs/models/43Q60SEVS/V0000.09.60W.Q0612/README.md`.
-- [ ] **Fix the double-region render.** `09.60W.Q0612 (EU_A)` renders as
-      `… (EU_A) (EU_A (DEU))` in `EXPLOITS.md` because the id already carries
-      the region. Rename the id to `09.60W.Q0612` and update the one
-      `firmware_ref` that points at it. (Better: see *Keys, not labels* below.)
+- [x] **Fix the double-region render.** `09.60W.Q0612 (EU_A)` rendered as
+      `… (EU_A) (EU_A (DEU))` in `EXPLOITS.md` because the id already carried
+      the region. Renamed the id to `09.60W.Q0612` and updated the three
+      `firmware_ref`s that point at it. *(done 2026-12-07 — see EXPLOITS.md)*
 - [ ] **`install.html` success check.** `sw2ok = r.indexOf("true") !== -1`
       matches "true" anywhere, including inside a failure string. Have
       `writeFile` resolve `{ok: r.ret, text: …}` and test `ok`.
