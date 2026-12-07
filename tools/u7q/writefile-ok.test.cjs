@@ -24,7 +24,7 @@ function loadWriteFile(htmlPath, stub) {
   return context.writeFile;
 }
 
-const here = __dirname;
+const here = path.join(__dirname, 'web');
 const files = ['install.html', 'install-u909.html'].map(f => path.join(here, f));
 
 for (const f of files) {
