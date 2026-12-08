@@ -28,24 +28,24 @@ Built with — and designed for — AI coding sessions (no AI agent is needed to
 
 ---
 
-## Four ways to run the launcher
+## Two primary launcher lanes (+ legacy compatibility)
 
-Lanes 1 and 2 share the same canvas page, protocol, and `config.json`. Lane 3 replaces the `/Launcher` route directly inside the vendor home engine. Lane 4 (experimental) stops `hisenseUI` completely and runs a standalone C++/GLES3 UI on DirectFB.
+alvidaa is consolidating around **two primary launcher lanes**: **Lane 1** (permanent no-root default over a LAN bridge) and **Lane 4** (the flagship rooted DirectFB C++/GLES3 launcher + `app.json` sideloading, unifying with [VIDAA Homebrew Channel](tools/homebrew/README.md) & `sdl2-vidaa` per Discussion #162). **Lane 3** remains in maintenance / compatibility fallback for SoCs not yet hardware-verified on Lane 4 (`MTK9618`, Novatek `NT72690`, HiSilicon) and Vue/DOM variants (`Free My TV`, `deskbox-home`), while **Lane 2** is retired as a launcher lane (`bridge/` stays maintained strictly as an optional on-TV daemon and Homebrew host).
 
-| Lane | Where it runs | Root | Notes |
-| --- | --- | --- | --- |
-| **1. External bridge** | Python/Go bridge on a Pi, NAS, or PC + watcher bounce | No | **Default for most owners** — safe, reversible, no root needed |
-| **2. On-TV bridge** | `alvidaa-bridge` on TV loopback (`127.0.0.1`), kept alive at boot | Yes | Self-contained on the TV — no external box to keep awake |
-| **3. Native Home** | Vue/DOM component inside the vendor `operation-ui` engine | Yes | **Default for rooted TVs** — zero browser bounce, zero stock flash, preserves stock Settings (`native-alvidaa` & `Free My TV`) |
-| **4. DirectFB C++** | Standalone C++/GLES3 UI + C++ supervisor (`backends/directfb-launcher/`) | Yes | **Experimental (55A7KAU / MTK9602)** — stops `hisenseUI` completely, ~17 ms Mali GLES3 frames, offline software-TV emulator |
+| Lane | Status | Where it runs | Root | Notes |
+| --- | --- | --- | --- | --- |
+| **1. External bridge** | **Primary (No-Root default)** | Python/Go bridge on a Pi, NAS, or PC + watcher bounce | No | Warranty- and OTA-safe default for unrooted TVs |
+| **4. DirectFB C++** | **Primary (Rooted flagship)** | Standalone C++/GLES3 UI + C++ supervisor (`backends/directfb-launcher/`) | Yes | Live-verified on `55A7KAU` (`MTK9602`), `50A51HUV` (`MTK9602`), and `100U7SAU` (`MTK9655` `trial`); `app.json` sideloading + ~17 ms GLES3 frames + offline emulator |
+| **3. Native Home** | **Compatibility fallback** | Vue/DOM component inside the vendor `operation-ui` engine | Yes | Maintained for untested Lane 4 SoCs (`MTK9618`, `NT72690`, HiSilicon) and Vue/DOM variants (`Free My TV`, `deskbox-home`, `native-alvidaa`) |
+| **2. On-TV bridge** | **Retired as launcher** (daemon-only) | `alvidaa-bridge` on TV loopback (`127.0.0.1`) | Yes | Maintained strictly as an optional on-TV loopback MQTT/HTTP daemon and Homebrew host |
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/lanes-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/img/lanes.svg">
-  <img alt="Four ways to run the alvidaa launcher: Lane 1 external bridge (no root), Lane 2 on-TV bridge (root), Lane 3 native Home (root), Lane 4 DirectFB C++ (root, experimental)." src="docs/img/lanes.svg" width="100%">
+  <img alt="alvidaa launcher architecture: Primary Lane 1 external bridge (no root), Primary Lane 4 DirectFB C++ flagship (root), Lane 3 native Home compatibility fallback (root), and Lane 2 on-TV bridge daemon (retired as launcher)." src="docs/img/lanes.svg" width="100%">
 </picture>
 
-**Trade-off at a glance:** **Lane 1** touches no firmware and keeps OTA updates and warranty intact (the stock home still appears briefly on boot/wake, and your host box stays awake). **Lanes 2–4** run on the TV itself, require an exact model + firmware root match, and mean declining Hisense OTAs ([SECURITY.md](SECURITY.md)).
+**Trade-off at a glance:** **Lane 1** touches no firmware and keeps OTA updates and warranty intact (the stock home still appears briefly on boot/wake, and your host box stays awake). **Lane 4** (and fallback **Lane 3** / daemon **Lane 2**) runs on the TV itself, requires an exact model + firmware root match, and means declining Hisense OTAs ([SECURITY.md](SECURITY.md)).
 
 Details: [docs/launcher/LANES.md](docs/launcher/LANES.md), [launcher/README.md](launcher/README.md), [tools/launcher-host/IMPLEMENTATIONS.md](tools/launcher-host/IMPLEMENTATIONS.md), and [docs/launcher/DIRECTFB-NATIVE-LAUNCHER.md](docs/launcher/DIRECTFB-NATIVE-LAUNCHER.md).
 
@@ -106,10 +106,10 @@ Newer `09.09` / `09.60` / `09.62` builds use different paths (such as `basic/fet
 
 | Path | What lives there |
 | --- | --- |
-| `launcher/`, `server/`, `bridge/` | No-root web launcher, Python MQTT server, and Go loopback bridge |
-| `tools/launcher-host/` | Lane 3 native Home scaffold (`native-alvidaa`, `Free My TV`, rollback & verification) |
-| `tools/homebrew/` | [VIDAA Homebrew Channel](tools/homebrew/README.md) — hash-verified, reversible app tiles, native binaries & daemons (`homebrew.py` + `catalog.json`) |
-| `backends/directfb-launcher/` | Lane 4 (experimental) standalone C++/GLES3 DirectFB launcher, C++ supervisor, and offline software-TV emulator |
+| `launcher/`, `server/`, `bridge/` | No-root web launcher (Lane 1), Python MQTT server, and optional on-TV Go loopback daemon (`bridge/`, retired as launcher) |
+| `tools/launcher-host/` | Lane 3 native Home compatibility fallback (`native-alvidaa`, `Free My TV`, `deskbox-home`, rollback & verification) |
+| `tools/homebrew/` | [VIDAA Homebrew Channel](tools/homebrew/README.md) — hash-verified, reversible app tiles, native binaries & daemons (`homebrew.py` + `catalog.json`), unifying with Lane 4 `app.json` & `sdl2-vidaa` |
+| `backends/directfb-launcher/` | Lane 4 (flagship rooted backend) standalone C++/GLES3 DirectFB launcher, C++ supervisor, `app.json` sideloading, and offline software-TV emulator |
 | `docs/models/<Model>/<FW>/` | **<!-- COUNT:GUIDES -->42<!-- /COUNT:GUIDES --> model- and firmware-specific guides**, evidence, and modding notes |
 | `docs/research/` | `inventory.json`, `exploits.json`, [TESTED-MODELS.md](docs/research/TESTED-MODELS.md), [EXPLOITS.md](docs/research/EXPLOITS.md), and the patched-firmware playbook |
 | `docs/launcher/` | Deployment guides, lane architecture ([LANES.md](docs/launcher/LANES.md)), and Android launcher comparisons |

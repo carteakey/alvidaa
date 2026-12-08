@@ -1,12 +1,14 @@
-# DirectFB native launcher (Lane 4 — experimental `hisenseUI` replacement)
+# DirectFB native launcher (Lane 4 — Rooted Flagship `hisenseUI` / `SystemUI` replacement)
 
-**Status:** Experimental **Lane 4** backend — merged to `main` as an opt-in
-standalone native engine while Lanes 1 (unrooted) and 3 (multi-model rooted
-Native Home) remain the current defaults. On **55A7KAU (`V0000.09.09O.P1015`,
-MTK9602 / ARMv7)**, the standalone Group 3 C++ supervisor and reversible boot
-installer are live-verified (RAM trial, watchdog recovery, cold boot, app
-launch/return, short and deep STR standby, uninstall, Group 2 remote hotkeys,
-native scalar/Bluetooth settings, and stock Settings escape hatch + Home return).
+**Status:** **Primary Rooted Flagship (Lane 4)** under the
+[Two-Lane Direction](LANES.md) alongside **Lane 1** (permanent no-root
+external bridge), while **Lane 3** (`tools/launcher-host/`) stays in Maintenance /
+Compatibility Fallback pending the remaining multi-SoC archiving gates. Live-verified
+on **55A7KAU** (`V0000.09.09O.P1015`, MTK9602, AU — RAM trial, watchdog recovery,
+cold boot, app launch/return, short and deep STR standby, uninstall, Group 2
+remote hotkeys, native scalar/Bluetooth settings, and stock Settings escape hatch
++ Home return), **50A51HUV** (`09.01O.P0813`, MTK9602, NA/SA), and **100U7SAU**
+(`V02.09.50U.Q0311`, MTK9655 `SystemUI` `trial`).
 
 ## Why a DirectFB backend?
 
@@ -67,7 +69,7 @@ and [native-apps TV results](../models/55A7KAU/V0000.09.09O.P1015/findings/144-n
 | Standalone C++ supervisor & reversible boot-time install | Verified on 55A7KAU (RAM trial, watchdog recovery, cold boot, app launch/return, short & deep STR standby, uninstall — see [finding 151](../models/55A7KAU/V0000.09.09O.P1015/findings/151-standalone-staging-requires-mktemp.md)) |
 | Native TV settings parity, pro sub-menus, channel list, tuning profiles & stock Settings escape hatch | Verified on 55A7KAU (read-only RPC sweep, flicker-free scalar edits, Bluetooth discovery/confirm, Wi-Fi scan/cancel, `ResetPicture`, `ResetSound`, `Australian DVB-T` `ManualTune`, 7-band EQ, 20pt WB + Color Tuner, `InputRename` round-trip, live channel-table iterator read, and stock Settings handoff + Home return; non-AU tuning profiles and non-empty channel attribute edits host-tested; Ethernet switch / BT unpair skipped on this unit; Parental PIN stays strictly gated/refused) |
 | Compressed on-disk assets (`FRA2`) & Lane 3 ↔ Lane 4 UX parity | Implemented & host-tested (`5.97 MiB` standard install; gallery backdrops, 16 studio PNGs, input hide/reorder/boot-input, favorites reorder, Apps ambient brand tinting, smooth scroll & focus animations, 12h clock, OLED idle clock, plus App Groups CRUD backported to Lane 3) |
-| Multi-model profile registry (`models.json`) & dual `lmq`/`kmq` + `lomodelrpc`/`kimodelrpc` ABI | Verified on 55A7KAU (`mtk9602-hisenseui`) and 100U7SAU `V02.09.50U.Q0311` (`auto-systemui` / MTK9655 — live contributor sweep confirmed `trial` takeover, GPU, remote, catalog, Netflix/YouTube launch + Home return, STR/focus logging, and reboot restore; persistent boot hook and native sideloading under enforcing SELinux remain pending there, and MTK9618 is untested; see [the 100U7SAU Lane 4 finding](../models/100U7SAU/V02.09.50U.Q0311/findings/01-lane4-directfb-launcher.md)) |
+| Multi-model profile registry (`models.json`) & dual `lmq`/`kmq` + `lomodelrpc`/`kimodelrpc` ABI | Verified on **55A7KAU** (`mtk9602-hisenseui`, `V0000.09.09O.P1015`), **50A51HUV** (`09.01O.P0813`, MTK9602 NA/SA — see [the 50A51HUV model guide](../models/50A51HUV/09.01O.P0813/README.md)), and **100U7SAU** (`V02.09.50U.Q0311`, `auto-systemui` / MTK9655 — live contributor sweep confirmed `trial` takeover, GPU, remote, catalog, Netflix/YouTube launch + Home return, STR/focus logging, and reboot restore; persistent boot hook and native sideloading under enforcing SELinux remain pending there, and MTK9618 / non-MTK SoCs are untested; see [the 100U7SAU Lane 4 finding](../models/100U7SAU/V02.09.50U.Q0311/findings/01-lane4-directfb-launcher.md)) |
 
 Related research included in this PR:
 
@@ -128,16 +130,17 @@ the new location on the next power cycle. If the install step fails, the TV is
 left on stock and running `install` again picks up the saved preferences and
 apps.
 
-### Sideloading native ARMv7 apps (experimental, `lane4-dev`)
+### Sideloading native ARMv7 apps (`app.json` & Homebrew unification)
 
 Native ARMv7 binaries (or `#!` wrapper scripts) packaged with an `app.json`
-manifest install into the canonical `/APPS/alvidaa/apps/<id>/` directory
-(shared across all tested SoCs; `--install-dir` overrides derive
-`<parent-of-install-dir>/apps/<id>/` for legacy `/var/local/alvidaa/directfb`
-installs) and launch directly from Lane 4 as `native_<id>` tiles. When
-selected, `alvidaa-ui` releases DirectFB/EGL completely, the supervisor
-`execve`s the binary directly, captures stdout/stderr to
-`<runtimeDir>/app-<id>.log`, and resumes Lane 4 when the process exits. Both
+manifest — unifying with the [VIDAA Homebrew Channel](../../tools/homebrew/README.md)
+and `sdl2-vidaa` (Discussion #162) — install into the canonical
+`/APPS/alvidaa/apps/<id>/` directory (shared across all tested SoCs;
+`--install-dir` overrides derive `<parent-of-install-dir>/apps/<id>/` for
+legacy `/var/local/alvidaa/directfb` installs) and launch directly from Lane 4
+as `native_<id>` tiles. When selected, `alvidaa-ui` releases DirectFB/EGL
+completely, the supervisor `execve`s the binary directly, captures stdout/stderr
+to `<runtimeDir>/app-<id>.log`, and resumes Lane 4 when the process exits. Both
 `install-standalone.py` (fast local dev sideloading) and
 `tools/homebrew/homebrew.py` (catalog/remote download/SHA-256/receipts) share
 the same [`tools/homebrew/native_app_pkg.py`](../../tools/homebrew/native_app_pkg.py)
@@ -299,17 +302,21 @@ screen or unverified rollback needs manual recovery. `trial`, `disable` and
 power cycle until after verified hook restoration and file removal. See the
 [teardown precautions](../../backends/directfb-launcher/README.md).
 
-## Path to becoming the rooted default (graduation criteria)
+## Two-Lane Consolidation & Lane 3 archiving gates
 
-Lanes 1 (unrooted external server) and 3 (multi-model rooted Native Home in
-`tools/launcher-host/`) remain the recommended defaults today. Offline
-engineering for Lane 4 graduation is complete; remaining blockers are
-hardware-only validation:
+Under the [Two-Lane Direction](LANES.md), **Lane 1** (unrooted external server)
+and **Lane 4** (DirectFB C++/GLES3 + `app.json` sideloading, unifying with
+[VIDAA Homebrew Channel](../../tools/homebrew/README.md) & `sdl2-vidaa` per
+Discussion #162) are the two flagship launcher lanes. **Lane 2** (`bridge/`) is
+retired as a launcher lane (maintained strictly as an optional on-TV daemon and
+Homebrew host), and **Lane 3** (`tools/launcher-host/`) is in **Maintenance /
+Compatibility Fallback** until the remaining hardware-only SoC archiving gates
+below are closed:
 
 1. **Done offline — Compressed on-disk assets (`FRA2`):** zlib-compressed
    `.rgba` rasters drop the standard `install-standalone.py plan` footprint
    from ~47.4 MiB to **5.97 MiB** on flash.
-2. **Verified on 55A7KAU — Native TV settings, pro sub-menus & stock Settings escape hatch:**
+2. **Verified on MTK9602 (`55A7KAU` & `50A51HUV`) — Native TV settings, pro sub-menus & stock Settings escape hatch:**
    Everyday Picture/Sound/HDMI-CEC/Accessibility/System/Parental controls,
    5/7-band audio EQ, 2/10/20-point white balance + Color Tuner, custom
    `InputRename`, `ChannelEdit` table iterator, Wi-Fi/Ethernet, Bluetooth,
@@ -317,7 +324,8 @@ hardware-only validation:
    (DVB-T/C/S, ATSC, ISDB-T) run natively with runtime capability probing
    (`native_settings_capabilities.hpp`), backed by *"Open stock TV Settings
    (temporary)"* with physical Home-key return (Parental PIN stays strictly
-   gated/refused).
+   gated/refused). Live-verified across both **55A7KAU** (`V0000.09.09O.P1015`,
+   AU) and **50A51HUV** (`09.01O.P0813`, NA/SA).
 3. **Done offline — Lane 3 ↔ Lane 4 UX parity:** Gallery backdrops, 16 studio
    hardware/door PNGs, input hiding/reordering, explicit boot input, 12h clock,
    and OLED drifting idle clock are in `alvidaa/shell.cpp`, and Lane 4's in-UI
@@ -327,16 +335,21 @@ hardware-only validation:
    `native_model_abi.hpp` (runtime `lmq`/`kmq` + `lomodelrpc`/`kimodelrpc`
    selection + dynamic graphics device group discovery), and
    `install-standalone.py --model-profile` remove 55A7KAU hardcoding.
-5. **Remaining (hardware-only):**
-   - **Second SoC/engine validation (MTK9655 / MTK9618 `SystemUI`):** a
-     contributor live-verified the integrated `auto-systemui` profile on
-     100U7SAU `V02.09.50U.Q0311` (`trial` takeover, GPU, remote, catalogue,
-     Netflix/YouTube launch + Home return, STR/focus logging, and reboot
-     restore). Persistent boot hook installation and native sideloading under
-     enforcing SELinux still need a live run on 100U7SAU; MTK9618 is untested.
+5. **Remaining hardware-only SoC archiving & edge gates:**
+   - **MTK9655 persistent boot hook & enforcing-SELinux sideloading (`100U7SAU` `V02.09.50U.Q0311`):**
+     `trial` takeover, GPU, remote, catalogue, Netflix/YouTube launch + Home
+     return, STR/focus logging, and reboot restore are live-verified on
+     100U7SAU; persistent boot hook installation and native `app.json`
+     sideloading under enforcing SELinux remain the MTK9655 archiving gates.
+   - **MTK9618 & non-MTK SoC assessment (Lane 3 archiving gate):** hardware
+     assessment on **MTK9618** (`SystemUI`), **Novatek `NT72690`**, and
+     **HiSilicon** sets (either Lane 4 hardware verification or formal
+     classification where Lane 3 stays permanent fallback) is required before
+     archiving `tools/launcher-host/`.
    - **Remaining hardware edges:** Ethernet switch / Bluetooth unpair (skipped
-     on 55A7KAU), non-Australian broadcast tuning profiles, and non-empty
-     channel-attribute writes on a TV with tuned channels (see [TODO.md](../../TODO.md)).
+     on 55A7KAU), non-Australian broadcast tuning profiles, non-empty
+     channel-attribute writes on a TV with tuned channels, and Parental PIN
+     unlock/change (`PinConfirm` / `ChangePin`) (see [TODO.md](../../TODO.md)).
 
 ## Where collaboration would help most
 
