@@ -1,11 +1,18 @@
 #!/bin/sh
-# alvidaa root hook v13 — CANONICAL TEMPLATE (tools/otaTest-hook.sh)
+# alvidaa root hook v14 — CANONICAL TEMPLATE (tools/otaTest-hook.sh)
 #
 # This is the exact script the installer (launcher/hookinstall.html) writes
 # to /var/local/otaTest.sh, where it runs as root at every boot. The
 # installer injects the install timestamp into the header line below.
 #
 # Changelog
+#   v14 (2026-12-08):
+#     - Fix 30 s dropbear watchdog kill loop on 50A51HUV: `pgrep` is absent on
+#       this firmware (`pgrep: command not found`), causing `pgrep -f 'dropbear -F'`
+#       to fail every 30 s and execute `kill -9 $(pidof dropbear)`, dropping
+#       long SSH sessions with exit 255. Replaced both `pgrep -f dropbear`
+#       and `pgrep -f 'dropbear -F'` with `pidof dropbear > /dev/null 2>&1`
+#       (matching `pidof telnetd` and `pidof alvidaa-bridge`).
 #   v13 (2026-11-05, ds41-acked design; deployed to the TV same day, md5
 #        35f3df188442e0610b3fe9a5e6b6cc7d, v12 preserved as otaTest.v12.bak):
 #        doctor confirms 'hook ok v13 watchdog:alive kill-switch:absent'.
@@ -42,7 +49,7 @@
 # Remove entirely: rm -rf /var/local/otaTest.sh /var/local/tvtools /var/local/roothome
 # Kill-switch: touch /var/local/hook.off (this script exits 0 before anything).
 [ -f /var/local/hook.off ] && exit 0
-# alvidaa root hook v13 — installed <ISO timestamp injected by hookinstall.html>
+# alvidaa root hook v14 — installed <ISO timestamp injected by hookinstall.html>
 # remove: rm -rf /var/local/otaTest.sh /var/local/tvtools /var/local/roothome
 exec > /var/local/otaTest.log 2>&1
 chmod 644 /var/local/otaTest.log
@@ -103,10 +110,10 @@ md5sum /var/local/tvtools/dropbear /var/local/roothome/authorized_keys
 /var/local/tvtools/busybox telnetd -p 2323 -l /bin/sh && echo TELNETD-OK-2323
 kill -9 $(pidof dropbear) 2>/dev/null
 /var/local/tvtools/dropbear -F -E -p 2222 -r /var/local/tvtools/host_ed25519 -D /var/local/roothome -s > /var/local/dropbear.log 2>&1 &
-sleep 1; chmod 644 /var/local/dropbear.log; pgrep -f dropbear > /dev/null && echo DROPBEAR-OK-2222
-# v13 watchdog: immortal, but the kill-switch is re-checked every iteration
+sleep 1; chmod 644 /var/local/dropbear.log; pidof dropbear > /dev/null 2>&1 && echo DROPBEAR-OK-2222
+# v14 watchdog: immortal, but the kill-switch is re-checked every iteration
 # so /var/local/hook.off still disarms it without editing the hook.
-(while [ 1 = 1 ]; do sleep 30; [ -f /var/local/hook.off ] && exit 0; pgrep -f 'dropbear -F' > /dev/null || { kill -9 $(pidof dropbear) 2>/dev/null; /var/local/tvtools/dropbear -F -E -p 2222 -r /var/local/tvtools/host_ed25519 -D /var/local/roothome -s >> /var/local/dropbear.log 2>&1 & chmod 644 /var/local/dropbear.log; }; pidof telnetd > /dev/null || /var/local/tvtools/busybox telnetd -p 2323 -l /bin/sh; [ -f /var/local/alvidaa/alvidaa-bridge ] && { pidof alvidaa-bridge > /dev/null || /var/local/alvidaa/alvidaa-bridge -keys /var/local/alvidaa/keys -assets /var/local/alvidaa/launcher -config /var/local/alvidaa/config.json -addr 0.0.0.0:8770 -mqtt 127.0.0.1:36669 >> /var/local/alvidaa/bridge.log 2>&1 & }; done) &
+(while [ 1 = 1 ]; do sleep 30; [ -f /var/local/hook.off ] && exit 0; pidof dropbear > /dev/null 2>&1 || { kill -9 $(pidof dropbear) 2>/dev/null; /var/local/tvtools/dropbear -F -E -p 2222 -r /var/local/tvtools/host_ed25519 -D /var/local/roothome -s >> /var/local/dropbear.log 2>&1 & chmod 644 /var/local/dropbear.log; }; pidof telnetd > /dev/null || /var/local/tvtools/busybox telnetd -p 2323 -l /bin/sh; [ -f /var/local/alvidaa/alvidaa-bridge ] && { pidof alvidaa-bridge > /dev/null || /var/local/alvidaa/alvidaa-bridge -keys /var/local/alvidaa/keys -assets /var/local/alvidaa/launcher -config /var/local/alvidaa/config.json -addr 0.0.0.0:8770 -mqtt 127.0.0.1:36669 >> /var/local/alvidaa/bridge.log 2>&1 & }; done) &
 D=/var/local/rootdumps; mkdir -p $D; chmod 755 $D; chmod 644 $D/* 2>/dev/null
 ps
 iptables -L -n 2>&1 | head -60
@@ -125,4 +132,4 @@ if [ -f /var/local/alvidaa/alvidaa-bridge ] && ! pidof alvidaa-bridge > /dev/nul
     -mqtt 127.0.0.1:36669 > /var/local/alvidaa/bridge.log 2>&1 &
 fi
 
-echo 'hook v13 done'
+echo 'hook v14 done'

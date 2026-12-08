@@ -135,6 +135,9 @@ Details: [findings/06-ssh-gauntlet.md](findings/06-ssh-gauntlet.md)
   [findings/09-endpoints.md](findings/09-endpoints.md)
 - **The launcher goes native** (roadmap):
   [LAUNCHER_V2.md](../../../launcher/LAUNCHER_V2.md)
+- **Lane 4 DirectFB launcher** (`2026-12-08` live verification + `otaTest.sh`
+  watchdog trap):
+  [findings/14-lane4-directfb-launcher.md](findings/14-lane4-directfb-launcher.md)
 - **The rite of passage**: DOOM at 1080p on the framebuffer.
   [DOOM.md](DOOM.md)
 
