@@ -316,16 +316,19 @@ below are closed:
 1. **Done offline — Compressed on-disk assets (`FRA2`):** zlib-compressed
    `.rgba` rasters drop the standard `install-standalone.py plan` footprint
    from ~47.4 MiB to **5.97 MiB** on flash.
-2. **Verified on MTK9602 (`55A7KAU` & `50A51HUV`) — Native TV settings, pro sub-menus & stock Settings escape hatch:**
-   Everyday Picture/Sound/HDMI-CEC/Accessibility/System/Parental controls,
-   5/7-band audio EQ, 2/10/20-point white balance + Color Tuner, custom
-   `InputRename`, `ChannelEdit` table iterator, Wi-Fi/Ethernet, Bluetooth,
-   picture/sound resets, and international broadcast tuning profiles
-   (DVB-T/C/S, ATSC, ISDB-T) run natively with runtime capability probing
-   (`native_settings_capabilities.hpp`), backed by *"Open stock TV Settings
-   (temporary)"* with physical Home-key return (Parental PIN stays strictly
-   gated/refused). Live-verified across both **55A7KAU** (`V0000.09.09O.P1015`,
-   AU) and **50A51HUV** (`09.01O.P0813`, NA/SA).
+2. **Verified on MTK9602 (`55A7KAU` & `50A51HUV`) — Native TV settings (`55A7KAU`) & core launcher UX (`55A7KAU` + `50A51HUV`):**
+   - **55A7KAU** (`V0000.09.09O.P1015`, AU): Everyday Picture/Sound/HDMI-CEC/Accessibility/System/Parental controls,
+     5/7-band audio EQ, 2/10/20-point white balance + Color Tuner, custom
+     `InputRename`, `ChannelEdit` table iterator, Wi-Fi/Ethernet, Bluetooth,
+     picture/sound resets, and international broadcast tuning profiles
+     (DVB-T/C/S, ATSC, ISDB-T) run natively with runtime capability probing
+     (`native_settings_capabilities.hpp`), backed by *"Open stock TV Settings
+     (temporary)"* with physical Home-key return (Parental PIN stays strictly
+     gated/refused).
+   - **50A51HUV** (`09.01O.P0813`, NA/SA): `auto-hisenseui` probe, RAM trials,
+     staged dock rendering, physical HDMI switching, app launch, and AirPlay
+     pairing are live-verified (see [finding 14](../models/50A51HUV/09.01O.P0813/findings/14-lane4-directfb-launcher.md) / PR #165); native TV settings, pro sub-menus, and the
+     stock Settings escape hatch remain unverified on `50A51HUV`.
 3. **Done offline — Lane 3 ↔ Lane 4 UX parity:** Gallery backdrops, 16 studio
    hardware/door PNGs, input hiding/reordering, explicit boot input, 12h clock,
    and OLED drifting idle clock are in `alvidaa/shell.cpp`, and Lane 4's in-UI
@@ -336,11 +339,13 @@ below are closed:
    selection + dynamic graphics device group discovery), and
    `install-standalone.py --model-profile` remove 55A7KAU hardcoding.
 5. **Remaining hardware-only SoC archiving & edge gates:**
-   - **MTK9655 persistent boot hook & enforcing-SELinux sideloading (`100U7SAU` `V02.09.50U.Q0311`):**
+   - **MTK9655 persistent boot hook (`100U7SAU` `V02.09.50U.Q0311`):**
      `trial` takeover, GPU, remote, catalogue, Netflix/YouTube launch + Home
-     return, STR/focus logging, and reboot restore are live-verified on
-     100U7SAU; persistent boot hook installation and native `app.json`
-     sideloading under enforcing SELinux remain the MTK9655 archiving gates.
+     return, STR/focus logging, reboot restore, and enforcing-SELinux
+     `runAs: "ui"` native `app.json` sideloading (`doom` + `gzdoom`, verified by
+     `@rtype-cpu` in Discussion #103) are live-verified on `100U7SAU`;
+     persistent boot hook installation (and MTK9655 starter input support in
+     PR #167) remain the MTK9655 archiving gates.
    - **MTK9618 & non-MTK SoC assessment (Lane 3 archiving gate):** hardware
      assessment on **MTK9618** (`SystemUI`), **Novatek `NT72690`**, and
      **HiSilicon** sets (either Lane 4 hardware verification or formal

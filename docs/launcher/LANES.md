@@ -95,8 +95,7 @@ expansion:
     **`deskbox-home`**, or **`native-alvidaa`**).
 - **Explicit archiving criteria:** `tools/launcher-host/` will move to archived
   status only once:
-  1. Lane 4 passes persistent boot-hook and SELinux-enforcing `app.json`
-     sideloading verification on **MTK9655** (`100U7SAU`); and
+  1. Lane 4 passes persistent boot-hook verification on **MTK9655** (`100U7SAU`) — enforcing-SELinux `runAs: "ui"` `app.json` sideloading (`doom` + `gzdoom`) is already live-verified by `@rtype-cpu` in Discussion #103; and
   2. **MTK9618** and non-MTK SoCs (**Novatek `NT72690`**, **HiSilicon**) have
      either completed Lane 4 hardware verification or been formally classified as
      requiring Lane 3 permanently.
@@ -111,8 +110,8 @@ as an optional **on-TV loopback MQTT/HTTP daemon and Homebrew host** (serving
 Historical boot-chain and browser-bounce notes are preserved below for existing
 setups and `bridge/` maintenance:
 
-Boot chain (hook v13 in repo — template + installer; the running TV hook
-is v12 until redeploy, all under
+Boot chain (hook v14 in repo — template `tools/otaTest-hook.sh` and installers
+`launcher/hookinstall.html` / `launcher/hookinstall-e7qtuk.html`; all under
 `/var/local/`): network wait → `tvtools`
 (static busybox/dropbear) → dropbear on :2222 → **`alvidaa-bridge`**
 (`bridge/`, static armv7 Go, `tools/build-bridge.sh`): HTTP static + WS hub
