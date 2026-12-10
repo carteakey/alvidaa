@@ -7,7 +7,7 @@ Rules that still apply: generated tables are never edited by hand (`./scripts/ch
 ## Two-Lane Consolidation & Open Work
 
 - **DirectFB launcher — Primary Rooted Flagship (Lane 4)** ([LANES.md](docs/launcher/LANES.md) / [DIRECTFB-NATIVE-LAUNCHER.md](docs/launcher/DIRECTFB-NATIVE-LAUNCHER.md) / [FUTURE-WANTS.md](backends/directfb-launcher/FUTURE-WANTS.md)):
-  - **MTK9655 persistent boot hook gate (`100U7SAU` `V02.09.50U.Q0311`):** `auto-systemui` `trial` (`/APPS/alvidaa/directfb` staging, `SystemUI` takeover, GPU, remote, catalog, Netflix/YouTube + Home return, reboot restore) and enforcing-SELinux `runAs: "ui"` native `app.json` sideloading (`doom` + `gzdoom`, `@rtype-cpu` in Discussion #103) are live-verified; persistent boot hook installation (plus MTK9655 starter input PR #167) remain pending.
+  - **MTK9655 persistent boot hook gate (`100U7SAU` `V02.09.50U.Q0311`):** `auto-systemui` `trial` (`/APPS/alvidaa/directfb` staging, `SystemUI` takeover, GPU, remote, catalog, Netflix/YouTube + Home return, reboot restore), enforcing-SELinux `runAs: "ui"` native `app.json` sideloading (`doom` + `gzdoom`, `@rtype-cpu` in Discussion #103), and evdev starter input (PR #167) are live-verified; persistent boot hook installation remains pending.
   - **Multi-SoC Lane 3 archiving gates (`MTK9618` / Novatek `NT72690` / HiSilicon):** hardware validation on `MTK9618` (`SystemUI`) and non-MTK SoCs to determine where Lane 4 applies vs. where Lane 3 remains permanent compatibility fallback before archiving `tools/launcher-host/`.
   - **Remaining 55A7KAU hardware edges & features:**
     - Parental PIN unlock/change (`PinConfirm` / `ChangePin` + writable `ParentalLock`) — kept gated pending a safe auth-verdict path (stock Settings escape hatch covers it for now).

@@ -326,9 +326,12 @@ below are closed:
      (temporary)"* with physical Home-key return (Parental PIN stays strictly
      gated/refused).
    - **50A51HUV** (`09.01O.P0813`, NA/SA): `auto-hisenseui` probe, RAM trials,
-     staged dock rendering, physical HDMI switching, app launch, and AirPlay
-     pairing are live-verified (see [finding 14](../models/50A51HUV/09.01O.P0813/findings/14-lane4-directfb-launcher.md) / PR #165); native TV settings, pro sub-menus, and the
-     stock Settings escape hatch remain unverified on `50A51HUV`.
+     staged dock rendering, physical HDMI switching (`HDMI 3`), app launch,
+     incoming AirPlay pairing PIN display, and `Native Starter` catalog staging
+     are live-verified (see [finding 14](../models/50A51HUV/09.01O.P0813/findings/14-lane4-directfb-launcher.md)); native TV settings, pro sub-menus,
+     the stock Settings escape hatch, post-`a7ff394` AirPlay disconnect/settle
+     paths, STR standby/resume, and interactive native app execution remain
+     unverified on `50A51HUV`.
 3. **Done offline — Lane 3 ↔ Lane 4 UX parity:** Gallery backdrops, 16 studio
    hardware/door PNGs, input hiding/reordering, explicit boot input, 12h clock,
    and OLED drifting idle clock are in `alvidaa/shell.cpp`, and Lane 4's in-UI
@@ -341,11 +344,11 @@ below are closed:
 5. **Remaining hardware-only SoC archiving & edge gates:**
    - **MTK9655 persistent boot hook (`100U7SAU` `V02.09.50U.Q0311`):**
      `trial` takeover, GPU, remote, catalogue, Netflix/YouTube launch + Home
-     return, STR/focus logging, reboot restore, and enforcing-SELinux
+     return, STR/focus logging, reboot restore, enforcing-SELinux
      `runAs: "ui"` native `app.json` sideloading (`doom` + `gzdoom`, verified by
-     `@rtype-cpu` in Discussion #103) are live-verified on `100U7SAU`;
-     persistent boot hook installation (and MTK9655 starter input support in
-     PR #167) remain the MTK9655 archiving gates.
+     `@rtype-cpu` in Discussion #103), and evdev starter input (PR #167) are
+     live-verified on `100U7SAU`; persistent boot hook installation remains the
+     MTK9655 archiving gate.
    - **MTK9618 & non-MTK SoC assessment (Lane 3 archiving gate):** hardware
      assessment on **MTK9618** (`SystemUI`), **Novatek `NT72690`**, and
      **HiSilicon** sets (either Lane 4 hardware verification or formal

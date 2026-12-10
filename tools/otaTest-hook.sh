@@ -13,6 +13,10 @@
 #       long SSH sessions with exit 255. Replaced both `pgrep -f dropbear`
 #       and `pgrep -f 'dropbear -F'` with `pidof dropbear > /dev/null 2>&1`
 #       (matching `pidof telnetd` and `pidof alvidaa-bridge`).
+#     - Known limit: `pidof dropbear` matches open SSH session processes as well
+#       as the `-F` listener (so if the listener dies while a session is open,
+#       restart waits until that session ends), and `kill -9 $(pidof dropbear)`
+#       in the fallback branch is a no-op when `pidof` returned empty.
 #   v13 (2026-11-05, ds41-acked design; deployed to the TV same day, md5
 #        35f3df188442e0610b3fe9a5e6b6cc7d, v12 preserved as otaTest.v12.bak):
 #        doctor confirms 'hook ok v13 watchdog:alive kill-switch:absent'.

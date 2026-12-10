@@ -71,10 +71,32 @@ During live trials and installation, long SSH commands (`trial`, `install`,
   `pgrep -f 'dropbear -F'` with `pidof dropbear > /dev/null 2>&1` (matching
   `pidof telnetd` and `pidof alvidaa-bridge` on the same watchdog line).
 
+## Follow-up live verification (2026-12-08/09, `PR #165`)
+
+After staging the initial bundle above, three follow-up live checks were
+verified on `50A51HUV`:
+
+- **Physical HDMI switching (`HDMI 3`) & app launch:** Fixing the missing
+  `kilby.sl2.hdr.*` PVR policy keys when `type == 0` (`96151dd`) unblocked
+  live HDMI input switching (`HDMI 3`) and app launch under `auto-hisenseui`.
+- **Incoming AirPlay pairing PIN (`4785812` / `8dfef69`):** Sending an AirPlay
+  request from an Apple device launches `AirPlayApp` via the `AirPlayBridge`
+  APM event path and renders the 4-digit pairing PIN cleanly on-screen
+  (post-`a7ff394`/`2853bf9` disconnect/settle self-return and daemon filtering
+  remain pending live re-verification).
+- **`Native Starter` sideload packaging:** Cross-built `examples/native-app-starter`
+  (`GLIBC_2.4`), sideloaded it to `/var/local/alvidaa/apps/starter` via
+  `install-standalone.py install-app`, and confirmed `alvidaa-supervisor`
+  published `native_starter` (`"launchable": true, "runAs": "ui"`) in
+  `/var/local/alvidaa/directfb/state/catalog.json`.
+
 ## Unverified on `50A51HUV` (not yet exercised)
 
+- Native TV settings, pro sub-menus, and *"Open stock TV Settings
+  (temporary)"* escape hatch.
+- Post-`a7ff394`/`2853bf9` AirPlay disconnect/settle exit paths and STR
+  standby/resume on `50A51HUV`.
+- Interactive `Native Starter` launch, remote key input, audio chime, exit,
+  log viewer, and in-UI removal.
 - Persistent boot hook integration in `/var/local/otaTest.sh` (and cold-boot
   verification with the v14 watchdog fix installed on the TV).
-- Physical remote testing inside native apps and STR standby/resume on
-  `50A51HUV`.
-- Native app sideloading on `50A51HUV`.
