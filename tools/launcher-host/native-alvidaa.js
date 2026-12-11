@@ -3206,9 +3206,9 @@
                   (spRow.kind === "boot-input" && spRow.value !== "off") ||
                   (spRow.kind === "wallpaper" && spRow.value !== "Minimal Dark") ||
                   (spRow.kind === "input-order-item" && spRow.value !== "hidden");
-                spInner.push(h("div", { style: box(spW - 112 - 248, (rowCardH - 36) / 2, 224, 36, {
+                spInner.push(h("div", { style: box(spW - 112 - 248, (rowCardH - 36) / 2, 194, 34, {
                   borderRadius: 18,
-                  padding: "0 " + s(14), boxSizing: "border-box",
+                  padding: "0 " + s(14),
                   whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
                   backgroundColor: valPositive ? "rgba(16,185,129,0.16)" :
                     valAccent ? "rgba(56,189,248,0.14)" : "rgba(255,255,255,0.05)",
