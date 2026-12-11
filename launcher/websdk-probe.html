@@ -1,0 +1,55 @@
+<!doctype html>
+<!-- READ-ONLY probe: tests WebSDK_createFileRequest fileRead on
+     websdk/Appinfo.json. No write. Exploratory step for VIDAA U6 / older
+     Novatek sets that expose WebSDK_* instead of HiUtils_createRequest. -->
+<html><head><meta charset="utf-8"><title>websdk-probe</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; color: #ccc;
+               font: 20px/1.4 Menlo, Consolas, monospace; }
+  pre { white-space: pre-wrap; word-break: break-all; padding: 10px; margin: 0; }
+</style>
+</head>
+<body><pre id="out">probing (read-only)…</pre><script>
+(function () {
+  "use strict";
+  var out = document.getElementById("out");
+  var rep = { started: new Date().toISOString(), origin: location.origin, bridge: {} };
+  function line(t) { out.textContent += "\n" + t; }
+
+  rep.bridge.websdk_createFileRequest = typeof WebSDK_createFileRequest === "function";
+  rep.bridge.websdk_createLibRequest = typeof WebSDK_createLibRequest === "function";
+  line("WebSDK_createFileRequest present: " + rep.bridge.websdk_createFileRequest);
+
+  if (rep.bridge.websdk_createFileRequest) {
+    // try a few plausible call shapes — some firmware wants (op, argsObj),
+    // others (argsObj) with an "op"/"action" field inside.
+    var attempts = [
+      function () { return WebSDK_createFileRequest("fileRead", { path: "websdk/Appinfo.json", mode: 6 }); },
+      function () { return WebSDK_createFileRequest({ op: "fileRead", path: "websdk/Appinfo.json", mode: 6 }); },
+      function () { return WebSDK_createFileRequest("fileRead", "websdk/Appinfo.json"); }
+    ];
+    for (var i = 0; i < attempts.length; i++) {
+      try {
+        var r = attempts[i]();
+        rep["attempt" + i] = { ok: true, type: typeof r,
+          value: (function () { try { return JSON.stringify(r).slice(0, 500); } catch (e) { return String(r).slice(0, 500); } })() };
+        line("attempt " + i + ": " + JSON.stringify(rep["attempt" + i]));
+      } catch (e) {
+        rep["attempt" + i] = { ok: false, error: String(e) };
+        line("attempt " + i + " threw: " + e);
+      }
+    }
+  } else {
+    line("no WebSDK_createFileRequest on this page");
+  }
+
+  try {
+    var x = new XMLHttpRequest();
+    x.open("POST", "/api/recon", true);
+    x.setRequestHeader("Content-Type", "application/json");
+    x.send(JSON.stringify({ tag: "websdk-probe", at: new Date().toISOString(), report: rep }));
+  } catch (e) {}
+
+  out.textContent += "\n[done — read-only, nothing written]";
+})();
+</script></body></html>

@@ -1282,6 +1282,29 @@
         "root": "untested",
         "notes": "Retail 43Q6Q (IND / EM_C); read-only fingerprint returned model 43E70QEVS, serial type 43E7QE, firmware V0000.09.60W.Q0612, chipset MTK9603, VIDAA U09.60, API 3.0.1, panel 3840x2160, Chromium 111 Odin armv7l; SSDP (:18400/MediaServer/rendererdevicedesc.xml) reports transport_protocol=3290, region=6; :3366/dd.xml reports modelName 43E7QE. Pairing with TV Wi-Fi MAC + external Lane 1 launcher (/api/open, /ws, icons) verified. Direct HiUtils fileWrite / INSTALL AS APP returned 503 'client request permission check error, please check appconfig'; http://localhost:9009 returned 503 sdkVersion 1.5.0, wss://localhost:9888 open. basic/fetcher write + FaaS exec as uid 314 verified (/APPS/websdk/ existed with only hasgamehub.json; Appinfo.json absent ENOENT until created as uid 314, chmod 664 -> Home tile verified working after cold reboot). Root not attempted."
       }
+    },
+    {
+      "id": "V0000.06.12K.N1213",
+      "model": "55A56FEVS",
+      "region": "FR",
+      "soc": "NT72671D",
+      "vidaa_os": "U06.12",
+      "transport_protocol": "?",
+      "browser": "?",
+      "build_date": "?",
+      "tested_by": [
+        "gh:Bakanda07"
+      ],
+      "capabilities": {
+        "pairing": "achieved",
+        "launcher": "blocked",
+        "file_bridge_traversal": "untested",
+        "file_bridge_write": "untested",
+        "identity_gate": "untested",
+        "euladpp_untar": "untested",
+        "root": "untested",
+        "notes": "Internal modelName 55A5FE per UPnP :3366/dd.xml (older urn:restful-tv-org schema, no transport_protocol field). MQTT pairing: modern/middle/standard profiles rejected rc=135; legacy (static hisenseservice/multimqttservice) profile connects but only with the real 2018 RemoteNOW client cert (rcm_certchain_pem.cer/rcm_pem_privkey.pkcs8, sourced from the public d3nd3/Hisense-mqtt-keyfiles bundle) — a throwaway self-signed cert fails TLS handshake (TLSV1_ALERT_UNKNOWN_CA), unlike 09.01O.P0813 where any cert passes. PIN accepted but no tokenissuance ever arrives; vidaa_server.py's no-tokens.json legacy fallback is the correct path, pair.py is not needed. Launcher canvas renders fine in the TV browser over the legacy MQTT link. Self-install blocked: HiUtils_createRequest/Hisense_installApp both absent; WebSDK_createFileRequest is present but fileRead on websdk/Appinfo.json returns {ret:true, type:string, value:\"\"} for every call shape tried, confirmed independent of page origin (tested via a local dnsmasq redirecting vidaahub.com to the host, reverted after) — same empty-string symptom as VS1165UD1_0400. No fileWrite attempted. Root not attempted."
+      }
     }
   ]
 }

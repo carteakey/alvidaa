@@ -62,6 +62,7 @@ builds.
 | VS1140FE2_0407 (Toshiba-Vestel, brand tve) | EU (tve) | Novatek NT72690 (aarch64 kernel, armhf userland) | U09.09 | V0000.09.09R.Q0107 | 2140 | Chromium (armv7l) | untested | achieved | [@jasimancas](https://github.com/jasimancas) |
 | 43Q60QUV (retail 43Q6QV) | BRA / AM | MediaTek MTK9603 (opkg arch mtk9603; device tree mt5896 / mt5873, armv7l) | U09.60 | V0000.09.60L.Q0623 (43Q60QUV) | ? (SSDP M-SEARCH gave no response) | Chromium 111.5563.5.1 "Odin" (armv7l, UA VIDAA/9.0) | working | achieved | [@lhenr1que](https://github.com/lhenr1que) |
 | 43E70QEVS (retail 43Q6Q) | IND / EM_C | MediaTek MTK9603 | U09.60 | V0000.09.60W.Q0612 (43E70QEVS) | 3290 | Chromium 111.5563.5.1 "Odin" (armv7l, UA VIDAA/9.0) | working | untested | [@SayanthD](https://github.com/SayanthD) |
+| 55A56FEVS | FR | NT72671D | U06.12 | V0000.06.12K.N1213 | ? | ? | blocked | untested | [@Bakanda07](https://github.com/Bakanda07) |
 <!-- INVENTORY:END -->
 
 ## What each token means on each unit
