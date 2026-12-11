@@ -53,6 +53,7 @@ Two lanes share one TV:
 | `scripts/gen-site.py` | renders the markdown in place into `site/` for GitHub Pages (`.github/workflows/pages.yml`) |
 | `TODO.md` | open work, ordered — loose ends and the catalogue refactor plan |
 | `firmware/ENDPOINTS.md` | live endpoint/kill-list working copy (gitignored) |
+| `tools/vidaa-su/` | on-TV root daemon for a TV with neither SSH nor adb — one static armv7 binary that is both the daemon and the client ([guide](tools/vidaa-su/README.md)) |
 
 ## Canonical recipes
 
