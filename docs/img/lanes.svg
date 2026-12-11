@@ -1,85 +1,63 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 404" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" role="img" aria-label="Four ways to run the alvidaa launcher: Lane 1 external bridge (no root), Lane 2 on-TV bridge (root), Lane 3 native Home (root), Lane 4 DirectFB C++ (root, experimental).">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 286" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" role="img" aria-label="alvidaa launcher architecture: two primary lanes — Lane 1 external bridge (no root default) and Lane 4 DirectFB C++ (rooted flagship), plus a compact footer noting legacy Lane 3 Native Home fallback and Lane 2 on-TV bridge daemon.">
   <defs>
     <marker id="ar" markerWidth="9" markerHeight="9" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 z" fill="#6e7781"/></marker>
   </defs>
 
-  <rect x="0.5" y="0.5" width="879" height="403" rx="14" fill="#f6f8fa" stroke="#d0d7de"/>
+  <rect x="0.5" y="0.5" width="879" height="285" rx="14" fill="#f6f8fa" stroke="#d0d7de"/>
 
   <!-- header -->
-  <text x="26" y="34" font-size="15" font-weight="700" fill="#1f2328">Four ways to run the same launcher</text>
+  <text x="26" y="34" font-size="15" font-weight="700" fill="#1f2328">Two primary launcher lanes</text>
   <!-- legend -->
-  <rect x="560" y="23" width="12" height="12" rx="3" fill="#1a7f37"/>
-  <text x="578" y="33" font-size="12" fill="#57606a">no root</text>
-  <rect x="648" y="23" width="12" height="12" rx="3" fill="#8250df"/>
-  <text x="666" y="33" font-size="12" fill="#57606a">root</text>
-  <rect x="716" y="23" width="12" height="12" rx="3" fill="#9a6700"/>
-  <text x="734" y="33" font-size="12" fill="#57606a">experimental</text>
+  <rect x="576" y="23" width="12" height="12" rx="3" fill="#1a7f37"/>
+  <text x="594" y="33" font-size="12" fill="#57606a">No root (default)</text>
+  <rect x="722" y="23" width="12" height="12" rx="3" fill="#8250df"/>
+  <text x="740" y="33" font-size="12" fill="#57606a">Rooted flagship</text>
 
-  <!-- ===== LANE 1 (no root, green) rowTop 56 ===== -->
-  <rect x="14" y="56" width="4" height="70" rx="2" fill="#1a7f37"/>
-  <text x="30" y="86" font-size="13" font-weight="700" fill="#1a7f37">LANE 1</text>
-  <text x="30" y="104" font-size="11" fill="#57606a">External bridge</text>
+  <!-- ===== LANE 1 (no root default, green) rowTop 56 ===== -->
+  <rect x="14" y="56" width="4" height="78" rx="2" fill="#1a7f37"/>
+  <text x="30" y="79" font-size="13" font-weight="700" fill="#1a7f37">LANE 1</text>
+  <text x="30" y="97" font-size="11" fill="#57606a">External bridge</text>
+  <rect x="30" y="106" width="114" height="18" rx="9" fill="#dafbe1" stroke="#82e596"/>
+  <text x="87" y="118.5" font-size="9.5" font-weight="600" fill="#116329" text-anchor="middle">NO ROOT · DEFAULT</text>
   <!-- boxes -->
-  <rect x="180" y="71" width="150" height="40" rx="8" fill="#ffffff" stroke="#1a7f37"/>
-  <text x="255" y="95" font-size="12" fill="#1f2328" text-anchor="middle">TV browser</text>
-  <rect x="370" y="71" width="150" height="40" rx="8" fill="#ffffff" stroke="#1a7f37"/>
-  <text x="445" y="89" font-size="12" fill="#1f2328" text-anchor="middle">Pi / NAS / PC</text>
-  <text x="445" y="103" font-size="11" fill="#57606a" text-anchor="middle">bridge</text>
-  <rect x="560" y="71" width="150" height="40" rx="8" fill="#ffffff" stroke="#1a7f37"/>
-  <text x="635" y="95" font-size="12" fill="#1f2328" text-anchor="middle">VIDAA TV</text>
+  <rect x="176" y="73" width="144" height="44" rx="8" fill="#ffffff" stroke="#1a7f37"/>
+  <text x="248" y="99" font-size="12" fill="#1f2328" text-anchor="middle">TV browser</text>
+  <rect x="366" y="73" width="144" height="44" rx="8" fill="#ffffff" stroke="#1a7f37"/>
+  <text x="438" y="91" font-size="12" fill="#1f2328" text-anchor="middle">Pi / NAS / PC</text>
+  <text x="438" y="106" font-size="11" fill="#57606a" text-anchor="middle">bridge</text>
+  <rect x="562" y="73" width="144" height="44" rx="8" fill="#ffffff" stroke="#1a7f37"/>
+  <text x="634" y="99" font-size="12" fill="#1f2328" text-anchor="middle">VIDAA TV</text>
   <!-- arrows -->
-  <line x1="332" y1="91" x2="366" y2="91" stroke="#6e7781" stroke-width="1.5" marker-end="url(#ar)"/>
-  <line x1="522" y1="91" x2="556" y2="91" stroke="#6e7781" stroke-width="1.5" marker-end="url(#ar)"/>
-  <text x="541" y="83" font-size="9" fill="#57606a" text-anchor="middle">MQTT/TLS</text>
-  <text x="728" y="88" font-size="11" fill="#57606a">external box</text>
-  <text x="728" y="102" font-size="11" fill="#57606a">stays awake</text>
+  <line x1="322" y1="95" x2="361" y2="95" stroke="#6e7781" stroke-width="1.5" marker-end="url(#ar)"/>
+  <line x1="512" y1="95" x2="557" y2="95" stroke="#6e7781" stroke-width="1.5" marker-end="url(#ar)"/>
+  <text x="536" y="85" font-size="8.5" fill="#57606a" text-anchor="middle">MQTT/TLS</text>
+  <text x="726" y="91" font-size="11" font-weight="600" fill="#1f2328">OTA &amp; warranty safe</text>
+  <text x="726" y="107" font-size="11" fill="#57606a">host stays awake</text>
 
-  <!-- ===== LANE 2 (root, purple) rowTop 138 ===== -->
-  <rect x="14" y="138" width="4" height="70" rx="2" fill="#8250df"/>
-  <text x="30" y="168" font-size="13" font-weight="700" fill="#8250df">LANE 2</text>
-  <text x="30" y="186" font-size="11" fill="#57606a">On-TV bridge</text>
-  <rect x="180" y="153" width="150" height="40" rx="8" fill="#ffffff" stroke="#8250df"/>
-  <text x="255" y="177" font-size="12" fill="#1f2328" text-anchor="middle">TV browser</text>
-  <rect x="370" y="153" width="150" height="40" rx="8" fill="#ffffff" stroke="#8250df"/>
-  <text x="445" y="171" font-size="12" fill="#1f2328" text-anchor="middle">on-TV bridge</text>
-  <text x="445" y="185" font-size="11" fill="#57606a" text-anchor="middle">127.0.0.1</text>
-  <rect x="560" y="153" width="150" height="40" rx="8" fill="#ffffff" stroke="#8250df"/>
-  <text x="635" y="177" font-size="12" fill="#1f2328" text-anchor="middle">same TV</text>
-  <line x1="332" y1="173" x2="366" y2="173" stroke="#6e7781" stroke-width="1.5" marker-end="url(#ar)"/>
-  <line x1="522" y1="173" x2="556" y2="173" stroke="#6e7781" stroke-width="1.5" marker-end="url(#ar)"/>
-  <text x="541" y="165" font-size="9" fill="#57606a" text-anchor="middle">loopback</text>
-  <text x="728" y="177" font-size="11" fill="#57606a">no external box</text>
+  <!-- ===== LANE 4 (rooted flagship, purple) rowTop 146 ===== -->
+  <rect x="14" y="146" width="4" height="78" rx="2" fill="#8250df"/>
+  <text x="30" y="169" font-size="13" font-weight="700" fill="#8250df">LANE 4</text>
+  <text x="30" y="187" font-size="11" fill="#57606a">DirectFB C++</text>
+  <rect x="30" y="196" width="106" height="18" rx="9" fill="#fbefff" stroke="#d8b9ff"/>
+  <text x="83" y="208.5" font-size="9.5" font-weight="600" fill="#6639ba" text-anchor="middle">ROOT · FLAGSHIP</text>
+  <!-- boxes -->
+  <rect x="176" y="163" width="144" height="44" rx="8" fill="#ffffff" stroke="#8250df"/>
+  <text x="248" y="189" font-size="12" fill="#1f2328" text-anchor="middle">C++ supervisor</text>
+  <rect x="366" y="163" width="144" height="44" rx="8" fill="#ffffff" stroke="#8250df"/>
+  <text x="438" y="181" font-size="12" fill="#1f2328" text-anchor="middle">replaces stock UI</text>
+  <text x="438" y="196" font-size="11" fill="#57606a" text-anchor="middle">auto-rollback</text>
+  <rect x="562" y="163" width="144" height="44" rx="8" fill="#ffffff" stroke="#8250df"/>
+  <text x="634" y="181" font-size="12" fill="#1f2328" text-anchor="middle">C++ GLES3 UI</text>
+  <text x="634" y="196" font-size="11" fill="#57606a" text-anchor="middle">+ app.json apps</text>
+  <!-- arrows -->
+  <line x1="322" y1="185" x2="361" y2="185" stroke="#6e7781" stroke-width="1.5" marker-end="url(#ar)"/>
+  <line x1="512" y1="185" x2="557" y2="185" stroke="#6e7781" stroke-width="1.5" marker-end="url(#ar)"/>
+  <text x="726" y="181" font-size="11" font-weight="600" fill="#1f2328">~24s boot · 60fps</text>
+  <text x="726" y="197" font-size="11" fill="#57606a">no external box</text>
 
-  <!-- ===== LANE 3 (root, purple) rowTop 220 ===== -->
-  <rect x="14" y="220" width="4" height="70" rx="2" fill="#8250df"/>
-  <text x="30" y="250" font-size="13" font-weight="700" fill="#8250df">LANE 3</text>
-  <text x="30" y="268" font-size="11" fill="#57606a">Native Home</text>
-  <rect x="180" y="235" width="150" height="40" rx="8" fill="#ffffff" stroke="#8250df"/>
-  <text x="255" y="253" font-size="12" fill="#1f2328" text-anchor="middle">vendor home</text>
-  <text x="255" y="267" font-size="11" fill="#57606a" text-anchor="middle">engine</text>
-  <rect x="370" y="235" width="150" height="40" rx="8" fill="#ffffff" stroke="#8250df"/>
-  <text x="445" y="259" font-size="12" fill="#1f2328" text-anchor="middle">/Launcher route</text>
-  <rect x="560" y="235" width="150" height="40" rx="8" fill="#ffffff" stroke="#8250df"/>
-  <text x="635" y="253" font-size="12" fill="#1f2328" text-anchor="middle">native-alvidaa</text>
-  <text x="635" y="267" font-size="11" fill="#57606a" text-anchor="middle">Free My TV</text>
-  <line x1="332" y1="255" x2="366" y2="255" stroke="#6e7781" stroke-width="1.5" marker-end="url(#ar)"/>
-  <line x1="522" y1="255" x2="556" y2="255" stroke="#6e7781" stroke-width="1.5" marker-end="url(#ar)"/>
-  <text x="728" y="252" font-size="11" fill="#57606a">no browser</text>
-  <text x="728" y="266" font-size="11" fill="#57606a">bounce or flash</text>
-
-  <!-- ===== LANE 4 (experimental, amber) rowTop 302 ===== -->
-  <rect x="14" y="302" width="4" height="70" rx="2" fill="#9a6700"/>
-  <text x="30" y="332" font-size="13" font-weight="700" fill="#9a6700">LANE 4</text>
-  <text x="30" y="350" font-size="11" fill="#57606a">DirectFB C++</text>
-  <rect x="180" y="317" width="150" height="40" rx="8" fill="#ffffff" stroke="#9a6700"/>
-  <text x="255" y="341" font-size="12" fill="#1f2328" text-anchor="middle">supervisor</text>
-  <rect x="370" y="317" width="150" height="40" rx="8" fill="#ffffff" stroke="#9a6700"/>
-  <text x="445" y="341" font-size="12" fill="#1f2328" text-anchor="middle">stops hisenseUI</text>
-  <rect x="560" y="317" width="150" height="40" rx="8" fill="#ffffff" stroke="#9a6700"/>
-  <text x="635" y="335" font-size="12" fill="#1f2328" text-anchor="middle">C++ GLES3</text>
-  <text x="635" y="349" font-size="11" fill="#57606a" text-anchor="middle">DirectFB UI</text>
-  <line x1="332" y1="337" x2="366" y2="337" stroke="#6e7781" stroke-width="1.5" marker-end="url(#ar)"/>
-  <line x1="522" y1="337" x2="556" y2="337" stroke="#6e7781" stroke-width="1.5" marker-end="url(#ar)"/>
-  <text x="728" y="335" font-size="11" fill="#57606a">experimental</text>
-  <text x="728" y="349" font-size="11" fill="#57606a">(55A7KAU)</text>
+  <!-- ===== COMPACT LEGACY FOOTER ===== -->
+  <line x1="20" y1="238" x2="860" y2="238" stroke="#d0d7de" stroke-width="1"/>
+  <rect x="24" y="252" width="54" height="18" rx="9" fill="#eaeef2" stroke="#d0d7de"/>
+  <text x="51" y="264.5" font-size="9.5" font-weight="600" fill="#57606a" text-anchor="middle">LEGACY</text>
+  <text x="88" y="264.5" font-size="10.8" fill="#57606a">Lane 3 (Native Home): Vue/DOM fallback for untested SoCs (MTK9618, NT72690, HiSilicon) · Lane 2 (On-TV bridge): daemon &amp; Homebrew host only</text>
 </svg>

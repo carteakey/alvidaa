@@ -28,24 +28,30 @@ Built with — and designed for — AI coding sessions (no AI agent is needed to
 
 ---
 
-## Two primary launcher lanes (+ legacy compatibility)
+## Two primary launcher lanes
 
-alvidaa is consolidating around **two primary launcher lanes**: **Lane 1** (permanent no-root default over a LAN bridge) and **Lane 4** (the flagship rooted DirectFB C++/GLES3 launcher + `app.json` sideloading, unifying with [VIDAA Homebrew Channel](tools/homebrew/README.md) & `sdl2-vidaa` per Discussion #162). **Lane 3** remains in maintenance / compatibility fallback for SoCs not yet hardware-verified on Lane 4 (`MTK9618`, Novatek `NT72690`, HiSilicon) and Vue/DOM variants (`Free My TV`, `deskbox-home`), while **Lane 2** is retired as a launcher lane (`bridge/` stays maintained strictly as an optional on-TV daemon and Homebrew host).
+alvidaa centers on **two primary launcher lanes**: **Lane 1** (permanent no-root default over a LAN bridge) and **Lane 4** (flagship rooted DirectFB C++/GLES3 launcher + `app.json` sideloading, unifying with [VIDAA Homebrew Channel](tools/homebrew/README.md) & `sdl2-vidaa` per Discussion #162).
 
-| Lane | Status | Where it runs | Root | Notes |
-| --- | --- | --- | --- | --- |
-| **1. External bridge** | **Primary (No-Root default)** | Python/Go bridge on a Pi, NAS, or PC + watcher bounce | No | Warranty- and OTA-safe default for unrooted TVs |
-| **4. DirectFB C++** | **Primary (Rooted flagship)** | Standalone C++/GLES3 UI + C++ supervisor (`backends/directfb-launcher/`) | Yes | Live-verified on `55A7KAU` (`MTK9602`), `50A51HUV` (`MTK9602`), and `100U7SAU` (`MTK9655` `trial`); `app.json` sideloading + ~17 ms GLES3 frames + offline emulator |
-| **3. Native Home** | **Compatibility fallback** | Vue/DOM component inside the vendor `operation-ui` engine | Yes | Maintained for untested Lane 4 SoCs (`MTK9618`, `NT72690`, HiSilicon) and Vue/DOM variants (`Free My TV`, `deskbox-home`, `native-alvidaa`) |
-| **2. On-TV bridge** | **Retired as launcher** (daemon-only) | `alvidaa-bridge` on TV loopback (`127.0.0.1`) | Yes | Maintained strictly as an optional on-TV loopback MQTT/HTTP daemon and Homebrew host |
+| Lane | Who it's for | How it works | Trade-off |
+| --- | --- | --- | --- |
+| **1. External bridge** *(No-Root default)* | Unrooted TVs; anyone keeping warranty & OTAs intact | Python/Go bridge on a Pi, NAS, or PC + TV browser watcher | Host box stays awake; stock Home flashes briefly on boot/wake |
+| **4. DirectFB C++** *(Rooted flagship)* | Rooted TVs (`55A7KAU`, `50A51HUV` verified; `100U7SAU` `trial` verified) | Standalone C++/GLES3 UI + C++ supervisor (`backends/directfb-launcher/`) + `app.json` native apps | Requires exact model/firmware root & declining OTAs ([SECURITY.md](SECURITY.md)) |
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/lanes-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/img/lanes.svg">
-  <img alt="alvidaa launcher architecture: Primary Lane 1 external bridge (no root), Primary Lane 4 DirectFB C++ flagship (root), Lane 3 native Home compatibility fallback (root), and Lane 2 on-TV bridge daemon (retired as launcher)." src="docs/img/lanes.svg" width="100%">
+  <img alt="alvidaa launcher architecture: two primary lanes — Lane 1 external bridge (no root default) and Lane 4 DirectFB C++ (rooted flagship), plus a compact footer noting legacy Lane 3 Native Home fallback and Lane 2 on-TV bridge daemon." src="docs/img/lanes.svg" width="100%">
 </picture>
 
-**Trade-off at a glance:** **Lane 1** touches no firmware and keeps OTA updates and warranty intact (the stock home still appears briefly on boot/wake, and your host box stays awake). **Lane 4** (and fallback **Lane 3** / daemon **Lane 2**) runs on the TV itself, requires an exact model + firmware root match, and means declining Hisense OTAs ([SECURITY.md](SECURITY.md)).
+<details>
+<summary>Legacy &amp; compatibility lanes (Lane 3 fallback · Lane 2 daemon-only)</summary>
+
+| Lane | Status | Where it runs | Notes |
+| --- | --- | --- | --- |
+| **3. Native Home** | Compatibility fallback | Vue/DOM component inside vendor `operation-ui` | Maintained for SoCs not yet verified on Lane 4 (`MTK9618`, `NT72690`, HiSilicon) and Vue/DOM variants (`Free My TV`, `deskbox-home`, `native-alvidaa`) |
+| **2. On-TV bridge** | Retired as launcher *(daemon-only)* | `alvidaa-bridge` on TV loopback (`127.0.0.1`) | Maintained strictly as an optional on-TV loopback MQTT/HTTP daemon and Homebrew host (`bridge/`) |
+
+</details>
 
 Details: [docs/launcher/LANES.md](docs/launcher/LANES.md), [launcher/README.md](launcher/README.md), [tools/launcher-host/IMPLEMENTATIONS.md](tools/launcher-host/IMPLEMENTATIONS.md), and [docs/launcher/DIRECTFB-NATIVE-LAUNCHER.md](docs/launcher/DIRECTFB-NATIVE-LAUNCHER.md).
 
