@@ -1,31 +1,48 @@
-# The two launcher lanes
+# Launcher lanes & two-lane direction
 
-alvidaa maintains **independent delivery lanes** for the same launcher UX.
-Lanes 1 and 2 are the browser/watcher lanes documented in detail below; **Lane 3**
-(`tools/launcher-host/IMPLEMENTATIONS.md`) is the current rooted default (replacing
-`/Launcher` inside stock `hisenseUI` / `SystemUI` across verified models); and
-**Lane 4** ([DIRECTFB-NATIVE-LAUNCHER.md](DIRECTFB-NATIVE-LAUNCHER.md)) is the
-experimental standalone C++/GLES3 backend (`backends/directfb-launcher/`, currently
-55A7KAU / MTK9602) that stops `hisenseUI` completely. Both unrooted (Lane 1) and
-rooted (Lane 3 default, Lane 4 experimental) paths must keep working.
+alvidaa is consolidating around a **Two-Lane Direction** — two primary launcher
+lanes covering unrooted and rooted TVs, while the two earlier browser/DOM lanes
+move to legacy/compatibility status:
+
+1. **Primary Lane A — No-Root (Lane 1: External Bridge):** Permanent warranty-
+   and OTA-safe default for unrooted TVs (`server/vidaa_server.py` + `launcher/`).
+2. **Primary Lane B — Rooted Native (Lane 4: DirectFB C++/GLES3 + `app.json` Sideloading):**
+   The flagship rooted launcher going forward (`backends/directfb-launcher/`),
+   stopping stock `hisenseUI` / `SystemUI` completely and unifying native app
+   launches with the [VIDAA Homebrew Channel](../../tools/homebrew/README.md)
+   and `sdl2-vidaa` (Discussion #162). Live-verified on `55A7KAU` (`09.09O.P1015`,
+   MTK9602), `50A51HUV` (`09.01O.P0813`, MTK9602), and `100U7SAU`
+   (`V02.09.50U.Q0311`, MTK9655).
+3. **Legacy / Maintenance Status for Lanes 2 & 3:**
+   - **Lane 2 (On-TV browser watcher bounce):** **Retired as a launcher lane.**
+     `bridge/` stays maintained strictly as an optional on-TV loopback
+     MQTT/HTTP daemon and Homebrew host (`DEPLOY` details in
+     [BRIDGE_DEPLOY.md](BRIDGE_DEPLOY.md)).
+   - **Lane 3 (Native Home inside `hisenseUI` / `SystemUI`):** Placed in
+     **Maintenance / Compatibility Fallback** (`tools/launcher-host/`). It
+     stays functional and documented for SoCs where Lane 4 is not yet
+     hardware-verified (`MTK9618`, Novatek `NT72690`, HiSilicon) and for owners
+     who specifically want Vue/DOM variants (`Free My TV`, `deskbox-home`,
+     `native-alvidaa`), with explicit archiving criteria once multi-SoC
+     validation completes.
 
 Owned by the launcher lane; the root plumbing underneath Lane 2 is recorded
-in `docs/models/50A51HUV/09.01O.P0813/findings/` and LAUNCHER_V2.md.
+in [docs/models/50A51HUV/09.01O.P0813/findings/](../models/50A51HUV/09.01O.P0813/findings/)
+and [LAUNCHER_V2.md](LAUNCHER_V2.md).
 
 ## At a glance
 
-| Dimension | Lane 1 — external server (unrooted) | Lane 2 — native on-TV (rooted) |
-|---|---|---|
-| TV prerequisites | paired cert + tokens only | root hook (`/var/local/otaTest.sh` v11) |
-| Bridge host | Pi / Mac / PC (`server/vidaa_server.py`) | on-TV Go daemon (`bridge/` → `alvidaa-bridge`) |
-| MQTT link | LAN TLS to `tv:36669`, paired identity | loopback `127.0.0.1:36669` |
-| HTTP/WS endpoint | `http://<server>:8770` | `127.0.0.1:8770` (hook passes `-addr 0.0.0.0:8770`) |
-| Screen takeover | installed "Home" web app → Chromium "odin" browser loads the server page | same mechanism — installed web app → odin renders from `127.0.0.1:8770` |
-| Home mechanism | **watcher enabled** (on the external server) — polls `statetype == remote_launcher`, bounces the TV browser to the server | **watcher enabled** (inside the on-TV bridge) — bounces to the web app pointing at the TV's own loopback |
-| External dependency | the server box must be up, forever | none — TV is a standalone appliance |
-| Reversibility | uninstall the web app / stop the server | `hook.off` kill-switch; overlay is append-only, pristine HTML kept in `.alvidaa-bak` |
+| Dimension | Primary Lane A — Lane 1 (Unrooted) | Primary Lane B — Lane 4 (Rooted Flagship) | Compatibility Fallback — Lane 3 (Rooted Vue/DOM) | Legacy Daemon — Lane 2 (`bridge/`) |
+|---|---|---|---|---|
+| **Status** | **Primary default (no root)** | **Primary flagship (rooted)** | **Maintenance / Compatibility Fallback** | **Retired as launcher** (daemon + Homebrew host only) |
+| **TV prerequisites** | Paired cert + tokens only | Root + DirectFB/Fusion + GLES3 (`models.json`) | Root + writable `hisenseUI` / `SystemUI` bundle | Root hook (`/var/local/otaTest.sh`) |
+| **Runtime host** | Pi / Mac / PC (`server/vidaa_server.py`) | On-TV C++ supervisor + UID 311 `alvidaa-ui` (`backends/directfb-launcher/`) | Stock `hisenseUI` / `SystemUI` `/Launcher` route swap (`tools/launcher-host/`) | On-TV Go daemon (`bridge/` → `alvidaa-bridge`) |
+| **IPC / MQTT link** | LAN TLS to `tv:36669`, paired identity | Native `lmq`/`kmq` + `lomodelrpc`/`kimodelrpc` | Vendor Vue SDK adapter inside stock shell | Loopback `127.0.0.1:36669` |
+| **Screen takeover** | Installed "Home" web app → browser loads `http://<server>:8770` | Stops stock UI; GLES3 DirectFB UI + `app.json` native sideloading | Replaces `route[0].component` for `/Launcher` in stock bundle | *(Retired)* formerly watcher-bounced `http://127.0.0.1:8770` |
+| **External dependency** | Server box must stay up | None — standalone appliance | None — standalone appliance | None — optional on-TV daemon |
+| **Reversibility** | Uninstall web app / stop server | `uninstall` / `disable` + stock UI restore / `restoreStrategy` | `native-install.cjs rollback` restores pinned stock bundle | `hook.off` kill-switch; pristine `.alvidaa-bak` |
 
-## Lane 1 — external server (unrooted)
+## Primary Lane A — Lane 1: external server (unrooted)
 
 - `server/vidaa_server.py` (port 8770 prod, 8765 dev) does everything: MQTT/TLS
   bridge to RemoteNow (token auth + auto-refresh), HTTP static + WebSocket,
@@ -40,10 +57,61 @@ in `docs/models/50A51HUV/09.01O.P0813/findings/` and LAUNCHER_V2.md.
 - This lane is what the pairing flow (`server/pair.py`) exists for, and what
   `docs/DEPLOY.md` describes end to end.
 
-## Lane 2 — native on-TV (rooted)
+## Primary Lane B — Lane 4: DirectFB C++/GLES3 native launcher (rooted flagship)
 
-Boot chain (hook v13 in repo — template + installer; the running TV hook
-is v12 until redeploy, all under
+Lane 4 ([DIRECTFB-NATIVE-LAUNCHER.md](DIRECTFB-NATIVE-LAUNCHER.md),
+`backends/directfb-launcher/`) is the flagship rooted architecture going forward:
+
+- **Zero browser/DOM overhead:** Stops `hisenseUI` / `SystemUI` and runs a
+  standalone C++ root supervisor (`alvidaa-supervisor`) plus unprivileged UID 311
+  UI (`alvidaa-ui`) directly over DirectFB/Fusion + Mali GLES3 (`~17 ms` warm
+  focus frames on MTK9602, compressed `FRA2` on-disk assets).
+- **Multi-SoC hardware coverage:** Live-verified on **55A7KAU**
+  (`V0000.09.09O.P1015`, MTK9602), **50A51HUV** (`09.01O.P0813`, MTK9602,
+  NA/SA), and **100U7SAU** (`V02.09.50U.Q0311`, MTK9655 `SystemUI` via
+  `auto-systemui` `trial`).
+- **Native `app.json` sideloading & Homebrew unification:** Launches ARMv7
+  native binaries (`runAs: "ui"` with DirectFB + ALSA permissions, or `"root"`)
+  as `native_<id>` tiles directly from the Apps grid, unifying with the
+  [VIDAA Homebrew Channel](../../tools/homebrew/README.md) (`tools/homebrew/`)
+  and `sdl2-vidaa` (Discussion #162).
+- **Reversibility:** `trial` runs bounded in RAM with watchdog recovery to stock
+  UI; persistent installs support `disable`/`enable`/`uninstall` with verified
+  file/mount restoration (and marker-guarded reboot restore where stock
+  `SystemUI` cannot restart in place).
+
+## Maintenance / Compatibility Fallback — Lane 3: Native Home inside `hisenseUI` / `SystemUI`
+
+Lane 3 ([IMPLEMENTATIONS.md](../../tools/launcher-host/IMPLEMENTATIONS.md),
+[VARIANTS.md](../../tools/launcher-host/VARIANTS.md)) swaps `route[0].component`
+for `/Launcher` inside the writable vendor `hisenseUI` / `SystemUI` bundle. It
+is in **Maintenance / Compatibility Fallback** rather than active flagship
+expansion:
+
+- **Where it stays essential today:**
+  - SoCs where Lane 4 is not yet hardware-verified: **MTK9618**, **Novatek
+    `NT72690`**, and **HiSilicon** models.
+  - Owners who prefer Vue/DOM variants inside the stock shell (**`Free My TV`**,
+    **`deskbox-home`**, or **`native-alvidaa`**).
+- **Explicit archiving criteria:** `tools/launcher-host/` will move to archived
+  status only once:
+  1. Lane 4 passes persistent boot-hook verification on **MTK9655** (`100U7SAU`) — enforcing-SELinux `runAs: "ui"` `app.json` sideloading (`doom` + `gzdoom`) is already live-verified by `@rtype-cpu` in Discussion #103; and
+  2. **MTK9618** and non-MTK SoCs (**Novatek `NT72690`**, **HiSilicon**) have
+     either completed Lane 4 hardware verification or been formally classified as
+     requiring Lane 3 permanently.
+
+## Legacy / Daemon-Only — Lane 2: native on-TV (`bridge/`, retired as launcher)
+
+**Status:** **Retired as a launcher lane.** Do not add new browser-watcher bounce
+launcher features here. `bridge/` (`alvidaa-bridge`) remains maintained strictly
+as an optional **on-TV loopback MQTT/HTTP daemon and Homebrew host** (serving
+`/status.html`, `/homebrew.html`, and local MQTT/HTTP endpoints).
+
+Historical boot-chain and browser-bounce notes are preserved below for existing
+setups and `bridge/` maintenance:
+
+Boot chain (hook v14 in repo — template `tools/otaTest-hook.sh` and installers
+`launcher/hookinstall.html` / `launcher/hookinstall-e7qtuk.html`; all under
 `/var/local/`): network wait → `tvtools`
 (static busybox/dropbear) → dropbear on :2222 → **`alvidaa-bridge`**
 (`bridge/`, static armv7 Go, `tools/build-bridge.sh`): HTTP static + WS hub
@@ -74,11 +142,10 @@ in this lane. The 2026-11-04 "gray screen" incident was the old Pi-pointed
 entry winning the launch after the external server died; the loopback-pref
 matcher plus a re-pointed web app is the fix.
 
-## Shared asset: `launcher/alvidaa-remote.js`
+## Shared asset: `launcher/alvidaa-remote.js` (Lane 1 & legacy Lane 2)
 
-One script powers the launcher page in both lanes (external server or on-TV
-bridge — the page is identical). A change must land in **two** places to
-take effect on the TV:
+One script powers the canvas launcher page in Lane 1 (and legacy Lane 2 setups).
+A change for on-TV `bridge/` users must land in **two** places to take effect:
 
 1. repo `launcher/alvidaa-remote.js` (source of truth, commit + push),
 2. `/var/local/alvidaa/launcher/alvidaa-remote.js` (on-TV bridge assets).
@@ -100,7 +167,9 @@ up well after the home engine loads at boot, so the overlay must out-wait it.
   into the `his$…` auth). Never run the Python server and the on-TV bridge
   with the same identity at the same time.
 - Never edit TV files in place on the device; always fetch → patch → push →
-  md5-verify (`tools/deploy-overlay.sh` does this for the overlay lane).
+  md5-verify (`tools/deploy-overlay.sh` remains as a recovery/retired tool;
+  nothing goes into the `hisenseUI` shell — see
+  [findings 12 §7](../models/50A51HUV/09.01O.P0813/findings/12-overlay-and-cobalt-runtime.md)).
 - Reboots go through `/var/local/tvtools/busybox reboot -f` (findings 12 §4).
 - On boot, `hisenseUI` loads at t≈5s; hook v12 starts the bridge early
   (~t≈15s, before the LAN wait — loopback MQTT needs no network). The
