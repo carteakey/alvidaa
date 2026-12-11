@@ -1261,6 +1261,41 @@
       }
     },
     {
+      "id": "V0000.09.09C.P0930 (55M650ME)",
+      "model": "55M650ME",
+      "soc": "MTK9602 (armv7l)",
+      "vidaa_os": "U09.09",
+      "transport_protocol": "?",
+      "browser": "Chromium 111 \"odin\" (armv7l)",
+      "build_date": "2025-09-30",
+      "tested_by": [
+        "gh:Ni8"
+      ],
+      "capabilities": {
+        "pairing": "untested",
+        "launcher": "working",
+        "native_home": "working",
+        "file_bridge_traversal": "open",
+        "file_bridge_write": "open",
+        "identity_gate": "untested",
+        "euladpp_untar": "untested",
+        "devtools_forge": "untested",
+        "root": "achieved",
+        "notes": "Root ACHIEVED on the owner unit on 2026-12-08, plus a full firmware dump, a resolver change, a live ad/telemetry debloat and the repo's own launcher installed as the TV's main launcher. The debloat (10 endpoints in /APPS/domain/domain_list.json and the two log-service policy files, with .orig backups) is applied and self-restoring; the DNS filter vidaa-adblocker now runs on the TV itself (127.0.0.1:53) with the policy in firmware/adguard-blocklist.txt, and the root daemon grew an adb-shaped command lane (exec/execin/pull/push/reboot/launch on TCP 2324). The kill list in the repo was wrong for this unit: the live log service calls the SUFFIX-LESS hosts (ter-jrnl.vidaahub.com, exc-jrnl.vidaahub.com, policy-jrnl.vidaahub.com, evt.vidaahub.com), which the -na/-sa-only list never matched. Root ACHIEVED on the owner unit on 2026-12-08, plus a full firmware dump and a resolver change. Chain: stock rc.local -> /var/local/otaTest.sh hook (staged through the mode-6 file bridge) -> runs as uid 0 at ~45 s uptime -> reverse /bin/sh over bash /dev/tcp to the owner host, a file-bridge command slot, and the vidaa-su daemon (static armv7 musl Rust, 439660 bytes) on TCP 2323, LAN-scoped by an iptables ACCEPT the hook re-applies every boot. The whole eMMC was then dumped read-only: 42 partitions, 3873572352 bytes (3.61 GiB), sha256 per image, 183 s at 22 MB/s. The resolver points at AdGuard DNS default (94.140.14.14 / 94.140.15.15), verified live: ads.doubleclick.net resolves to 0.0.0.0 and Google DoH is REJECTed by IP. The pair was AdGuard DNS family protection (94.140.14.15 / 94.140.15.16) until 2026-12-11, when it was measured answering www.youtube.com with a CNAME to restrictmoderate.youtube.com - Google's restricted page - which left the YouTube app with no feed, no account and no history; the family's adult-content filter is the part that is given up. The TV ships Toybox 0.8.8 (170 applets) but symlinks only part of it; the missing ones are linked into /var/local/bin. This unit has NO vendor DoH lane: dohServers and dohDomains in the endpoint map are empty and a firmware-wide grep finds no secure_dns/dns_over_https. Source: docs/models/55M650ME/V0000.09.09C.P0930/README.md."
+      },
+      "capability_detail": {
+        "pairing": "Not tested. The RemoteNow broker on :36669 enforces mTLS at the TLS layer - a self-signed client certificate is rejected with 'tlsv1 alert unknown CA' before MQTT CONNECT - and the genuine CN=VidaaAppAndroidV01 certificate from the official VIDAA app is not present in server/keys/. The file-bridge lane needs no pairing, so it was used instead.",
+        "launcher": "Working on the native lane (lane 3), which needs no pairing: the repo's own alvidaa variant is installed as the TV's main launcher and was seen rendering (clock, focused input name, device art, Apps/Settings/Launcher dock). Install -> rollback -> install all verified; rollback restores the stock bundle byte-for-byte (md5 e988dfe7...). The pairing-based lanes (1 and 2) still need the VIDAA app certificate, so they remain untested on this unit.",
+        "native_home": "Working. Installed over the SSH-free root channel (tools/launcher-host/root-channel.cjs --transport su), because this unit has no OpenSSH and no dropbear: the vidaa-su command lane carries the install. The variant pairing alvidaa x 55M650ME / V0000.09.09C.P0930 is now listed as verified. The Free My TV (U09.09 operation-ui) variant installs and passes the installer's frame check on this unit but renders only the input tile - no clock, no apps, no dock - so it is NOT listed as verified here. See the model guide.",
+        "file_bridge_traversal": "Verified: HiUtils_createRequest exists (it is invisible to the fingerprint page's Hisense_*/WebSDK_* enumeration - absence there is a probe blind spot, not a missing function). fileRead mode 6 with ../ reaches ../proc/version, ../etc/rc.d/rc.local (4189 bytes), ../sys/fs/selinux/enforce and ../proc/self/attr/current.",
+        "file_bridge_write": "Verified: fileWrite mode 6 with writedata to ../var/local/alvidaa-tvcheck-probe.txt returned ret:true/'success', read back 96 bytes byte-identical, and teardown (overwrite with empty content) was re-verified as 0 bytes. The bridge does NOT create parent directories: a write to ../var/local/<new-dir>/<file> returns ENOENT on the resolved path. No fileDelete/fileRename exists, so a written file can be emptied but not unlinked.",
+        "identity_gate": "Not tested. Do not infer the gate result from the successful native file-bridge access on this unit.",
+        "euladpp_untar": "Not tested; the intended root lane uses the stock rc.local / otaTest.sh hook, not the euladpp untar condition.",
+        "devtools_forge": "Not tested.",
+        "root": "ACHIEVED and verified on the owner unit 2026-12-08. The stock rc.local runs /var/local/otaTest.sh as uid 0; the hook was staged through the mode-6 file bridge and ran after a power cycle (TV report: uptime 45.17 s, proof bytes 5211, root true). Over the channel: Uid 0 0 0 0, CapEff 0000003fffffffff, Seccomp 0, /bin/sh -> /openbox/bin/bash. Three channels: reverse /bin/sh over bash /dev/tcp to the owner host, a file-bridge command slot with a completion-token marker, and the vidaa-su daemon (static armv7 musl Rust) on TCP 2323, LAN-scoped. Persistence: the hook re-pins the resolver and re-applies the iptables rules at every boot, because iptables is RAM-only and the DHCP client rewrites resolv.conf. transport_protocol is still unread on this unit (its dd.xml carries no such field); pairing remains untested (mTLS, missing CN=VidaaAppAndroidV01 cert)."
+      }
+    },
+    {
       "id": "V0000.09.60W.Q0612 (43E70QEVS)",
       "model": "43E70QEVS (retail 43Q6Q)",
       "region": "IND / EM_C",

@@ -1,6 +1,8 @@
 /* Native VIDAA data adapter. No browser/bridge transport.
- * Not wired into the installed N02 module: see FREE-MY-TV-NATIVE-PORT.md.
- * Contracts are source-verified; hardware validation is still required.
+ * This is the adapter the native Homes read the TV through: it asks the
+ * vendor's own app-service and all-inputs modules for the lists, and it
+ * tells the component when they change. The contracts are source-verified
+ * against the vendor bundle; the hardware behaviour is in the findings.
  */
 (function (root) {
   "use strict";
@@ -41,8 +43,16 @@
       var wasResuming = resuming;
       resuming = false;
       var waiting = errors.length > 0 || apps.length === 0 || sources.length === 0;
-      var retrying = waiting && attempt < delays.length;
-      if (retrying) timer = setTimeout(refresh, delays[attempt++]);
+      // The retry does not give up while the TV has not answered yet: a slow
+      // boot must not leave the Home saying "the TV reports no apps" on a TV
+      // that has them (audit finding 6). The delay list is the fast start;
+      // after it the retry settles down to one every 30 seconds.
+      var retrying = waiting;
+      if (retrying) {
+        var delay = attempt < delays.length ? delays[attempt] : 30000;
+        attempt++;
+        timer = setTimeout(refresh, delay);
+      }
       var payload = { apps: apps.slice(), sources: sources.slice(), errors: errors,
         waiting: waiting, retrying: retrying };
       if (wasResuming) payload.resuming = true;
@@ -99,6 +109,18 @@
         return sdk.apc.start({ name: app.appName || "", appId: app.appId,
           url: app.url || "", storeType: app.storeType,
           startMethod: sdk.apc.CMDMETHOD.REMOTECONTROL, typeCode: "600002" });
+      },
+      // The vendor's own uninstall, the call the stock Home makes when the
+      // owner takes an app away from it (the app entrance's remove button:
+      // invoke("removeOneAppByLauncher", {appId, url}) - the argument is the
+      // APP, not a bare id, and the url is part of it). The app service
+      // owns the store checks; nothing here bypasses them.
+      removeApp: function (app) {
+        if (!app || app.appId == null) throw new Error("No app to remove");
+        return sdk.me.req("app-service").invoke("removeOneAppByLauncher", {
+          appId: String(app.appId),
+          url: app.url || ""
+        });
       },
       changeSource: function (sourceId) {
         var validId = (typeof sourceId === "string" && sourceId.trim() !== "") ||

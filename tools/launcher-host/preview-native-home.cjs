@@ -70,7 +70,7 @@ class UsageError extends Error {
 
 function parse(argv) {
   const args = argv.slice(2);
-  const opts = { port: DEFAULT_PORT, out: null, view: 'dock' };
+  const opts = { port: DEFAULT_PORT, out: null, view: 'dock', source: null };
   let i = 0;
   const need = name => {
     if (i >= args.length) throw new UsageError(name + ' needs a value');
@@ -82,6 +82,10 @@ function parse(argv) {
       opts.port = Number(need('--port'));
       if (!Number.isInteger(opts.port) || opts.port < 0) throw new UsageError('--port must be a non-negative integer');
     } else if (arg === '--out') opts.out = need('--out');
+    else if (arg === '--source') {
+      opts.source = need('--source');
+      if (!fs.existsSync(opts.source)) throw new UsageError('--source file does not exist: ' + opts.source);
+    }
     else if (arg === '--view') {
       opts.view = need('--view');
       if (!VIEWS.includes(opts.view)) throw new UsageError('--view must be one of: ' + VIEWS.join(', '));
@@ -280,6 +284,9 @@ function applyView(instance, view) {
  * build. Timers are stubbed so a test never waits on the clock. */
 
 function loadFixtureComponent(options = {}) {
+  // Another lane-3 variant can be previewed with --source: the same harness,
+  // the same fixture, the same keyboard bridge - only the component changes.
+  const source = options.source || SOURCE;
   const calls = [];
   const timers = new Map();
   let next = 0;
@@ -318,7 +325,7 @@ function loadFixtureComponent(options = {}) {
       openSettings() { calls.push(['settings']); }
     };
   };
-  vm.runInNewContext(SOURCE, {
+  vm.runInNewContext(source, {
     self: root,
     setTimeout(fn, delay) { const id = ++next; timers.set(id, { fn, delay }); return id; },
     clearTimeout(id) { timers.delete(id); },
@@ -423,8 +430,11 @@ function renderSnapshot(component, instance) {
 
 function buildPage(options = {}) {
   const view = VIEWS.includes(options.view) ? options.view : 'dock';
-  const { component, instance } = loadFixtureComponent({ innerWidth: options.innerWidth || 1280 });
-  applyView(instance, view);
+  const source = options.source || SOURCE;
+  const { component, instance } = loadFixtureComponent({ innerWidth: options.innerWidth || 1280, source });
+  // The layer views are this component's own vocabulary. Another variant has
+  // its own, so the preview shows its default state instead of guessing.
+  if (!options.source) applyView(instance, view);
   const snapshot = htmlFrom(renderSnapshot(component, instance));
   const boot = '(function () {\n' +
     'var FIXTURE = ' + JSON.stringify(fixturePayload()) + ';\n' +
@@ -453,10 +463,11 @@ function buildPage(options = {}) {
     'component.activated.call(v);\n' +
     // Deep links: ?view=overlay, ?view=settings, ?view=settings-apps select the
     // layer without clicking; the baked default is the CLI --view (dock).
+    'var HAS_LAYERS = ' + JSON.stringify(!options.source) + ';\n' +
     'var requested = (String(location.search).match(/view=([a-z-]+)/) || [])[1] || ' +
     JSON.stringify(view) + ';\n' +
     applyView.toString() + '\n' +
-    'applyView(v, requested);\n' +
+    'if (HAS_LAYERS) applyView(v, requested);\n' +
     'var rootEl = document.getElementById("preview-root");\n' +
     'function h(tag, data, children) { return { tag: tag, data: data, children: children }; }\n' +
     elementFrom.toString() + '\n' +
@@ -477,6 +488,9 @@ function buildPage(options = {}) {
     // public state the deep links select, so a reviewer can walk layers with
     // the mouse and still screenshot exactly what the TV renders.
     'var strip = document.getElementById("preview-controls");\n' +
+    // Another variant has no alvidaa layers, so its control strip is chrome
+    // for a state machine that does not exist: hide it.
+    'if (!HAS_LAYERS && strip) strip.style.display = "none";\n' +
     'function setView(view) {\n' +
     '  applyView(v, view);\n' +
     '  Array.prototype.forEach.call(strip.querySelectorAll("[data-view]"), function (btn) {\n' +
@@ -489,7 +503,7 @@ function buildPage(options = {}) {
     '});\n' +
     'window.addEventListener("resize", function () { draw(); });\n' +
     'setInterval(draw, 1000);\n' +
-    'setView(requested);\n' +
+    'if (HAS_LAYERS) setView(requested);\n' +
     '})();\n';
   return '<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n' +
     '<title>alvidaa native Home — preview</title>\n' +
@@ -521,7 +535,7 @@ function buildPage(options = {}) {
     '</div>\n' +
     '<div id="preview-stage"><div id="preview-root">' + snapshot + '</div></div>\n' +
     '<div id="preview-banner">' + escapeHtml(BANNER) + '</div>\n' +
-    '<script>\n' + SOURCE.replace(/<\/script/gi, '<\\/script') + '\n</script>\n' +
+    '<script>\n' + source.replace(/<\/script/gi, '<\\/script') + '\n</script>\n' +
     '<script>\n' + boot + '</script>\n' +
     '</body>\n</html>\n';
 }
@@ -538,7 +552,7 @@ function startServer(port, page) {
 function main(argv) {
   const opts = parse(argv);
   if (opts.help) {
-    console.log('usage: node tools/launcher-host/preview-native-home.cjs [--port 8080] [--out file.html] [--view ' + VIEWS.join('|') + ']');
+    console.log('usage: node tools/launcher-host/preview-native-home.cjs [--port 8080] [--out file.html] [--view ' + VIEWS.join('|') + '] [--source component.js]');
     console.log('');
     console.log('The native Home in a browser, no TV: same component, same render tree,');
     console.log('fixture payload, keyboard wired through the component\'s own handleKey.');
@@ -547,7 +561,8 @@ function main(argv) {
     console.log('A banner marks it "stub preview — not device-verified".');
     return EXIT.OK;
   }
-  const page = buildPage({ innerWidth: 1280, view: opts.view });
+  const source = opts.source ? fs.readFileSync(path.resolve(opts.source), 'utf8') : null;
+  const page = buildPage({ innerWidth: 1280, view: opts.view, source });
   if (opts.out) {
     fs.writeFileSync(opts.out, page);
     console.log('written: ' + opts.out + ' (' + Buffer.byteLength(page) + ' bytes, view: ' + opts.view + ') — open it in a browser');

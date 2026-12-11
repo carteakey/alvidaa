@@ -108,7 +108,7 @@ done; true
 ```
 
 The host list mirrors `tools/alvidaa.py`'s `PRIVACY_TIER1` plus `dns.google`
-— the DoH bootstrap that [ADGUARD_APPLY.md](../../firmware/ADGUARD_APPLY.md)
+— the DoH bootstrap that [the ad-block guide](https://github.com/SGNight/vidaa-adblocker#the-policy)
 calls load-bearing. Limitation, stated rather than hidden: the probe cannot
 distinguish *which* layer closed a host (pin vs NXDOMAIN vs REJECT), only
 that the path is closed. Reading the layers separately is

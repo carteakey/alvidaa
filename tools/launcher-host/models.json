@@ -96,6 +96,20 @@
       "mode": "0640",
       "channel": "CHB (current -> CHB); MTK9603; exact stock app.js hash shared with the documented 65A85QEVS U09.60A bundle",
       "supervisor": "stock-only secure_exec restart passed; no automatic respawn observed; root SSH is temporary for the current boot"
+    },
+    "55m650me": {
+      "name": "55M650ME / V0000.09.09C.P0930",
+      "app": "/APPS/channelA/operation-ui/apps/launcher/js/app.js",
+      "state": "/var/local/alvidaa/native-home",
+      "switch": "switch-home-55m650me.sh",
+      "local_stock": "firmware/55m650me/operationui/apps/launcher/js/app.js",
+      "stock_md5": "e988dfe7992a8d2eecea72c24896de05",
+      "stock_sha256": "42ff3268aa9a0e65b1713439c9dad26e6f48c4d7ce1475da1e4364b71c44d9d1",
+      "engine": "hisenseUI",
+      "owner": "305:305",
+      "mode": "0664",
+      "channel": "channelA (operation-ui; MTK9602 U09.09)",
+      "supervisor": "APM restores on crash only; restart goes through secure_exec. The apm config on this build is application-config-eu-au.ini"
     }
   }
 }

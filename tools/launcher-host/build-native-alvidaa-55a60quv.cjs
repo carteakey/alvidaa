@@ -18,7 +18,10 @@ function build(stockFile, output, expect = STOCK_HASH, options) {
   const stock = fs.readFileSync(stockFile);
   assert.equal(hash(stock), expect, 'stock bundle does not match the pinned revision');
 
-  const wallBundle = wallpaper.bundle();
+  // The pack without the default wallpaper in it: the builder inlines
+  // that wallpaper on its own, and shipping it twice cost a quarter of the
+  // bundle for one picture.
+  const wallBundle = wallpaper.bundleRef();
   let art = 'self.AlvidaaNativeWallpaper=' + JSON.stringify(wallpaper.dataUri()) + ';' +
     '\nself.AlvidaaNativeWallpapers=' + JSON.stringify(wallBundle) + ';';
   const inputArt = options && options.inputArt;

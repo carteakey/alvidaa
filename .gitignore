@@ -10,14 +10,11 @@ __pycache__/
 *.pyc
 .DS_Store
 # firmware/ is private operational material — pulled stock bundles, partition
-# dumps, the live endpoint working copy (ENDPOINTS.md). Three files inside are
-# deliberately public and tracked: the AdGuard how-to, its per-client
-# blocklist for the TV, and the on-TV firewall policy source (tvfw, deployed
-# to /var/local/tvfw by hand).
+# dumps, the live endpoint working copy (ENDPOINTS.md). Nothing inside it is
+# tracked: the AdGuard how-to, the per-client blocklist and the on-TV
+# firewall policy moved out with the DNS filter into the vidaa-adblocker
+# project, and the rest is pulled firmware and working copies.
 firmware/*
-!firmware/ADGUARD_APPLY.md
-!firmware/adguard-blocklist.txt
-!firmware/tvfw
 
 # private research working notes; the public record lives in docs/research/
 /research/
@@ -25,6 +22,8 @@ firmware/*
 # native bridge build output
 bridge/dist/
 bridge/bridge
+
+# Rust build output for the on-TV daemons (tools/alvidaa-su, tools/alvidaa-dns)
 
 # generated docs site (scripts/gen-site.py; published by .github/workflows/pages.yml)
 site/
@@ -59,3 +58,14 @@ tools/alvidaa_ipk/*.ipk
 tvcollect/
 tvroot*.out
 /pub/
+
+
+# Apple marketing images, kept locally as design reference for the tvOS
+# Home. They are Apple assets, not ours to ship.
+docs/img/Apple-TV-app-home.jpg
+docs/img/appletv-4k_2x.webp
+
+# the 55M650ME's own findings: research notes that are not published.
+# They stay in the working tree and in the local history; the published
+# tree does not carry them, and the guide refers to them by number.
+docs/models/55M650ME/V0000.09.09C.P0930/findings/

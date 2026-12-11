@@ -102,14 +102,25 @@ function ssh(opts, command, input) {
 // opts.ssh and opts.sleep stand in for the SSH lane and the switch poll wait in
 // the tests only (the fake emulates the TV's trimmed busybox); every remote
 // call in this file goes through them when set.
-const sshFn = opts => opts.ssh || ssh;
+//
+// --transport su swaps the lane for TVs with no SSH server: the alvidaa-su
+// root daemon on TCP 2323 (root-channel.cjs). Same call shape, same exit
+// status, same throw on failure - the installer cannot tell the difference.
+const sshFn = opts => opts.ssh || (opts.transport === 'su' ? require('./root-channel.cjs').su : ssh);
 
 function upload(opts, local, remote) {
   if (opts.dryRun) {
     console.log('[dry-run] upload ' + local + ' -> ' + remote);
     return;
   }
-  sshFn(opts)(opts, 'export PATH=/bin:/usr/bin:/sbin:/usr/local/bin; cat > ' + remote, fs.readFileSync(local));
+  const data = fs.readFileSync(local);
+  if (opts.transport === 'su') {
+    // the root shell has no stdin channel of its own: the payload goes over
+    // as base64 chunks and is decoded on the TV
+    require('./root-channel.cjs').writeFile(opts, remote, data);
+    return;
+  }
+  sshFn(opts)(opts, 'export PATH=/bin:/usr/bin:/sbin:/usr/local/bin; cat > ' + remote, data);
 }
 
 function bootstrap(opts, m) {
@@ -655,14 +666,21 @@ function install(id, opts) {
 
   // Art is decoration: read it first, say what happened in one line, and
   // never let it fail the build.
-  const art = readInputArt(opts);
+  //
+  // The tvOS Home carries its own brand table and reads neither the
+  // per-input art nor the per-app colours: its builder ignored both, so
+  // the install log reported art that was never in the bundle (audit
+  // finding 4). That variant reads nothing and reports nothing: the log
+  // tells the truth and the SSH config read is not paid for.
+  const plain = { map: null, note: null, warnings: [] };
+  const art = v.id === 'tvos' ? plain : readInputArt(opts);
   if (art.note) console.log(art.note);
   for (const name of art.warnings || []) {
     console.warn('WARNING: input art for "' + name + '" is a remote URL — dropped; ' +
       'the launcher must stay offline (use a local file or an inline data URI)');
   }
   // App colours are decoration on the same terms (issue #56).
-  const appColours = readAppColours(opts);
+  const appColours = v.id === 'tvos' ? plain : readAppColours(opts);
   if (appColours.note) console.log(appColours.note);
   for (const warning of appColours.warnings || []) {
     console.warn('WARNING: app colour entry "' + warning + '" dropped; ' +
@@ -808,6 +826,7 @@ function parse(argv) {
   const command = args.shift();
   const positional = [];
   const opts = { port: 2222, key: path.join(REPO, 'server/keys/tv_root_ed25519'), dryRun: false, force: false,
+    transport: 'ssh', suPort: 2323,
     noWatcher: false, noInputArt: false, inputArtFile: null, noDeviceArt: false,
     appColoursFile: null,
     noRecord: false, noVerify: false, noDrift: false, help: false };
@@ -817,6 +836,8 @@ function parse(argv) {
     else if (arg === '--host') opts.host = args[++i];
     else if (arg === '--key') opts.key = args[++i];
     else if (arg === '--port') opts.port = Number(args[++i]);
+    else if (arg === '--transport') opts.transport = args[++i];
+    else if (arg === '--su-port') opts.suPort = Number(args[++i]);
     else if (arg === '--force') opts.force = true;
     else if (arg === '--no-watcher') opts.noWatcher = true;
     else if (arg === '--no-input-art') opts.noInputArt = true;

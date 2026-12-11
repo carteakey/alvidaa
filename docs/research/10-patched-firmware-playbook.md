@@ -51,6 +51,7 @@
 | V0000.09.60B.Q0516 (55U77SL (internal 55U73SEVS_26, serial type 55U7SE), EU_B (RUS)) | MTK9618 (mt5879; aarch64 kernel 5.4.302, armhf userland) | untested | open | untested | untested | achieved | [@Malifer1](https://github.com/Malifer1) |
 | V0000.09.09R.Q0107 (VS1140FE2_0407 (Toshiba-Vestel, brand tve), EU (tve)) | Novatek NT72690 (aarch64 kernel, armhf userland) | open | open | n-a | untested | achieved | [@jasimancas](https://github.com/jasimancas) |
 | V0000.09.60L.Q0623 (43Q60QUV) (43Q60QUV (retail 43Q6QV), BRA / AM) | MediaTek MTK9603 (opkg arch mtk9603; device tree mt5896 / mt5873, armv7l) | open | gated | working | untested | achieved | [@lhenr1que](https://github.com/lhenr1que) |
+| V0000.09.09C.P0930 (55M650ME) (55M650ME, ?) | MTK9602 (armv7l) | open | open | untested | untested | achieved | [@Ni8](https://github.com/Ni8) |
 | V0000.09.60W.Q0612 (43E70QEVS) (43E70QEVS (retail 43Q6Q), IND / EM_C) | MediaTek MTK9603 | untested | blocked | untested | untested | untested | [@SayanthD](https://github.com/SayanthD) |
 <!-- INVENTORY:END -->
 

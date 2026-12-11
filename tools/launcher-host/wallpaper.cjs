@@ -154,7 +154,21 @@ function bundle() {
   };
 }
 
-module.exports = { render, dataUri, bundle, PRESETS, WIDTH, HEIGHT };
+// The pack WITHOUT the default wallpaper in it.
+//
+// The builder inlines the default wallpaper on its own
+// (AlvidaaNativeWallpaper), so a pack that carries it as well ships the
+// same ~95KB of base64 twice - a quarter of the bundle for one picture.
+// An empty item is the signal to fall back to that single copy: the
+// runtime already falls back when the pack has no picture for the
+// selected wallpaper.
+function bundleRef() {
+  const b = bundle();
+  if (b.default && b.items[b.default]) b.items[b.default] = '';
+  return b;
+}
+
+module.exports = { render, dataUri, bundle, bundleRef, PRESETS, WIDTH, HEIGHT };
 
 if (require.main === module) {
   const b = bundle();

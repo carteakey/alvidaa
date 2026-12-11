@@ -1,6 +1,7 @@
 # Choosing a lane-3 variant
 
-Lane 3 now has three implementations. This is how a user picks one, and why the
+Lane 3 has one implementation per variant — the Free My TV designs, the
+alvidaa design and the tvOS design. This is how a user picks one, and why the
 picker looks the way it does.
 
 ## Why not a picker on the TV
@@ -49,6 +50,7 @@ node tools/launcher-host/native-install.cjs bootstrap --model 50a51huv --host <t
 node tools/launcher-host/native-install.cjs install free-my-tv --model 50a51huv --host <tv-ip>
 node tools/launcher-host/native-install.cjs install alvidaa     --model 50a51huv --host <tv-ip>
 node tools/launcher-host/native-install.cjs install free-my-tv-09o --model 75u7kq --host <tv-ip> --port 8008 --no-watcher
+node tools/launcher-host/native-install.cjs install tvos          --model 55m650me --host <tv-ip> --transport su --force --no-watcher
 
 # back to stock, whichever variant is installed. The watcher is handed back
 # too, so the canvas launcher works again without a manual cp.
@@ -113,6 +115,26 @@ node tools/launcher-host/native-install.cjs status --model 50a51huv --host <tv-i
 4. Add the profile to `models.json` with `local_stock` under `firmware/`.
 5. Record the model's SDK contract in the model guide. The contract decides
    which variants are even candidates.
+
+## Traps
+
+These three cost real time on the 55M650ME. The full record is
+findings 10 (not published).
+
+1. **The TV's copy of the switch script is only refreshed by `bootstrap`.**
+   Editing `switch-home-<model>.sh` in the repo changes nothing on the TV.
+   A fix has to be **pushed by hand** — and until it is, the TV keeps running
+   the old script and the old behaviour.
+2. **A TV without the bridge deployed needs `--no-watcher`.** The watcher
+   step refuses to write a config that does not exist, and it runs *after* the
+   bundle has already swapped. Without the flag the install fails on a TV that
+   never had the bridge.
+3. **Do not restore the JS cache on a rollback.** The engine has already
+   recompiled against the variant bundle; putting a pristine cache back next
+   to the stock bundle gives a black Home. The cache is cleared and
+   regenerated. This is fixed on `switch-home-55m650me.sh`; the other six
+   switch scripts still restore it and still refuse an install after a
+   rollback.
 
 ## What this deliberately does not do
 
