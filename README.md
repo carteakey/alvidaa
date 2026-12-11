@@ -161,6 +161,7 @@ Newer `09.09` / `09.60` / `09.62` builds use different paths (such as `basic/fet
 | `docs/research/` | `inventory.json`, `exploits.json`, [TESTED-MODELS.md](docs/research/TESTED-MODELS.md), [EXPLOITS.md](docs/research/EXPLOITS.md), and the patched-firmware playbook |
 | `docs/launcher/` | Deployment guides, lane architecture ([LANES.md](docs/launcher/LANES.md)), and Android launcher comparisons |
 | `docs/project/` | [STORY.md](docs/project/STORY.md) and the AI prompt ladder ([HACK-YOUR-OWN.md](docs/project/HACK-YOUR-OWN.md)) |
+| `tools/vidaa-adblocker/` | On-TV DNS filter — one static armv7 binary, and the ad/telemetry policy it enforces ([guide](tools/vidaa-adblocker/README.md)) |
 | [docs/README.md](docs/README.md) · [AGENTS.md](AGENTS.md) · [TODO.md](TODO.md) | Full docs index, AI session briefing, and open roadmap |
 
 ---
