@@ -20,7 +20,7 @@ Built with — and designed for — AI coding sessions (no AI agent is needed to
 | If you want to… | Go to |
 | --- | --- |
 | **check your TV safely (100% read-only)** | Serve `launcher/` (`python3 -m http.server 8765`) and open `http://<pc-ip>:8765/fingerprint-full.html` in the TV browser — zero writes, zero pairing |
-| **replace your home screen** — no root, reversible | [Quickstart — the launcher](#quickstart--the-launcher) |
+| **replace your home screen** — no root (Lane 1) or rooted (Lane 4) | [Getting started](#getting-started) |
 | **root the TV** | [docs/models/](docs/models/) — match your model *and* firmware string, then read [SECURITY.md](SECURITY.md) |
 | **see what works on which TV** | [Tested models](#tested-models) and [EXPLOITS.md](docs/research/EXPLOITS.md) |
 | **contribute a report** | [TESTED-MODELS.md](docs/research/TESTED-MODELS.md) — PR (docs + JSON only), not issue |
@@ -57,16 +57,26 @@ Details: [docs/launcher/LANES.md](docs/launcher/LANES.md), [launcher/README.md](
 
 ---
 
-## Quickstart — the launcher
+<a id="quickstart--the-launcher"></a>
+## Getting started
 
-Run steps 0–3 in a terminal **on a Pi, NAS, or PC on the same LAN** (not on the TV); step 4 runs in the TV browser.
+Setup depends on your TV's firmware and whether you're staying no-root or using root — check **[Tested models](#tested-models)** for your exact model and firmware string first.
+
+### Lane 1 — No-Root (external LAN bridge)
+
+**What you actually need before starting:**
+1. An always-on LAN host (Pi, NAS, or PC) with Python 3 and `openssl`.
+2. The 2024 client certificate (`res/raw/client_mobile_android.p12`) extracted from the official **VIDAA Smart TV Android APK** (not bundled in this repo — see [01-mqtt-bridge.md](docs/models/50A51HUV/09.01O.P0813/findings/01-mqtt-bridge.md)).
+3. Your TV's LAN IP and Wi-Fi MAC (`TV_MAC`). **Note for `09.60+` firmware:** direct in-browser self-install is often gated (`503 appconfig`) — use the reversible external-server workflow in [ALVIDAA-HOME-INSTALL.md](docs/launcher/ALVIDAA-HOME-INSTALL.md) instead of step 4.
+
+<details>
+<summary>Lane 1 setup commands (cert extraction, pairing &amp; server)</summary>
 
 ```sh
-# 0. Clone this repo on your host
+# 0. Clone this repo on your host (Pi / NAS / PC)
 git clone https://github.com/carteakey/alvidaa && cd alvidaa
 
-# 1. Extract the 2024 client cert (details: docs/models/50A51HUV/09.01O.P0813/findings/01-mqtt-bridge.md)
-#    Unzip res/raw/client_mobile_android.p12 from the official VIDAA Smart TV APK, then:
+# 1. Extract the 2024 client cert from res/raw/client_mobile_android.p12 (VIDAA Android APK)
 openssl pkcs12 -legacy -in client_mobile_android.p12 \
   -passin pass:186e990688070325a1c4b0ce275d2388 \
   -clcerts -nokeys -out server/keys/vidaa_cert.pem
@@ -78,16 +88,47 @@ openssl pkcs12 -legacy -in client_mobile_android.p12 \
 cd server && python3 -m venv venv && ./venv/bin/pip install paho-mqtt
 TV_MAC=<tv-wifi-mac> ./venv/bin/python pair.py <tv-ip>
 
-# 3. Serve
+# 3. Serve (one server per TV — paired MQTT identity is exclusive)
 ./venv/bin/python vidaa_server.py <tv-ip> 8765
 
-# 4. On the TV browser (with the remote): open http://<server-ip>:8765/
+# 4. On the TV browser: open http://<server-ip>:8765/
 #    -> "+ INSTALL AS APP" -> OK -> restart TV -> open "Home"
+#    (If 09.60+ returns 503 appconfig, see docs/launcher/ALVIDAA-HOME-INSTALL.md)
 ```
 
-- **Live config:** Edit `server/config.json` to hide preset apps, rename tiles, toggle the watcher, or set `"autoSwitch": true` to jump straight to a single active HDMI input on boot. One server per TV (the paired MQTT identity is exclusive).
-- **`09.60`+ self-install gated?** If direct browser `fileWrite` returns `503 appconfig`, see [docs/launcher/ALVIDAA-HOME-INSTALL.md](docs/launcher/ALVIDAA-HOME-INSTALL.md) for the reversible external-server workflow.
-- **Always-on & native guides:** [DEPLOY.md](docs/launcher/DEPLOY.md) (Pi/systemd), [BRIDGE_DEPLOY.md](docs/launcher/BRIDGE_DEPLOY.md) (Lane 2), and [tools/launcher-host/IMPLEMENTATIONS.md](tools/launcher-host/IMPLEMENTATIONS.md) (Lane 3 native Home).
+Live config lives in `server/config.json` (hide preset apps, rename tiles, toggle the watcher, or enable `"autoSwitch": true`). For an always-on Pi/systemd service, see [DEPLOY.md](docs/launcher/DEPLOY.md).
+
+</details>
+
+### Lane 4 — Rooted flagship (DirectFB C++/GLES3)
+
+**What you need:** Root SSH access on a verified TV (currently `MTK9602` / `MTK9655`; see [Root](#root) and [docs/models/](docs/models/)), plus the prebuilt **`alvidaa-directfb-armv7.tar.gz`** bundle from [GitHub Releases](https://github.com/carteakey/alvidaa/releases/latest) (no cross-compiler required).
+
+<details>
+<summary>Lane 4 commands (RAM trial first, then persistent install)</summary>
+
+```sh
+# 1. Verify bundle checksum & sanity-check offline
+sha256sum -c alvidaa-directfb-armv7.tar.gz.sha256
+python3 backends/directfb-launcher/tv-runner/install-standalone.py doctor \
+  --bundle alvidaa-directfb-armv7.tar.gz
+
+# 2. Safe 15s RAM trial first (zero persistent writes; port 2222 for otaTest, 8008 for re_sshd)
+python3 backends/directfb-launcher/tv-runner/install-standalone.py trial \
+  --bundle alvidaa-directfb-armv7.tar.gz \
+  --host <tv-ip> --port <2222|8008> --key <ssh-key> --known-hosts <known_hosts> --execute
+
+# 3. Persistent install (auto-migrates legacy /var/local installs to /APPS/alvidaa)
+python3 backends/directfb-launcher/tv-runner/install-standalone.py install \
+  --bundle alvidaa-directfb-armv7.tar.gz \
+  --host <tv-ip> --port <2222|8008> --key <ssh-key> --known-hosts <known_hosts> --auto-hook --execute
+```
+
+See [DIRECTFB-NATIVE-LAUNCHER.md](docs/launcher/DIRECTFB-NATIVE-LAUNCHER.md) for full install, sideloading (`install-app`), and rollback details.
+
+</details>
+
+- **Guides:** [DEPLOY.md](docs/launcher/DEPLOY.md) (Lane 1 Pi/systemd) · [ALVIDAA-HOME-INSTALL.md](docs/launcher/ALVIDAA-HOME-INSTALL.md) (`09.60+` self-install) · [DIRECTFB-NATIVE-LAUNCHER.md](docs/launcher/DIRECTFB-NATIVE-LAUNCHER.md) (Lane 4) · [IMPLEMENTATIONS.md](tools/launcher-host/IMPLEMENTATIONS.md) (Lane 3 fallback) · [BRIDGE_DEPLOY.md](docs/launcher/BRIDGE_DEPLOY.md) (Lane 2 daemon)
 
 ---
 
@@ -186,6 +227,7 @@ Compact scan — model / firmware / launcher / root / reporter. The full table w
 | --- | --- |
 | [@carteakey](https://github.com/carteakey) | Project creator, core launcher, bridge, releases |
 | [@JacksonDCollins](https://github.com/JacksonDCollins) | Lane 4 (DirectFB C++/GLES3 launcher & supervisor), Lane 3 scaffold |
+| [@rtype-cpu](https://github.com/rtype-cpu) | Lane 4 MTK9655 & native ARMv7 app sideloading (`sdl2-vidaa` / `native-app-starter`) |
 | [@MaxonT](https://github.com/MaxonT) | Native Home (Lane 3) |
 
 ## Contributors
