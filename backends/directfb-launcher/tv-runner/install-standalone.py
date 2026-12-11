@@ -55,6 +55,27 @@ LEGACY_SUPERVISOR_DIR = ROOT / 'firmware/directfb-launcher/alvidaa-supervisor-ar
 HOOK_BEGIN = '# BEGIN ALVIDAA_DIRECTFB_LAUNCHER_V1'
 HOOK_END = '# END ALVIDAA_DIRECTFB_LAUNCHER_V1'
 IPK_ANCHOR = b'echo "--- native Home: no extra launcher server ---"\n  '
+FAST_POSTINST_MARKER = '# ALVIDAA_FAST_POSTINST_V1'
+BOOT_CURTAIN_BEGIN = '/* BEGIN ALVIDAA_BOOT_CURTAIN_V1 */'
+BOOT_CURTAIN_END = '/* END ALVIDAA_BOOT_CURTAIN_V1 */'
+PHOENIX_EARLY_ARM_BEGIN = '/* BEGIN ALVIDAA_PHOENIX_EARLY_ARM_V1 */'
+PHOENIX_EARLY_ARM_END = '/* END ALVIDAA_PHOENIX_EARLY_ARM_V1 */'
+RE_SSHD_FAST_MARKER = '/* ALVIDAA_RE_SSHD_FAST_V1 */'
+DEFAULT_CURTAIN_SEC = 35
+DEFAULT_DROPBEAR_DIR = '/APPS/.re_sshd'
+LAUNCHER_APP_JS_CANDIDATES = (
+    '/APPS/channelA/operation-ui/apps/launcher/js/app.js',
+    '/APPS/pkgs/tv.vidaa.app.operationui/CHA/apps/launcher/js/app.js',
+)
+RE_SSHD_SERVICE_LIST = '/APPS/pkgs/tv.vidaa.jsservice.basic/CHA/services/serviceList.json'
+RE_SSHD_INDEX_JS = '/APPS/pkgs/tv.vidaa.jsservice.basic/CHA/services/re_sshd/index.js'
+PHOENIX_SERVER_JS = '/APPS/pkgs/tv.vidaa.jsservice.basic/CHA/phoenix.server.js'
+BOOT_ANIMATION_BIN = '/usr/local/bin/boot_animation'
+BOOT_ANIMATION_MAXTIME_CONF = '/var/local/debug_animation_maxtime.conf'
+COBALT_CACHE_DIRS = (
+    '/var/local/hisenseUI/cobalt_home/.cache/cobalt/compiled_js',
+    '/var/local/hisenseUI/cobalt_home/.cache/cobalt/uncompiled_js',
+)
 
 BASELINE_LD_LIBRARY_DIRS = (
     '/lib',
@@ -676,8 +697,162 @@ def _ar_members(data: bytes) -> list[tuple[str, bytes, bytes]]:
     return result
 
 
-def patch_ipk_postinst(ipk_data: bytes, fragment: bytes, remove: bool = False) -> bytes:
-    """Insert or remove only the delimited DirectFB launcher boot fragment in an IPK postinst."""
+def _extract_marked_block(text: str, begin: str, end: str) -> str | None:
+    i = text.find(begin)
+    if i < 0:
+        return None
+    j = text.find(end, i)
+    if j < 0:
+        return None
+    return text[i:j + len(end)]
+
+
+def _extract_alv_block_lines(text: str) -> list[str]:
+    lines = text.splitlines()
+    start = next((i for i, line in enumerate(lines) if 'iptables -N ALV_BLOCK' in line), None)
+    if start is None:
+        return []
+    out: list[str] = []
+    for line in lines[start:]:
+        s = line.strip()
+        if not s:
+            continue
+        if s.startswith('#'):
+            if 'ALVIDAA_' in s or 'BEGIN ' in s:
+                break
+            continue
+        if 'ALV_BLOCK' in line or (out and (
+            s.startswith('for IP in') or s.startswith('iptables -A ALV_BLOCK')
+            or s.startswith('done') or re.match(r'^[\d.\s\\]+;?\s*do$', s)
+            or re.match(r'^[\d.\s\\]+;?\s*$', s)
+        )):
+            out.append(line)
+            if 'iptables -C OUTPUT -j ALV_BLOCK' in line:
+                break
+        elif out:
+            break
+    return out
+
+
+def _extract_extra_marked_blocks(text: str, skip_begin: str) -> list[str]:
+    blocks: list[str] = []
+    pos = 0
+    while True:
+        m = re.search(r'(?m)^[ \t]*# BEGIN ([A-Z0-9_]+)[ \t]*$', text[pos:])
+        if not m:
+            break
+        tag = m.group(1)
+        begin_line = f'# BEGIN {tag}'
+        end_line = f'# END {tag}'
+        abs_start = pos + m.start()
+        end_idx = text.find(end_line, abs_start)
+        if end_idx < 0:
+            pos = abs_start + len(m.group(0))
+            continue
+        abs_end = end_idx + len(end_line)
+        if begin_line != skip_begin:
+            blocks.append(text[abs_start:abs_end])
+        pos = abs_end
+    return blocks
+
+
+def _reindent_block(block: str, target_indent: str = '  ') -> str:
+    lines = block.splitlines()
+    non_empty = [line for line in lines if line.strip()]
+    min_indent = min((len(line) - len(line.lstrip(' \t')) for line in non_empty), default=0)
+    return '\n'.join(
+        (target_indent + line[min_indent:]) if line.strip() else ''
+        for line in lines
+    )
+
+
+def optimize_re_sshd_postinst(raw_postinst: bytes) -> bytes:
+    """Optimize a re_sshd Dropbear IPK postinst so Dropbear + boot.sh start immediately.
+
+    Leaves non-re_sshd or already-optimized scripts unchanged.
+    """
+    text = raw_postinst.decode('utf-8', 'surrogateescape')
+    if FAST_POSTINST_MARKER in text:
+        return raw_postinst
+    if 'D=/APPS/.re_sshd' not in text or 'dropbear-root' not in text:
+        return raw_postinst
+    hook_block = _extract_marked_block(text, HOOK_BEGIN, HOOK_END)
+    if hook_block is None:
+        return raw_postinst
+    port_m = re.search(r'-p\s+(\d+)', text)
+    port = port_m.group(1) if port_m else '8008'
+    alv_lines = _extract_alv_block_lines(text)
+    extra_blocks = _extract_extra_marked_blocks(text, HOOK_BEGIN)
+    indented_hook = _reindent_block(hook_block, '  ')
+    alv_section = ''
+    if alv_lines:
+        alv_section = '\n' + _reindent_block('\n'.join(alv_lines), '  ') + '\n'
+    extra_section = ''
+    if extra_blocks:
+        extra_section = '\n' + '\n'.join(_reindent_block(b, '  ') for b in extra_blocks) + '\n'
+    fast = f'''#!/bin/sh
+{FAST_POSTINST_MARKER}
+D=/APPS/.re_sshd
+SRC=/APPS/pkgs/APPS/.re_sshd
+mkdir -p "$D" 2>/dev/null
+{{
+  echo "INSTALLER-FAST $(cat /proc/uptime 2>/dev/null)"
+  mkdir -p "$D/root_home/.ssh" "$D/home/.ssh" 2>&1
+  [ -f "$SRC/dropbear-root" ] && mv -f "$SRC/dropbear-root" "$D/dropbear-root"
+  [ -f "$SRC/dropbearkey" ] && mv -f "$SRC/dropbearkey" "$D/dropbearkey"
+  [ -f "$SRC/authorized_keys" ] && cp -f "$SRC/authorized_keys" "$D/root_home/.ssh/authorized_keys"
+  [ -f "$D/root_home/.ssh/authorized_keys" ] && cp -f "$D/root_home/.ssh/authorized_keys" "$D/home/.ssh/authorized_keys" 2>/dev/null
+  chmod 666 /dev/ptmx /dev/pts/ptmx 2>/dev/null
+
+  # 1. Start Dropbear SSH recovery immediately (no unconditional sleeps on cold boot).
+  if [ -f "$D/dropbear.pid" ]; then
+      OLDPID=$(cat "$D/dropbear.pid" 2>/dev/null)
+      [ -n "$OLDPID" ] && [ -d "/proc/$OLDPID" ] && kill "$OLDPID" 2>/dev/null
+  fi
+  rm -f "$D/dropbear.pid"
+  cd "$D" || exit 0
+  if [ ! -f "$D/hostkey_ed25519" ] && [ -x "$D/dropbearkey" ]; then
+      "$D/dropbearkey" -t ed25519 -f "$D/hostkey_ed25519" >/dev/null 2>&1
+  fi
+  ./dropbear-root -s -r "$D/hostkey_ed25519" -p {port} -P "$D/dropbear.pid" </dev/null >/dev/null 2>&1 || \\
+      ./dropbear-root -r "$D/hostkey_ed25519" -p {port} -P "$D/dropbear.pid" </dev/null >/dev/null 2>&1
+  chmod 644 "$D/dropbear.pid" 2>/dev/null
+
+  # 2. Open SSH port immediately (deduped).
+  while iptables -L FIREWALL_IN_EULAON -n 2>/dev/null | grep -q "dpt:{port}"; do
+      N=$(iptables -L FIREWALL_IN_EULAON -n --line-numbers 2>/dev/null | grep "dpt:{port}" | head -1 | awk '{{print $1}}')
+      [ -n "$N" ] || break
+      iptables -D FIREWALL_IN_EULAON "$N" 2>/dev/null || break
+  done
+  iptables -I FIREWALL_IN_EULAON 1 -p tcp --dport {port} -j ACCEPT 2>&1
+
+  # 3. Launch DirectFB native launcher before telemetry iptables loop.
+  echo "--- native Home: no extra launcher server ---"
+{indented_hook}
+
+  # 4. Housekeeping & telemetry block (after launcher is already racing).
+  printf '/bin/sh\\n' > /APPS/shell
+  [ -x /bin/bash ] && printf '/bin/bash\\n' >> /APPS/shell
+  chmod 644 /APPS/shell
+  chown -R 0:0 "$D/root_home" 2>/dev/null
+  chmod 700 "$D/root_home" "$D/root_home/.ssh" 2>/dev/null
+  chmod 600 "$D/root_home/.ssh/authorized_keys" "$D/hostkey_ed25519" 2>/dev/null
+{alv_section}{extra_section}  echo "INSTALLER-DONE $(cat /proc/uptime 2>/dev/null) pid=$(cat "$D/dropbear.pid" 2>/dev/null)"
+}} > "$D/installer_log.txt" 2>&1
+chmod 644 "$D/installer_log.txt" 2>/dev/null
+exit 0
+'''
+    return fast.encode('utf-8')
+
+
+def patch_ipk_postinst(ipk_data: bytes, fragment: bytes, remove: bool = False, *,
+                       optimize_fast_boot: bool = True, slim_data: bool = False) -> bytes:
+    """Insert or remove the delimited DirectFB launcher boot fragment in an IPK postinst.
+
+    When installing into a re_sshd Dropbear IPK, optimizes postinst by default so Dropbear
+    and boot.sh launch before the ALV_BLOCK iptables loop, and optionally slims pre-installed
+    Dropbear binaries out of data.tar.gz.
+    """
     entries = _ar_members(ipk_data)
     if [name for name, _, _ in entries].count('control.tar.gz') != 1:
         raise ValueError('Expected exactly one control.tar.gz member in IPK')
@@ -685,6 +860,8 @@ def patch_ipk_postinst(ipk_data: bytes, fragment: bytes, remove: bool = False) -
 
     output = bytearray(b'!<arch>\n')
     patched = False
+    optimized = False
+    slimmed = False
     for name, header, body in entries:
         if name == 'control.tar.gz':
             out_buf = io.BytesIO()
@@ -704,21 +881,451 @@ def patch_ipk_postinst(ipk_data: bytes, fragment: bytes, remove: bool = False) -
                             if content.count(IPK_ANCHOR) != 1 or HOOK_BEGIN.encode('utf-8') in content:
                                 raise ValueError('Unknown or already modified IPK postinst')
                             content = content.replace(IPK_ANCHOR, installed_block, 1)
+                            if optimize_fast_boot:
+                                opt = optimize_re_sshd_postinst(content)
+                                if opt != content:
+                                    content = opt
+                                    optimized = True
                         subprocess.run(['sh', '-n'], input=content, check=True, capture_output=True)
                         info.size = len(content)
                         patched = True
                     dest.addfile(info, io.BytesIO(content) if content is not None else None)
             body = gzip.compress(out_buf.getvalue(), mtime=0)
             header = header[:48] + str(len(body)).encode('ascii').ljust(10) + header[58:]
+        elif not remove and slim_data and optimized and name == 'data.tar.gz':
+            out_buf = io.BytesIO()
+            kept_any = False
+            dropped_any = False
+            with tarfile.open(fileobj=io.BytesIO(body), mode='r:gz') as src, \
+                 tarfile.open(fileobj=out_buf, mode='w') as dest:
+                for info in src.getmembers():
+                    base = posixpath.basename(info.name)
+                    if base in ('dropbear-root', 'dropbearkey'):
+                        dropped_any = True
+                        continue
+                    handle = src.extractfile(info) if info.isfile() else None
+                    content = handle.read() if handle is not None else None
+                    dest.addfile(info, io.BytesIO(content) if content is not None else None)
+                    kept_any = True
+            if dropped_any and kept_any:
+                body = gzip.compress(out_buf.getvalue(), mtime=0)
+                header = header[:48] + str(len(body)).encode('ascii').ljust(10) + header[58:]
+                slimmed = True
         output.extend(header + body + (b'\n' if len(body) % 2 else b''))
     if not patched:
         raise ValueError('Missing postinst in IPK')
     result = bytes(output)
-    orig_other = {n: b for n, _, b in entries if n != 'control.tar.gz'}
-    new_other = {n: b for n, _, b in _ar_members(result) if n != 'control.tar.gz'}
-    if orig_other != new_other:
-        raise AssertionError('Non-control IPK payload changed unexpectedly')
+    if not slimmed:
+        orig_other = {n: b for n, _, b in entries if n != 'control.tar.gz'}
+        new_other = {n: b for n, _, b in _ar_members(result) if n != 'control.tar.gz'}
+        if orig_other != new_other:
+            raise AssertionError('Non-control IPK payload changed unexpectedly')
     return result
+
+
+# --- Default fast-boot & boot-curtain transforms (applied & reverted automatically) ---
+
+def transform_service_list(raw: bytes) -> bytes | None:
+    """Move the re_sshd entry in Phoenix serviceList.json to index 0."""
+    entries = json.loads(raw.decode('utf-8'))
+    if not isinstance(entries, list):
+        return None
+    idx = next((i for i, e in enumerate(entries) if isinstance(e, dict) and e.get('id') == 're_sshd'), None)
+    if idx is None or idx == 0:
+        return None
+    reordered = [entries[idx]] + entries[:idx] + entries[idx + 1:]
+    return (json.dumps(reordered, indent=4) + '\n').encode('utf-8')
+
+
+def _find_balanced_block(text: str, start_brace: int) -> int:
+    depth = 0
+    in_str: str | None = None
+    escaped = False
+    for i in range(start_brace, len(text)):
+        ch = text[i]
+        if in_str is not None:
+            if escaped:
+                escaped = False
+            elif ch == '\\':
+                escaped = True
+            elif ch == in_str:
+                in_str = None
+            continue
+        if ch in ('"', "'", '`'):
+            in_str = ch
+        elif ch == '{':
+            depth += 1
+        elif ch == '}':
+            depth -= 1
+            if depth == 0:
+                return i
+    return -1
+
+
+def transform_re_sshd_index(raw: bytes) -> bytes | None:
+    """Speed up re_sshd/index.js: non-blocking super.start(), await early-arm, try 81:53 first."""
+    text = raw.decode('utf-8')
+    if RE_SSHD_FAST_MARKER in text:
+        return None
+    m_arm = re.search(r'async\s+function\s+arm\s*\(\)\s*\{', text)
+    m_start = re.search(r'^([ \t]*async\s+start\s*\(\)\s*\{\r?\n(?:[ \t]*log\([^\n]*\);\r?\n)?)', text, re.MULTILINE)
+    if not m_arm or not m_start:
+        return None
+
+    arm_end = _find_balanced_block(text, m_arm.end() - 1)
+    if arm_end < 0:
+        return None
+
+    fast_arm = (
+        f'{RE_SSHD_FAST_MARKER}\n'
+        'function sendInstallFast(payload, timeoutMs) {\n'
+        '    return new Promise((resolve) => {\n'
+        '        let done = false;\n'
+        '        let chunks = [];\n'
+        '        let timer = null;\n'
+        '        const c = net.createConnection(SOCKET, () => {\n'
+        '            const b = Buffer.from(payload, "utf8");\n'
+        '            const h = Buffer.alloc(4); h.writeUInt32LE(b.length, 0);\n'
+        '            c.write(Buffer.concat([h, b]));\n'
+        '        });\n'
+        '        function finish(val) {\n'
+        '            if (done) return;\n'
+        '            done = true;\n'
+        '            if (timer) { clearInterval(timer); timer = null; }\n'
+        '            try { c.destroy(); } catch (e) {}\n'
+        '            resolve(val);\n'
+        '        }\n'
+        '        timer = setInterval(() => { if (dropbearRunning()) finish("ARMED"); }, 200);\n'
+        '        if (timer.unref) timer.unref();\n'
+        '        c.setTimeout(timeoutMs || 10000);\n'
+        '        c.on("data", d => chunks.push(d));\n'
+        '        c.on("end", () => finish(Buffer.concat(chunks).toString("utf8").slice(0, 120)));\n'
+        '        c.on("timeout", () => finish("TIMEOUT"));\n'
+        '        c.on("error", e => finish("ERR " + e.message));\n'
+        '    });\n'
+        '}\n'
+        '\n'
+        'async function arm() {\n'
+        '    if (globalThis.__alvidaaArmPromise) {\n'
+        '        try { await globalThis.__alvidaaArmPromise; } catch (e) {}\n'
+        '    }\n'
+        '    for (let i = 1; i <= 36; i++) {\n'
+        '        if (dropbearRunning()) {\n'
+        '            log("dropbear already running");\n'
+        '            return;\n'
+        '        }\n'
+        '        const rFast = await sendInstallFast(PAYLOADS[1], 10000);\n'
+        '        if (dropbearRunning()) {\n'
+        '            log("attempt " + i + " fast-install=[" + rFast + "] ARMED");\n'
+        '            return;\n'
+        '        }\n'
+        '        const r1 = await sendOne(PAYLOADS[0]);\n'
+        '        const r2 = await sendInstallFast(PAYLOADS[1], 10000);\n'
+        '        log("attempt " + i + " uninstall=[" + r1 + "] install=[" + r2 + "]");\n'
+        '        if (dropbearRunning()) {\n'
+        '            log("ARMED: dropbear up");\n'
+        '            return;\n'
+        '        }\n'
+        '        await new Promise(r => setTimeout(r, 5000));\n'
+        '    }\n'
+        '    log("GAVE UP after 36 attempts");\n'
+        '}'
+    )
+    updated = text[:m_arm.start()] + fast_arm + text[arm_end + 1:]
+
+    if 'super.start()' not in updated:
+        m_start2 = re.search(r'^([ \t]*async\s+start\s*\(\)\s*\{\r?\n(?:[ \t]*log\([^\n]*\);\r?\n)?)', updated, re.MULTILINE)
+        if m_start2:
+            insert = '        try { super.start(); } catch (e) { log("super.start err: " + e); }\n'
+            updated = updated[:m_start2.end()] + insert + updated[m_start2.end():]
+    return updated.encode('utf-8')
+
+
+def transform_phoenix_early_arm(raw: bytes, ipk_path: str = '/APPS/installer.ipk', port: int = 8008) -> bytes | None:
+    """Inject a parallel worker_threads single-shot 81:53 early-arm into phoenix.server.js.
+
+    Spawns a detached Worker immediately at module top so 81:53 connects to superwatch_socket
+    in parallel while the main thread completes phoenix.server.js synchronous require()s.
+    Falls back to an inline event-loop task if worker_threads is unavailable.
+    """
+    text = raw.decode('utf-8')
+    if PHOENIX_EARLY_ARM_BEGIN in text and PHOENIX_EARLY_ARM_END in text:
+        return None
+    if not _is_safe_abs_path(ipk_path) or any(c in ipk_path for c in ';\\\'"\n\r'):
+        raise ValueError(f'Unsafe IPK path for early-arm: {ipk_path!r}')
+    port_hex = f'{port:04X}'
+    worker_body = f'''"use strict";
+const net = require("net");
+const fs = require("fs");
+let parentPort = null;
+try {{ parentPort = require("worker_threads").parentPort; }} catch (e) {{}}
+const SOCKET = "/var/run/superwatch_socket";
+const UNINSTALL_MSG = "80:54:80;re.installer";
+const INSTALL_MSG = "81:53:81;{ipk_path};re.installer;";
+function up() {{
+  try {{ return fs.readFileSync("/proc/uptime", "utf8").trim().split(/\\s+/)[0]; }} catch (e) {{ return "?"; }}
+}}
+function logBoot(msg) {{
+  try {{ fs.appendFileSync("/tmp/re_sshd_boot.log", new Date().toISOString() + " " + msg + " up=" + up() + "\\n"); }} catch (e) {{}}
+}}
+function dropbearRunning() {{
+  try {{
+    const lines = fs.readFileSync("/proc/net/tcp", "utf8").split("\\n");
+    for (let i = 0; i < lines.length; i++) {{
+      const f = lines[i].trim().split(/\\s+/);
+      if (f.length >= 10 && f[1] && f[1].split(":")[1] === "{port_hex}" && f[3] === "0A") return true;
+    }}
+  }} catch (e) {{}}
+  return false;
+}}
+function sendSw(payload, timeoutMs, stopWhenListening) {{
+  return new Promise((resolve) => {{
+    let done = false;
+    let chunks = [];
+    let poll = null;
+    const c = net.createConnection(SOCKET, () => {{
+      const b = Buffer.from(payload, "utf8");
+      const h = Buffer.alloc(4);
+      h.writeUInt32LE(b.length, 0);
+      c.write(Buffer.concat([h, b]));
+    }});
+    function finish(val) {{
+      if (done) return;
+      done = true;
+      if (poll) {{ clearInterval(poll); poll = null; }}
+      try {{ c.destroy(); }} catch (e) {{}}
+      resolve(val);
+    }}
+    if (stopWhenListening) {{
+      poll = setInterval(() => {{ if (dropbearRunning()) finish("ARMED"); }}, 200);
+      if (poll.unref) poll.unref();
+    }}
+    c.setTimeout(timeoutMs);
+    c.on("data", d => chunks.push(d));
+    c.on("end", () => finish(Buffer.concat(chunks).toString("utf8").slice(0, 120)));
+    c.on("timeout", () => finish("TIMEOUT"));
+    c.on("error", e => finish("ERR " + e.message));
+  }});
+}}
+(async () => {{
+  if (dropbearRunning()) return "ALREADY";
+  logBoot("phoenix early-arm worker 81:53");
+  const r1 = await sendSw(INSTALL_MSG, 10000, true);
+  if (dropbearRunning()) {{
+    logBoot("phoenix early-arm ok=" + r1);
+    return "ARMED";
+  }}
+  logBoot("phoenix early-arm fallback 80:54+81:53 r1=" + r1);
+  const ru = await sendSw(UNINSTALL_MSG, 10000, false);
+  const r2 = await sendSw(INSTALL_MSG, 10000, true);
+  logBoot("phoenix early-arm fallback done ru=" + ru + " r2=" + r2);
+  return dropbearRunning() ? "ARMED" : "DEFER";
+}})().then(res => {{
+  if (parentPort) parentPort.postMessage(res);
+}}).catch(e => {{
+  logBoot("phoenix early-arm err=" + e);
+  if (parentPort) parentPort.postMessage("ERR");
+}});
+'''
+    worker_literal = json.dumps(worker_body)
+    snippet = f'''{PHOENIX_EARLY_ARM_BEGIN}
+;(function alvidaaEarlyArm() {{
+  try {{
+    const fs = require("fs");
+    function up() {{
+      try {{ return fs.readFileSync("/proc/uptime", "utf8").trim().split(/\\s+/)[0]; }} catch (e) {{ return "?"; }}
+    }}
+    function logBoot(msg) {{
+      try {{ fs.appendFileSync("/tmp/re_sshd_boot.log", new Date().toISOString() + " " + msg + " up=" + up() + "\\n"); }} catch (e) {{}}
+    }}
+    function dropbearRunning() {{
+      try {{
+        const lines = fs.readFileSync("/proc/net/tcp", "utf8").split("\\n");
+        for (let i = 0; i < lines.length; i++) {{
+          const f = lines[i].trim().split(/\\s+/);
+          if (f.length >= 10 && f[1] && f[1].split(":")[1] === "{port_hex}" && f[3] === "0A") return true;
+        }}
+      }} catch (e) {{}}
+      return false;
+    }}
+    if (dropbearRunning()) return;
+    logBoot("phoenix early-arm spawn");
+    const workerCode = {worker_literal};
+    try {{
+      const {{ Worker }} = require("worker_threads");
+      const w = new Worker(workerCode, {{ eval: true }});
+      if (w.unref) w.unref();
+      globalThis.__alvidaaArmPromise = new Promise((resolve) => {{
+        let settled = false;
+        const done = (v) => {{ if (!settled) {{ settled = true; resolve(v); }} }};
+        w.on("message", done);
+        w.on("error", () => done("ERR"));
+        w.on("exit", () => done("EXIT"));
+      }});
+      return;
+    }} catch (we) {{
+      logBoot("phoenix early-arm worker unavailable: " + we);
+    }}
+    globalThis.__alvidaaArmPromise = new Promise((resolve) => {{
+      setImmediate(() => {{
+        try {{ (new Function("require", workerCode))(require); }} catch (e) {{}}
+        resolve("INLINE");
+      }});
+    }});
+  }} catch (e) {{}}
+}})();
+{PHOENIX_EARLY_ARM_END}
+'''
+    m_strict = re.match(r'^(\s*[\'"]use strict[\'"];?\s*\r?\n)', text)
+    if m_strict:
+        updated = text[:m_strict.end()] + snippet + text[m_strict.end():]
+    else:
+        updated = snippet + text
+    return updated.encode('utf-8')
+
+
+def render_boot_curtain_snippet(curtain_sec: int = DEFAULT_CURTAIN_SEC) -> str:
+    if curtain_sec < 5 or curtain_sec > 120:
+        raise ValueError('curtain_sec must be between 5 and 120')
+    return f'''{BOOT_CURTAIN_BEGIN}
+;(function (root) {{
+  "use strict";
+  var original = root._V_M_ && root._V_M_.launcher;
+  if (typeof original !== "function") return;
+  var wrapped = null;
+  var STYLE_ID = "alvidaa-boot-splash-css";
+  var SPLASH_CSS =
+    "@keyframes alvidaa-splash-in {{ from {{ opacity: 0; transform: translateY(10px) scale(0.985); }} to {{ opacity: 1; transform: translateY(0) scale(1); }} }} " +
+    "@keyframes alvidaa-splash-breathe {{ 0%, 100% {{ opacity: 0.78; }} 50% {{ opacity: 1; }} }} " +
+    "@keyframes alvidaa-splash-bar {{ 0% {{ transform: translateX(-96px); }} 100% {{ transform: translateX(228px); }} }}";
+  function mountStyle() {{
+    try {{
+      var doc = root.document;
+      if (!doc || doc.getElementById(STYLE_ID)) return;
+      var el = doc.createElement("style");
+      el.id = STYLE_ID;
+      el.type = "text/css";
+      el.appendChild(doc.createTextNode(SPLASH_CSS));
+      (doc.head || doc.documentElement || doc.body).appendChild(el);
+    }} catch (e) {{}}
+  }}
+  function unmountStyle() {{
+    try {{
+      var doc = root.document;
+      var el = doc && doc.getElementById(STYLE_ID);
+      if (el && el.parentNode) el.parentNode.removeChild(el);
+    }} catch (e) {{}}
+  }}
+  function getUptime() {{
+    try {{
+      var u = Number(root._V_SDK_.biz.system.getLinuxUpTime());
+      if (u > 0) return u;
+    }} catch (e) {{}}
+    return -1;
+  }}
+  root._V_M_.launcher = function () {{
+    if (wrapped) return wrapped;
+    var stock = original();
+    var route = stock && stock.route && stock.route.filter(function (r) {{ return r.path === "/Launcher"; }})[0];
+    if (!route) {{ wrapped = stock; return stock; }}
+    var stockFactory = route.component;
+    route.component = function () {{
+      var u = getUptime();
+      if (u >= {curtain_sec}) return stockFactory();
+      var delayMs = u >= 0 ? Math.max(2000, Math.round(({curtain_sec} - u) * 1000)) : 20000;
+      return Promise.resolve({{
+        name: "Launcher",
+        data: function () {{ return {{ stockComp: null }}; }},
+        mounted: function () {{
+          var vm = this;
+          mountStyle();
+          this._alvidaaTimer = setTimeout(function () {{
+            Promise.resolve(stockFactory()).then(function (m) {{
+              unmountStyle();
+              vm.stockComp = (m && m.default) ? m.default : m;
+            }});
+          }}, delayMs);
+        }},
+        beforeDestroy: function () {{
+          if (this._alvidaaTimer) {{ clearTimeout(this._alvidaaTimer); this._alvidaaTimer = null; }}
+          unmountStyle();
+        }},
+        render: function (h) {{
+          if (this.stockComp) return h(this.stockComp);
+          return h("div", {{
+            style: {{
+              position: "fixed", left: "0", top: "0",
+              width: "1920px", height: "1080px",
+              backgroundColor: "#000000", zIndex: "99999",
+              display: "flex", flexDirection: "column",
+              alignItems: "center", justifyContent: "center"
+            }}
+          }}, [
+            h("div", {{
+              style: {{
+                display: "flex", flexDirection: "column",
+                alignItems: "center", justifyContent: "center",
+                animation: "alvidaa-splash-in 0.55s ease-out forwards"
+              }}
+            }}, [
+              h("div", {{
+                style: {{
+                  color: "#f4f6fa",
+                  fontFamily: "sans-serif",
+                  fontSize: "92px",
+                  fontWeight: "300",
+                  letterSpacing: "14px",
+                  paddingLeft: "14px",
+                  animation: "alvidaa-splash-breathe 2.8s ease-in-out infinite"
+                }}
+              }}, "alvidaa"),
+              h("div", {{
+                style: {{
+                  marginTop: "34px",
+                  width: "220px",
+                  height: "4px",
+                  borderRadius: "2px",
+                  backgroundColor: "rgba(255,255,255,0.12)",
+                  overflow: "hidden"
+                }}
+              }}, [
+                h("div", {{
+                  style: {{
+                    width: "88px",
+                    height: "4px",
+                    borderRadius: "2px",
+                    backgroundImage: "linear-gradient(90deg, #3b82f6, #60a5fa, #93c5fd)",
+                    boxShadow: "0 0 12px rgba(96,165,250,0.45)",
+                    animation: "alvidaa-splash-bar 1.45s ease-in-out infinite"
+                  }}
+                }})
+              ])
+            ])
+          ]);
+        }}
+      }});
+    }};
+    wrapped = stock;
+    return stock;
+  }};
+}}(self));
+{BOOT_CURTAIN_END}
+'''
+
+
+def transform_launcher_boot_curtain(raw: bytes, curtain_sec: int = DEFAULT_CURTAIN_SEC) -> bytes | None:
+    """Wrap stock hisenseUI /Launcher route with an animated alvidaa boot splash while uptime < curtain_sec."""
+    text = raw.decode('utf-8')
+    snippet = render_boot_curtain_snippet(curtain_sec).strip()
+    if BOOT_CURTAIN_BEGIN in text and BOOT_CURTAIN_END in text:
+        i = text.index(BOOT_CURTAIN_BEGIN)
+        j = text.index(BOOT_CURTAIN_END, i) + len(BOOT_CURTAIN_END)
+        if text[i:j] == snippet:
+            return None
+        return (text[:i] + snippet + text[j:]).encode('utf-8')
+    if 'var original = root._V_M_ && root._V_M_.launcher;' in text:
+        return None
+    return (text.rstrip('\n') + '\n' + snippet + '\n').encode('utf-8')
 
 
 # --- Target filesystem backends (offline local-root vs SSH) ---
@@ -749,7 +1356,8 @@ class LocalRootBackend:
             raise NeverTouchError(f'Path escaped local_root: {tv_path!r}')
         return resolved
 
-    def check_rollback_paths(self, paths: list[str], *, sticky_leaf: str = '', vendor_file: str = '') -> None:
+    def check_rollback_paths(self, paths: list[str], *, sticky_leaf: str = '', vendor_file: str = '',
+                             vendor_tree_file: str = '') -> None:
         for path in rollback_components(self.guard, paths):
             try:
                 st = (self.root / path.lstrip('/')).lstat()
@@ -757,6 +1365,12 @@ class LocalRootBackend:
                 continue
             if path == vendor_file and stat.S_ISREG(st.st_mode) and st.st_nlink == 1:
                 continue
+            if vendor_tree_file:
+                if path == vendor_tree_file and stat.S_ISREG(st.st_mode) and st.st_nlink == 1:
+                    continue
+                if (vendor_tree_file.startswith(path.rstrip('/') + '/')
+                        and stat.S_ISDIR(st.st_mode) and not (st.st_mode & 0o002)):
+                    continue
             if (not (stat.S_ISDIR(st.st_mode) or stat.S_ISREG(st.st_mode) and st.st_nlink == 1)
                     or st.st_uid != os.geteuid() or (st.st_mode & 0o022 and not (
                         path == sticky_leaf and stat.S_ISDIR(st.st_mode) and st.st_mode & stat.S_ISVTX))):
@@ -814,6 +1428,12 @@ class LocalRootBackend:
     def stat_owner(self, tv_path: str) -> str | None:
         return None  # Offline staging cannot chown.
 
+    def stat_mode(self, tv_path: str) -> int | None:
+        hp = self._host_path(tv_path, for_write=False)
+        if not hp.exists():
+            return None
+        return stat.S_IMODE(hp.stat().st_mode)
+
     def find_hotkey_config(self, apm_dir: str = '/usr/local/etc/apm') -> str | None:
         hp = self._host_path(apm_dir, for_write=False)
         if not hp.is_dir():
@@ -860,6 +1480,16 @@ class LocalRootBackend:
         for path in paths:
             with contextlib.suppress(OSError):
                 self._host_path(path, for_write=True).rmdir()
+
+    def clear_dir_contents(self, tv_dir: str) -> None:
+        hp = self._host_path(tv_dir, for_write=True)
+        if not hp.is_dir():
+            return
+        for child in hp.iterdir():
+            if child.is_dir() and not child.is_symlink():
+                shutil.rmtree(child)
+            else:
+                child.unlink(missing_ok=True)
 
     def copy_tree(self, src: str, dst: str) -> None:
         shutil.copytree(self._host_path(src, for_write=False), self._host_path(dst, for_write=True), symlinks=True)
@@ -974,11 +1604,22 @@ class SshBackend:
             timeout=timeout,
         )
 
-    def check_rollback_paths(self, paths: list[str], *, sticky_leaf: str = '', vendor_file: str = '') -> None:
+    def check_rollback_paths(self, paths: list[str], *, sticky_leaf: str = '', vendor_file: str = '',
+                             vendor_tree_file: str = '') -> None:
         # Check parents first. No less-privileged process can replace the next component.
         # vendor_file: the boot hook target. On P1015 it is the root-SSH package, owned by the
         # vendor's app user by design; require only a plain single-link file there, and warn.
+        # vendor_tree_file: a vendor app/service JS/JSON file under /APPS (e.g. operation-ui or
+        # phoenix) whose ancestor dirs are vendor-owned; forbid symlinks, hardlinks, and
+        # world-writable ancestor dirs while allowing vendor UID ownership.
         names = ' '.join(shlex.quote(p) for p in rollback_components(self.guard, paths))
+        vtf_check = ''
+        if vendor_tree_file:
+            vtf_q = shlex.quote(vendor_tree_file)
+            vtf_check = (
+                f'[ "$p" = {vtf_q} ] && [ -f "$p" ] && [ "$3" = 1 ] && continue; '
+                f'case {vtf_q} in "$p"/*) [ -d "$p" ] && [ $((0$2 & 02)) = 0 ] && continue;; esac; '
+            )
         # An ancestor can share the immutable root mount without being root-owned.
         # Require one unambiguous local ro:ro root mount; reject stacked roots.
         cmd = (remote_applet('stat') + 'ro_root() { count=0; while read -r id parent dev root point flags rest; do '
@@ -1005,6 +1646,7 @@ class SshBackend:
                '{ [ -d "$p" ] || { [ -f "$p" ] && [ "$3" = 1 ]; }; }; } && continue; '
                '[ "$p" != / ] && [ -d "$p" ] && mount_root "$p" && { echo "WARN $p"; continue; }; '
                f'[ "$p" = {shlex.quote(vendor_file)} ] && [ -f "$p" ] && [ "$3" = 1 ] && {{ echo "HOOK $p"; continue; }}; '
+               + vtf_check +
                'exit 1; done')
         r = self._run(cmd, check=False)
         if r.returncode != 0:
@@ -1091,6 +1733,11 @@ class SshBackend:
         p = shlex.quote(self.guard.normalize_tv_path(tv_path))
         out = self._run(remote_applet('stat') + f'tv_stat -c "%u:%g" {p}', check=False).stdout.decode('ascii', 'replace').strip()
         return out if re.fullmatch(r'\d+:\d+', out) else None
+
+    def stat_mode(self, tv_path: str) -> int | None:
+        p = shlex.quote(self.guard.normalize_tv_path(tv_path))
+        out = self._run(remote_applet('stat') + f'tv_stat -c "%a" {p}', check=False).stdout.decode('ascii', 'replace').strip()
+        return int(out, 8) if re.fullmatch(r'[0-7]{3,4}', out) else None
 
     def find_hotkey_config(self, apm_dir: str = '/usr/local/etc/apm') -> str | None:
         norm = self.guard.normalize_tv_path(apm_dir).rstrip('/')
@@ -1204,6 +1851,13 @@ class SshBackend:
         dirs = ' '.join(shlex.quote(self.guard.assert_allowed(path)) for path in paths)
         self._run(remote_applet('rmdir') + f'for d in {dirs}; do '
                   '[ -d "$d" ] && [ ! -L "$d" ] && tv_rmdir "$d" 2>/dev/null; done; true', check=False)
+
+    def clear_dir_contents(self, tv_dir: str) -> None:
+        norm = self.guard.assert_allowed(tv_dir)
+        if norm in ('/', '/var', '/var/local', '/APPS', '/dev', '/dev/shm'):  # noqa: S108
+            raise NeverTouchError(f'Refusing broad directory clear of {norm}')
+        q = shlex.quote(norm)
+        self._run(f'[ -d {q} ] && [ ! -L {q} ] && rm -rf {q}/* 2>/dev/null; true', check=False)
 
     def _first_kib(self, applet: str, args: str, path: str, column: int) -> int | None:
         r = self._run(remote_applet(applet) + f'tv_{applet} {args} {shlex.quote(self.guard.normalize_tv_path(path))}',
@@ -1424,7 +2078,101 @@ def protected_anchor(install_dir: str, backend) -> str | None:
     return None
 
 
-def do_install(plan: dict, backend, enable: bool) -> dict:
+def _prepare_boot_tweaks(install_dir: str, backend, *, hook_type: str, hook_target: str | None,
+                         curtain_sec: int = DEFAULT_CURTAIN_SEC) -> tuple[list[dict], list[tuple[dict, bytes]]]:
+    """Auto-detect and back up default fast-boot + boot-curtain + boot-animation tweaks for any root method."""
+    # (tweak_id, target, patched_bytes_or_None, clear_cobalt_cache, allow_create)
+    candidates: list[tuple[str, str, bytes | None, bool, bool]] = []
+
+    for launcher_js in LAUNCHER_APP_JS_CANDIDATES:
+        if backend.exists(launcher_js):
+            raw = backend.read_bytes(launcher_js)
+            patched = transform_launcher_boot_curtain(raw, curtain_sec=curtain_sec)
+            candidates.append(('launcher-boot-curtain', launcher_js, patched, True, False))
+            break
+
+    if backend.exists(BOOT_ANIMATION_BIN):
+        desired_maxtime = b'0\n'
+        if backend.exists(BOOT_ANIMATION_MAXTIME_CONF):
+            raw = backend.read_bytes(BOOT_ANIMATION_MAXTIME_CONF)
+            candidates.append((
+                'boot-animation-maxtime',
+                BOOT_ANIMATION_MAXTIME_CONF,
+                None if raw == desired_maxtime else desired_maxtime,
+                False,
+                False,
+            ))
+        else:
+            candidates.append((
+                'boot-animation-maxtime',
+                BOOT_ANIMATION_MAXTIME_CONF,
+                desired_maxtime,
+                False,
+                True,
+            ))
+
+    if backend.exists(RE_SSHD_SERVICE_LIST):
+        raw = backend.read_bytes(RE_SSHD_SERVICE_LIST)
+        candidates.append(('re-sshd-service-list', RE_SSHD_SERVICE_LIST, transform_service_list(raw), False, False))
+
+    re_sshd_present = backend.exists(RE_SSHD_INDEX_JS)
+    if re_sshd_present:
+        raw = backend.read_bytes(RE_SSHD_INDEX_JS)
+        candidates.append(('re-sshd-index', RE_SSHD_INDEX_JS, transform_re_sshd_index(raw), False, False))
+
+    ipk_for_early_arm = hook_target if (hook_type == 'ipk' and hook_target) else '/APPS/installer.ipk'
+    if re_sshd_present and backend.exists(PHOENIX_SERVER_JS) and backend.exists(ipk_for_early_arm):
+        raw = backend.read_bytes(PHOENIX_SERVER_JS)
+        candidates.append((
+            'phoenix-early-arm',
+            PHOENIX_SERVER_JS,
+            transform_phoenix_early_arm(raw, ipk_path=ipk_for_early_arm),
+            False,
+            False,
+        ))
+
+    records: list[dict] = []
+    pending_writes: list[tuple[dict, bytes]] = []
+    for tweak_id, target, patched, clear_cache, allow_create in candidates:
+        if patched is None:
+            continue
+        backend.guard.assert_allowed(target)
+        backend.check_rollback_paths([target], vendor_tree_file=target)
+        if allow_create and not backend.exists(target):
+            rec = {
+                'id': tweak_id,
+                'target': target,
+                'owner': '0:0',
+                'mode': 0o644,
+                'created': True,
+                'backupPath': None,
+                'originalSha256': None,
+                'patchedSha256': sha256_bytes(patched),
+                'clearCobaltCache': clear_cache,
+            }
+        else:
+            orig_bytes = backend.read_bytes(target)
+            backup_path = f'{install_dir}/backup/tweak-{tweak_id}.orig'
+            if not backend.exists(backup_path):
+                backend.write_bytes(backup_path, orig_bytes, 0o600)
+            if backend.read_bytes(backup_path) != orig_bytes:
+                raise RuntimeError(f'Boot tweak backup verification failed for {tweak_id}; target unchanged')
+            rec = {
+                'id': tweak_id,
+                'target': target,
+                'owner': backend.stat_owner(target),
+                'mode': backend.stat_mode(target) or 0o644,
+                'backupPath': backup_path,
+                'originalSha256': sha256_bytes(orig_bytes),
+                'patchedSha256': sha256_bytes(patched),
+                'clearCobaltCache': clear_cache,
+            }
+        records.append(rec)
+        pending_writes.append((rec, patched))
+    return records, pending_writes
+
+
+def do_install(plan: dict, backend, enable: bool, *, curtain_sec: int = DEFAULT_CURTAIN_SEC) -> dict:
     install_dir = plan['installDir']
     sup_path = f'{install_dir}/bin/alvidaa-supervisor'
     if plan['hookTarget']:
@@ -1435,7 +2183,7 @@ def do_install(plan: dict, backend, enable: bool) -> dict:
     if was_immutable and not backend.set_dir_immutable(anchor, False, supervisor_path=sup_path):
         raise RuntimeError(f'Cannot clear the immutable flag on {anchor}; nothing installed')
     try:
-        res = _install_files(plan, backend, enable, anchor, bool(was_immutable))
+        res = _install_files(plan, backend, enable, anchor, bool(was_immutable), curtain_sec=curtain_sec)
         # Created now, while the folder is unlocked: once it is immutable nothing can add them.
         for name in SHARED_DIR_NAMES:
             backend.mkdir(f'{posixpath.dirname(install_dir)}/{name}', 0o755, '0:0')
@@ -1452,7 +2200,8 @@ def do_install(plan: dict, backend, enable: bool) -> dict:
     return res
 
 
-def _install_files(plan: dict, backend, enable: bool, anchor: str | None, was_immutable: bool) -> dict:
+def _install_files(plan: dict, backend, enable: bool, anchor: str | None, was_immutable: bool, *,
+                   curtain_sec: int = DEFAULT_CURTAIN_SEC) -> dict:
     install_dir = plan['installDir']
     backend.create_stage(install_dir)  # Never reuse or chmod an existing tree.
     for d in plan['dirs']:
@@ -1482,7 +2231,11 @@ def _install_files(plan: dict, backend, enable: bool, anchor: str | None, was_im
         if plan['hookType'] == 'shell':
             patched = patch_shell_hook(orig_bytes, fragment, remove=False)
         else:
-            patched = patch_ipk_postinst(orig_bytes, fragment, remove=False)
+            slim_ipk = (
+                backend.exists(f'{DEFAULT_DROPBEAR_DIR}/dropbear-root')
+                and backend.exists(f'{DEFAULT_DROPBEAR_DIR}/hostkey_ed25519')
+            )
+            patched = patch_ipk_postinst(orig_bytes, fragment, remove=False, optimize_fast_boot=True, slim_data=slim_ipk)
         hook_identity = json.dumps([plan['hookType'], target]).encode()
         hook_path = f'{install_dir}/backup/hook-target.json'
         backend.write_bytes(hook_path, hook_identity, 0o600)
@@ -1497,6 +2250,10 @@ def _install_files(plan: dict, backend, enable: bool, anchor: str | None, was_im
             'patchedSha256': sha256_bytes(patched),
         }
 
+    tweak_records, pending_tweaks = _prepare_boot_tweaks(
+        install_dir, backend, hook_type=plan['hookType'], hook_target=target, curtain_sec=curtain_sec,
+    )
+
     manifest = {
         'schema': 1,
         'installedAtUtc': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
@@ -1504,6 +2261,7 @@ def _install_files(plan: dict, backend, enable: bool, anchor: str | None, was_im
         'modelProfile': plan.get('modelProfile'),
         'files': [{'tvPath': f['tvPath'], 'bytes': f['bytes'], 'sha256': f['sha256']} for f in plan['files']],
         'hook': hook_record,
+        'bootTweaks': tweak_records,
         'protectedDir': {'path': anchor, 'wasImmutable': was_immutable} if anchor else None,
     }
     manifest_path = f'{install_dir}/manifest.json'
@@ -1519,6 +2277,24 @@ def _install_files(plan: dict, backend, enable: bool, anchor: str | None, was_im
         backend.sync()
         if sha256_bytes(backend.read_bytes(target)) != hook_record['patchedSha256']:
             raise RuntimeError('Patched hook target failed verification; run uninstall before any reboot')
+    clear_cobalt = False
+    for rec, tweak_bytes in pending_tweaks:
+        t_target = rec['target']
+        if rec.get('created'):
+            if backend.exists(t_target):
+                raise RuntimeError(f'Boot tweak target appeared during install: {t_target}')
+        else:
+            if sha256_bytes(backend.read_bytes(t_target)) != rec['originalSha256']:
+                raise RuntimeError(f'Boot tweak target changed during install: {t_target}')
+        backend.write_bytes(t_target, tweak_bytes, rec['mode'], owner=rec.get('owner'))
+        backend.sync()
+        if sha256_bytes(backend.read_bytes(t_target)) != rec['patchedSha256']:
+            raise RuntimeError(f'Patched boot tweak failed verification: {t_target}')
+        clear_cobalt = clear_cobalt or bool(rec.get('clearCobaltCache'))
+    if clear_cobalt:
+        for cache_dir in COBALT_CACHE_DIRS:
+            backend.clear_dir_contents(cache_dir)
+        backend.sync()
     if enable:
         backend.remove_file(f'{install_dir}/disabled')
         backend.write_bytes(f'{install_dir}/enabled', b'enabled\n', 0o644)
@@ -1595,6 +2371,7 @@ def do_upgrade(install_dir: str, ui_dir: Path, supervisor_dir: Path, assets_dir:
             'modelProfile': plan.get('modelProfile'),
             'files': [{'tvPath': f['tvPath'], 'bytes': f['bytes'], 'sha256': f['sha256']} for f in plan['files']],
             'hook': old_manifest.get('hook'),
+            'bootTweaks': old_manifest.get('bootTweaks') or [],
             'protectedDir': old_manifest.get('protectedDir') or (
                 {'path': anchor, 'wasImmutable': bool(was_immutable)} if anchor else None
             ),
@@ -1741,6 +2518,25 @@ def do_uninstall(install_dir: str, backend, keep_prefs: bool, profile: dict | No
         if sha256_bytes(backend.read_bytes(hook['target'])) not in (hook['originalSha256'], hook['patchedSha256']):
             raise RuntimeError('Hook target changed by something else; nothing was modified. '
                                'Restore that change first, then retry uninstall')
+    tweak_restores: list[tuple[dict, bytes | None]] = []
+    for tweak in (manifest.get('bootTweaks') or []):
+        t_target = tweak['target']
+        backend.check_rollback_paths([t_target], vendor_tree_file=t_target)
+        if tweak.get('created'):
+            if backend.exists(t_target) and sha256_bytes(backend.read_bytes(t_target)) != tweak['patchedSha256']:
+                raise RuntimeError(f'Boot tweak target {t_target} changed by something else; nothing was modified. '
+                                   'Restore that change first, then retry uninstall')
+            tweak_restores.append((tweak, None))
+            continue
+        t_bak = tweak['backupPath']
+        backend.check_rollback_paths([t_bak])
+        t_orig = backend.read_bytes(t_bak)
+        if sha256_bytes(t_orig) != tweak['originalSha256']:
+            raise RuntimeError(f'Boot tweak backup SHA-256 mismatch for {tweak["id"]}; refusing unsafe uninstall')
+        if sha256_bytes(backend.read_bytes(t_target)) not in (tweak['originalSha256'], tweak['patchedSha256']):
+            raise RuntimeError(f'Boot tweak target {t_target} changed by something else; nothing was modified. '
+                               'Restore that change first, then retry uninstall')
+        tweak_restores.append((tweak, t_orig))
     backend.write_bytes(f'{install_dir}/runtime/uninstalling', b'uninstalling\n', 0o600)
     backend.remove_file(f'{install_dir}/enabled')
     backend.write_bytes(f'{install_dir}/disabled', b'disabled\n', 0o644)
@@ -1753,6 +2549,27 @@ def do_uninstall(install_dir: str, backend, keep_prefs: bool, profile: dict | No
         if verify_sha != hook['originalSha256']:
             raise RuntimeError('Restored hook target SHA-256 verification failed')
         hook_restored = True
+    restored_tweaks: list[str] = []
+    clear_cobalt = False
+    for tweak, t_orig in tweak_restores:
+        t_target = tweak['target']
+        if tweak.get('created'):
+            backend.remove_file(t_target)
+            backend.sync()
+            if backend.exists(t_target):
+                raise RuntimeError(f'Created boot tweak removal failed: {t_target}')
+        else:
+            assert t_orig is not None
+            backend.write_bytes(t_target, t_orig, int(tweak.get('mode') or 0o644), owner=tweak.get('owner'))
+            backend.sync()
+            if sha256_bytes(backend.read_bytes(t_target)) != tweak['originalSha256']:
+                raise RuntimeError(f'Restored boot tweak SHA-256 verification failed: {t_target}')
+        restored_tweaks.append(tweak['id'])
+        clear_cobalt = clear_cobalt or bool(tweak.get('clearCobaltCache'))
+    if clear_cobalt:
+        for cache_dir in COBALT_CACHE_DIRS:
+            backend.clear_dir_contents(cache_dir)
+        backend.sync()
 
     restore = _run_restore(install_dir, backend, defer_reboot=True,
                            wait_stop=restore_strategy(profile or {}) != 'reboot')
@@ -1787,6 +2604,7 @@ def do_uninstall(install_dir: str, backend, keep_prefs: bool, profile: dict | No
         'ok': True,
         'restore': restore,
         'hookRestored': hook_restored,
+        'bootTweaksRestored': restored_tweaks,
         'prefsBackup': prefs_backup,
         'manualPowerCycleRequired': result.get('rebootRequired') is True,
     }
@@ -1893,6 +2711,13 @@ def do_status(install_dir: str, backend) -> dict:
             t = hook['target']
             out['hookTarget'] = t
             out['hookIntact'] = backend.exists(t) and sha256_bytes(backend.read_bytes(t)) == hook['patchedSha256']
+        tweaks = manifest.get('bootTweaks') or []
+        if tweaks:
+            out['bootTweaks'] = [t['id'] for t in tweaks]
+            out['bootTweaksIntact'] = all(
+                backend.exists(t['target']) and sha256_bytes(backend.read_bytes(t['target'])) == t['patchedSha256']
+                for t in tweaks
+            )
         out['supervisor'] = backend.run_supervisor_cmd(
             f'{install_dir}/bin/alvidaa-supervisor',
             ['--status', '--boot-state', f'{install_dir}/runtime', '--stop-file', f'{install_dir}/disabled',
@@ -2388,6 +3213,8 @@ def main(argv: list[str] | None = None) -> int:
                         help='Optional boot IPK archive on TV (e.g. /APPS/installer.ipk, or "auto" to auto-detect) to hook reversibly')
     parser.add_argument('--auto-hook', action='store_true',
                         help='On install, auto-detect an unhooked persistent boot entry (/APPS/installer.ipk or known shell hook)')
+    parser.add_argument('--curtain-sec', type=int, default=DEFAULT_CURTAIN_SEC,
+                        help=f'Stock hisenseUI black boot curtain duration in uptime seconds (default: {DEFAULT_CURTAIN_SEC})')
     parser.add_argument('--keep-profile', action='store_true',
                         help='On upgrade, preserve the existing on-TV model-profile.json instead of overwriting it')
     parser.add_argument('--no-enable', action='store_true', help='Stage install without creating enabled flag')
@@ -2506,7 +3333,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f'Moving the existing install from {LEGACY_INSTALL_DIR} to {install_dir}', file=sys.stderr)
                 do_uninstall(LEGACY_INSTALL_DIR, backend, keep_prefs=True, profile=profile,
                              allow_reboot=args.allow_reboot)
-            res = do_install(plan, backend, enable=not args.no_enable)
+            res = do_install(plan, backend, enable=not args.no_enable, curtain_sec=args.curtain_sec)
             if args.install_dir is None and install_dir == DEFAULT_INSTALL_DIR:
                 adopted = adopt_legacy_leftovers(install_dir, backend, profile)
                 if migrating or adopted['prefsRestored'] or adopted['appsMoved'] or adopted['appsLeft']:

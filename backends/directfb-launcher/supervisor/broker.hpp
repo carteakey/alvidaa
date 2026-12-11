@@ -20,6 +20,74 @@
 namespace alvidaa {
 namespace supervisor {
 
+inline std::string trim_ini_ascii(const std::string& s) {
+    size_t b = 0;
+    while (b < s.size() && (s[b] == ' ' || s[b] == '\t' || s[b] == '\r' || s[b] == '\n')) ++b;
+    size_t e = s.size();
+    while (e > b && (s[e - 1] == ' ' || s[e - 1] == '\t' || s[e - 1] == '\r' || s[e - 1] == '\n')) --e;
+    return s.substr(b, e - b);
+}
+
+// Parse an APM application-config-*.ini and return all identifiers (section name,
+// uiname, vendor_name, process_name) belonging exclusively to app_type = bgAppType
+// services. Any identifier also claimed by a non-bgAppType section is excluded.
+inline std::set<std::string> parse_apm_bg_apps(const std::string& ini) {
+    std::set<std::string> bg_ids;
+    std::set<std::string> fg_ids;
+    std::string cur_section;
+    std::string cur_type;
+    std::vector<std::string> cur_ids;
+
+    auto flush = [&]() {
+        if (cur_section.empty() || cur_type.empty()) {
+            cur_section.clear();
+            cur_type.clear();
+            cur_ids.clear();
+            return;
+        }
+        std::set<std::string>& dst = (cur_type == "bgAppType") ? bg_ids : fg_ids;
+        dst.insert(cur_section);
+        for (size_t i = 0; i < cur_ids.size(); ++i) {
+            if (!cur_ids[i].empty()) dst.insert(cur_ids[i]);
+        }
+        cur_section.clear();
+        cur_type.clear();
+        cur_ids.clear();
+    };
+
+    size_t pos = 0;
+    while (pos <= ini.size()) {
+        size_t nl = ini.find('\n', pos);
+        std::string line = (nl == std::string::npos) ? ini.substr(pos) : ini.substr(pos, nl - pos);
+        std::string trimmed = trim_ini_ascii(line);
+        if (!trimmed.empty() && trimmed[0] != '#' && trimmed[0] != ';') {
+            if (trimmed[0] == '[' && trimmed[trimmed.size() - 1] == ']') {
+                flush();
+                cur_section = trim_ini_ascii(trimmed.substr(1, trimmed.size() - 2));
+            } else if (!cur_section.empty()) {
+                size_t eq = trimmed.find('=');
+                if (eq != std::string::npos) {
+                    std::string k = trim_ini_ascii(trimmed.substr(0, eq));
+                    std::string v = trim_ini_ascii(trimmed.substr(eq + 1));
+                    if (k == "app_type") {
+                        cur_type = v;
+                    } else if ((k == "uiname" || k == "vendor_name" || k == "process_name") && !v.empty()) {
+                        cur_ids.push_back(v);
+                    }
+                }
+            }
+        }
+        if (nl == std::string::npos) break;
+        pos = nl + 1;
+    }
+    flush();
+
+    for (std::set<std::string>::const_iterator it = fg_ids.begin(); it != fg_ids.end(); ++it) {
+        bg_ids.erase(*it);
+    }
+    return bg_ids;
+}
+
 class NativeBroker {
 public:
     static const uint64_t kSettleMs = 1000;
@@ -110,6 +178,8 @@ public:
           settle_generation_(0),
           left_at_(0),
           has_return_receipt_(false) {}
+
+    void set_bg_apps(const std::set<std::string>& bg_apps) { bg_apps_ = bg_apps; }
 
     bool failed() const { return failed_; }
     bool is_native() const { return native_; }
@@ -434,15 +504,25 @@ private:
         return !catalog_app_.is_native && st_status == "stopped" && own_source(cur_source, cur_session);
     }
 
+    bool is_bg_app(const std::string& st_app_id) const {
+        return !st_app_id.empty() && bg_apps_.find(st_app_id) != bg_apps_.end();
+    }
+
     // While our app runs the TV's single app-status record is also written by others: a
-    // background service reporting "stopped" (ambilight), or an app ours handed off to
-    // reporting while the current source is still our launch (DMP "started" for a stream
-    // given to the TV's player). Neither says anything about our app, so the broker keeps
-    // our app's last status (MTK9655, rtype-cpu). An app that really takes the screen
-    // moves the current source, and then the record is not foreign any more.
+    // background service (bgAppType) reporting lifecycle transitions, a service reporting
+    // "stopped" (ambilight), or an app ours handed off to reporting while the current source
+    // is still our launch (DMP "started" for a stream given to the TV's player). None of
+    // these say anything about our app, so the broker keeps our app's last status. An app
+    // that really takes the screen moves the current source, and then the record is not
+    // foreign any more.
     bool foreign_status(const std::string& st_app_id, const std::string& st_status,
                         const std::string& cur_source, const std::string& cur_session) const {
-        if (!native_ || !status_.valid || !status_.has_value) return false;
+        if (!status_.valid || !status_.has_value) return false;
+        if ((native_ || submitted_) && is_bg_app(st_app_id) &&
+            status_compatible(status_.app_id) && !status_compatible(st_app_id)) {
+            return true;
+        }
+        if (!native_) return false;
         if (is_airplay_route(route_)) {
             return status_compatible(status_.app_id) && !status_compatible(st_app_id) &&
                    (st_status == "stopped" || own_source(cur_source, cur_session));
@@ -937,6 +1017,11 @@ private:
                 const std::string& st_st = st_map["appStatus"];
                 idle_status = (st_st == "stopped") ||
                               (st_id == "launcher" && st_st == "registered") ||
+                              // Background services (app_type = bgAppType in APM INI) never own
+                              // the foreground screen; their status in the shared slot must not
+                              // block foreground launches.
+                              is_bg_app(st_id) ||
+                              // Fallbacks when no APM INI is loaded:
                               // MTK9655: this background service registers with APM after the
                               // launcher and was seen as the last status app (rtype-cpu).
                               (st_id == "ai_manager" && st_st == "registered") ||
@@ -945,6 +1030,8 @@ private:
                               (st_id == "AirPlayApp" && (st_st == "paused" || st_st == "stopped")) ||
                               // MTK9655 light standby wake: background phoenix service writes started (rtype-cpu).
                               (st_id == "phoenix" && st_st == "started") ||
+                              // P1015 fast boot: delayed bgAppType service registers after Lane 4 starts.
+                              (st_id == "remoteapp_biz_client" && st_st == "registered") ||
                               // P1015 boot Home: the shared status retains paused QDA while dmp is current.
                               (qda_idle_profile_ && cur_map["sourceName"] == "dmp" &&
                                st_id == "QDA" && st_st == "paused") ||
@@ -1116,6 +1203,7 @@ private:
     const BrowserApps* browser_apps_;
     bool allow_exit_;
     const bool qda_idle_profile_;
+    std::set<std::string> bg_apps_;
 
     ResolvedApp catalog_app_;
     std::string route_;

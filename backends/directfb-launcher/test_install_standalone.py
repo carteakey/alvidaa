@@ -8,6 +8,7 @@ import importlib.util
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -1299,6 +1300,294 @@ class InstallStandaloneTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.mod.main(['install-app', str(sym_dir), '--local-root', str(self.local_tv)])
 
+    def test_default_fast_boot_and_early_arm_ipk_lifecycle(self) -> None:
+        # Build a realistic re_sshd IPK (including Dropbear binaries in data.tar.gz) + Phoenix/operation-ui files.
+        def ar_entry(name: str, body: bytes) -> bytes:
+            hdr = f'{name:<16}{0:<12}{0:<6}{0:<6}{100644:<8}{len(body):<10}`\n'.encode('ascii')
+            return hdr + body + (b'\n' if len(body) % 2 else b'')
+
+        orig_postinst = (
+            b'#!/bin/sh\n'
+            b'D=/APPS/.re_sshd\n'
+            b'SRC=/APPS/pkgs/APPS/.re_sshd\n'
+            b'mkdir -p "$D" 2>/dev/null\n'
+            b'{\n'
+            b'  if [ -f "$D/dropbear.pid" ]; then kill "$(cat "$D/dropbear.pid")" 2>/dev/null; sleep 1; fi\n'
+            b'  ./dropbear-root -s -r "$D/hostkey_ed25519" -p 8008 -P "$D/dropbear.pid" 2>/dev/null\n'
+            b'  sleep 1\n'
+            b'  iptables -I FIREWALL_IN_EULAON 1 -p tcp --dport 8008 -j ACCEPT 2>&1\n'
+            b'  (exec 3<>/dev/tcp/192.0.2.1/9000) 2>&1 && echo DEVTCP-OK || echo DEVTCP-FAIL:$?\n'
+            b'  iptables -N ALV_BLOCK 2>/dev/null\n'
+            b'  iptables -F ALV_BLOCK\n'
+            b'  # tier-2 endpoints\n'
+            b'  for IP in 203.0.113.10 203.0.113.11; do\n'
+            b'      iptables -A ALV_BLOCK -d $IP -j REJECT\n'
+            b'  done\n'
+            b'  iptables -C OUTPUT -j ALV_BLOCK 2>/dev/null || iptables -I OUTPUT 1 -j ALV_BLOCK\n'
+            b'  echo "--- native Home: no extra launcher server ---"\n'
+            b'  # BEGIN SIBLING_HOOK_V1\n'
+            b'  echo "sibling hook"\n'
+            b'  # END SIBLING_HOOK_V1\n'
+            b'  echo "--- step: phone home ---"\n'
+            b'} > "$D/installer_log.txt" 2>&1\n'
+            b'exit 0\n'
+        )
+        ctrl_buf = io.BytesIO()
+        with tarfile.open(fileobj=ctrl_buf, mode='w') as tf:
+            info = tarfile.TarInfo('./postinst')
+            info.size = len(orig_postinst)
+            info.mode = 0o755
+            tf.addfile(info, io.BytesIO(orig_postinst))
+        data_buf = io.BytesIO()
+        with tarfile.open(fileobj=data_buf, mode='w') as tf:
+            for rel, payload in (
+                ('./APPS/.re_sshd/dropbear-root', bytes((i * 73 + 19) & 0xFF for i in range(4096))),
+                ('./APPS/.re_sshd/dropbearkey', bytes((i * 131 + 7) & 0xFF for i in range(2048))),
+                ('./APPS/.re_sshd/authorized_keys', b'ssh-ed25519 AAAA test\n'),
+            ):
+                info = tarfile.TarInfo(rel)
+                info.size = len(payload)
+                info.mode = 0o755
+                tf.addfile(info, io.BytesIO(payload))
+        orig_ipk = (
+            b'!<arch>\n'
+            + ar_entry('debian-binary', b'2.0\n')
+            + ar_entry('control.tar.gz', gzip.compress(ctrl_buf.getvalue(), mtime=0))
+            + ar_entry('data.tar.gz', gzip.compress(data_buf.getvalue(), mtime=0))
+        )
+
+        # Stage TV files matching an MTK9602 re_sshd TV.
+        (self.local_tv / 'APPS/.re_sshd').mkdir(parents=True, exist_ok=True)
+        (self.local_tv / 'APPS/.re_sshd/dropbear-root').write_bytes(b'bin')
+        (self.local_tv / 'APPS/.re_sshd/hostkey_ed25519').write_bytes(b'key')
+        ipk_host = self.local_tv / 'APPS/installer.ipk'
+        ipk_host.write_bytes(orig_ipk)
+
+        sl_host = self.local_tv / 'APPS/pkgs/tv.vidaa.jsservice.basic/CHA/services/serviceList.json'
+        sl_host.parent.mkdir(parents=True, exist_ok=True)
+        orig_sl = (json.dumps([
+            {'id': 'ipchandler', 'autoStart': True, 'isKeepAlive': True},
+            {'id': 're_sshd', 'autoStart': True, 'isKeepAlive': False},
+        ], indent=4) + '\n').encode('utf-8')
+        sl_host.write_bytes(orig_sl)
+
+        re_host = self.local_tv / 'APPS/pkgs/tv.vidaa.jsservice.basic/CHA/services/re_sshd/index.js'
+        re_host.parent.mkdir(parents=True, exist_ok=True)
+        orig_re = (
+            '"use strict";\n'
+            'const net = require("net");\n'
+            'const SOCKET = "/var/run/superwatch_socket";\n'
+            'const PAYLOADS = ["80:54:80;re.installer", "81:53:81;/APPS/installer.ipk;re.installer;"];\n'
+            'function log(m) {}\n'
+            'function dropbearRunning() { return false; }\n'
+            'function sendOne(p) { return Promise.resolve(""); }\n'
+            'async function arm() {\n'
+            '    for (let i = 1; i <= 36; i++) {\n'
+            '        if (dropbearRunning()) return;\n'
+            '        await sendOne(PAYLOADS[0]);\n'
+            '        await sendOne(PAYLOADS[1]);\n'
+            '    }\n'
+            '}\n'
+            'class ReSshd {\n'
+            '    async start() {\n'
+            '        log("re_sshd start pid=" + process.pid);\n'
+            '        if (dropbearRunning()) return;\n'
+            '        arm();\n'
+            '    }\n'
+            '}\n'
+            'module.exports = ReSshd;\n'
+        ).encode('utf-8')
+        re_host.write_bytes(orig_re)
+
+        ph_host = self.local_tv / 'APPS/pkgs/tv.vidaa.jsservice.basic/CHA/phoenix.server.js'
+        orig_ph = b"'use strict'\nconst ws_port = 9009\n"
+        ph_host.write_bytes(orig_ph)
+
+        launcher_host = self.local_tv / 'APPS/channelA/operation-ui/apps/launcher/js/app.js'
+        launcher_host.parent.mkdir(parents=True, exist_ok=True)
+        orig_launcher = b'self._V_M_.launcher=function(){return {route:[]};};\n'
+        launcher_host.write_bytes(orig_launcher)
+
+        cache_file = self.local_tv / 'var/local/hisenseUI/cobalt_home/.cache/cobalt/compiled_js/stale.bin'
+        cache_file.parent.mkdir(parents=True, exist_ok=True)
+        cache_file.write_bytes(b'cached')
+
+        common = [
+            'python3', str(INSTALLER_PATH),
+            '--ui-dir', str(self.ui_dir),
+            '--supervisor-dir', str(self.sup_dir),
+            '--assets-dir', str(self.assets_dir),
+            '--local-root', str(self.local_tv),
+        ]
+
+        # 1) Default install automatically optimizes IPK + applies all 4 bootTweaks + clears Cobalt cache.
+        inst = subprocess.run(common + ['install', '--auto-hook'], check=True, capture_output=True, text=True)
+        inst_res = json.loads(inst.stdout)
+        self.assertTrue(inst_res['ok'])
+        tweak_ids = [t['id'] for t in inst_res['manifest']['bootTweaks']]
+        self.assertEqual(
+            set(tweak_ids),
+            {'launcher-boot-curtain', 're-sshd-service-list', 're-sshd-index', 'phoenix-early-arm'},
+        )
+        self.assertFalse(cache_file.exists(), 'Cobalt compiled_js cache must be cleared after patching app.js')
+
+        # IPK is slimmed and postinst launches boot.sh before ALV_BLOCK without sleeps or dead /dev/tcp.
+        patched_ipk = ipk_host.read_bytes()
+        self.assertLess(len(patched_ipk), len(orig_ipk))
+        members = {n: b for n, _, b in self.mod._ar_members(patched_ipk)}
+        with tarfile.open(fileobj=io.BytesIO(members['data.tar.gz']), mode='r:gz') as dt:
+            self.assertEqual([m.name for m in dt.getmembers()], ['./APPS/.re_sshd/authorized_keys'])
+        with tarfile.open(fileobj=io.BytesIO(members['control.tar.gz']), mode='r:gz') as ct:
+            post = ct.extractfile('./postinst').read().decode('utf-8')
+        self.assertIn(self.mod.FAST_POSTINST_MARKER, post)
+        self.assertLess(post.index(self.mod.HOOK_BEGIN), post.index('iptables -N ALV_BLOCK'))
+        self.assertIn('for IP in 203.0.113.10 203.0.113.11; do', post)
+        self.assertIn('iptables -C OUTPUT -j ALV_BLOCK', post)
+        self.assertIn('# BEGIN SIBLING_HOOK_V1', post)
+        self.assertIn('echo "sibling hook"', post)
+        self.assertNotIn('/dev/tcp/', post)
+        self.assertNotIn('sleep 1', post)
+
+        # serviceList.json has re_sshd at index 0.
+        self.assertEqual(json.loads(sl_host.read_text(encoding='utf-8'))[0]['id'], 're_sshd')
+
+        # re_sshd/index.js & phoenix.server.js implement parallel worker_threads early-arm + fast-first 81:53.
+        re_patched = re_host.read_text(encoding='utf-8')
+        self.assertIn('super.start();', re_patched)
+        self.assertIn('sendInstallFast', re_patched)
+        self.assertIn('__alvidaaArmPromise', re_patched)
+        ph_patched = ph_host.read_text(encoding='utf-8')
+        self.assertIn(self.mod.PHOENIX_EARLY_ARM_BEGIN, ph_patched)
+        self.assertIn('81:53:81;/APPS/installer.ipk;re.installer;', ph_patched)
+        self.assertIn('require("worker_threads")', ph_patched)
+        self.assertIn('new Worker(workerCode', ph_patched)
+        launcher_patched = launcher_host.read_text(encoding='utf-8')
+        self.assertIn(self.mod.BOOT_CURTAIN_BEGIN, launcher_patched)
+        self.assertIn('"alvidaa"', launcher_patched)
+        self.assertIn('@keyframes alvidaa-splash-bar', launcher_patched)
+        self.assertIn('alvidaa-boot-splash-css', launcher_patched)
+
+        # Verify valid JS syntax with node --check (including the embedded workerCode string).
+        if shutil.which('node'):
+            for js_path in (re_host, ph_host, launcher_host):
+                subprocess.run(['node', '--check', str(js_path)], check=True, capture_output=True)
+            import re as _re
+            m_worker = _re.search(r'const workerCode = ("(?:[^"\\]|\\.)*");', ph_patched)
+            self.assertIsNotNone(m_worker)
+            worker_js = self.root / 'worker_check.js'
+            worker_js.write_text(json.loads(m_worker.group(1)), encoding='utf-8')
+            subprocess.run(['node', '--check', str(worker_js)], check=True, capture_output=True)
+
+        # 2) Status reports bootTweaksIntact=True; upgrade preserves bootTweaks.
+        st = json.loads(subprocess.run(common + ['status'], check=True, capture_output=True, text=True).stdout)
+        self.assertTrue(st['bootTweaksIntact'])
+        up = json.loads(subprocess.run(common + ['upgrade'], check=True, capture_output=True, text=True).stdout)
+        self.assertEqual(len(up['manifest']['bootTweaks']), 4)
+
+        # 3) External change to a tweak target refuses uninstall without modifying anything.
+        saved_ph = ph_host.read_bytes()
+        ph_host.write_bytes(saved_ph + b'// external edit\n')
+        refused = subprocess.run(common + ['uninstall'], capture_output=True, text=True)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('nothing was modified', refused.stderr)
+        self.assertEqual(ipk_host.read_bytes(), patched_ipk)
+        ph_host.write_bytes(saved_ph)
+
+        # 4) Uninstall restores IPK + all 4 tweaked files byte-for-byte and clears Cobalt cache again.
+        cache_file.write_bytes(b'cached-again')
+        un = json.loads(subprocess.run(common + ['uninstall'], check=True, capture_output=True, text=True).stdout)
+        self.assertTrue(un['hookRestored'])
+        self.assertEqual(set(un['bootTweaksRestored']), set(tweak_ids))
+        self.assertEqual(ipk_host.read_bytes(), orig_ipk)
+        self.assertEqual(sl_host.read_bytes(), orig_sl)
+        self.assertEqual(re_host.read_bytes(), orig_re)
+        self.assertEqual(ph_host.read_bytes(), orig_ph)
+        self.assertEqual(launcher_host.read_bytes(), orig_launcher)
+        self.assertFalse(cache_file.exists())
+
+    def test_default_boot_curtain_applies_for_shell_hook_root_method(self) -> None:
+        hook_host = self.local_tv / 'var/local/alvidaa/boot-hook.sh'
+        hook_host.parent.mkdir(parents=True, exist_ok=True)
+        orig_hook = b'#!/bin/sh\necho custom-root-hook\n'
+        hook_host.write_bytes(orig_hook)
+
+        launcher_host = self.local_tv / 'APPS/channelA/operation-ui/apps/launcher/js/app.js'
+        launcher_host.parent.mkdir(parents=True, exist_ok=True)
+        orig_launcher = b'self._V_M_.launcher=function(){return {route:[]};};\n'
+        launcher_host.write_bytes(orig_launcher)
+
+        common = [
+            'python3', str(INSTALLER_PATH),
+            '--ui-dir', str(self.ui_dir),
+            '--supervisor-dir', str(self.sup_dir),
+            '--assets-dir', str(self.assets_dir),
+            '--local-root', str(self.local_tv),
+        ]
+        inst = json.loads(subprocess.run(
+            common + ['install', '--hook-script', '/var/local/alvidaa/boot-hook.sh', '--curtain-sec', '25'],
+            check=True, capture_output=True, text=True,
+        ).stdout)
+        self.assertEqual([t['id'] for t in inst['manifest']['bootTweaks']], ['launcher-boot-curtain'])
+        self.assertIn('if (u >= 25) return stockFactory();', launcher_host.read_text(encoding='utf-8'))
+
+        un = json.loads(subprocess.run(common + ['uninstall'], check=True, capture_output=True, text=True).stdout)
+        self.assertEqual(un['bootTweaksRestored'], ['launcher-boot-curtain'])
+        self.assertEqual(launcher_host.read_bytes(), orig_launcher)
+        self.assertEqual(hook_host.read_bytes(), orig_hook)
+
+    def test_boot_animation_maxtime_create_and_restore_lifecycle(self) -> None:
+        boot_anim = self.local_tv / 'usr/local/bin/boot_animation'
+        boot_anim.parent.mkdir(parents=True, exist_ok=True)
+        boot_anim.write_bytes(b'\x7fELF')
+        maxtime_conf = self.local_tv / 'var/local/debug_animation_maxtime.conf'
+        maxtime_conf.parent.mkdir(parents=True, exist_ok=True)
+
+        common = [
+            'python3', str(INSTALLER_PATH),
+            '--ui-dir', str(self.ui_dir),
+            '--supervisor-dir', str(self.sup_dir),
+            '--assets-dir', str(self.assets_dir),
+            '--local-root', str(self.local_tv),
+        ]
+
+        # 1) When debug_animation_maxtime.conf does not exist, install creates it with "0\n".
+        self.assertFalse(maxtime_conf.exists())
+        inst = json.loads(subprocess.run(common + ['install'], check=True, capture_output=True, text=True).stdout)
+        tweaks = {t['id']: t for t in inst['manifest']['bootTweaks']}
+        self.assertIn('boot-animation-maxtime', tweaks)
+        self.assertTrue(tweaks['boot-animation-maxtime']['created'])
+        self.assertIsNone(tweaks['boot-animation-maxtime']['backupPath'])
+        self.assertEqual(maxtime_conf.read_bytes(), b'0\n')
+
+        st = json.loads(subprocess.run(common + ['status'], check=True, capture_output=True, text=True).stdout)
+        self.assertTrue(st['bootTweaksIntact'])
+        self.assertIn('boot-animation-maxtime', st['bootTweaks'])
+
+        # External modification to the created file refuses uninstall safely.
+        maxtime_conf.write_bytes(b'9999\n')
+        refused = subprocess.run(common + ['uninstall'], capture_output=True, text=True)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('nothing was modified', refused.stderr)
+        self.assertEqual(maxtime_conf.read_bytes(), b'9999\n')
+        maxtime_conf.write_bytes(b'0\n')
+
+        # Clean uninstall deletes the created file.
+        un = json.loads(subprocess.run(common + ['uninstall'], check=True, capture_output=True, text=True).stdout)
+        self.assertIn('boot-animation-maxtime', un['bootTweaksRestored'])
+        self.assertFalse(maxtime_conf.exists())
+
+        # 2) When debug_animation_maxtime.conf already existed, install backs it up and uninstall restores it.
+        maxtime_conf.write_bytes(b'5000\n')
+        inst2 = json.loads(subprocess.run(common + ['install'], check=True, capture_output=True, text=True).stdout)
+        tweaks2 = {t['id']: t for t in inst2['manifest']['bootTweaks']}
+        self.assertFalse(tweaks2['boot-animation-maxtime'].get('created', False))
+        self.assertIsNotNone(tweaks2['boot-animation-maxtime']['backupPath'])
+        self.assertEqual(maxtime_conf.read_bytes(), b'0\n')
+
+        un2 = json.loads(subprocess.run(common + ['uninstall'], check=True, capture_output=True, text=True).stdout)
+        self.assertIn('boot-animation-maxtime', un2['bootTweaksRestored'])
+        self.assertEqual(maxtime_conf.read_bytes(), b'5000\n')
+
 
 class SshStagingTests(unittest.TestCase):
     """Run the emitted shell locally with only the named TV commands available."""
@@ -1747,6 +2036,49 @@ fi
         }), encoding='utf-8')
         with self.assertRaisesRegex(ValueError, 'icon does not exist'):
             self.mod.validate_native_app_dir(pkg_png)
+
+    def test_vendor_tree_file_rollback_validation(self):
+        mountinfo = self.root / 'mountinfo'
+        mountinfo.write_text('42 11 8:1 / / ro - squashfs /dev/sda1 ro\n')
+        (self.root / 'fd-root').write_text('mnt_id: 42\n')
+        (self.root / 'fd-other').write_text('mnt_id: 99\n')
+        run = self.backend._run
+
+        def simulated(cmd, **kw):
+            cmd = cmd.replace('/proc/self/mountinfo', '"$TV_ROOT/mountinfo"')
+            return run(cmd.replace('exec 9<"$p"', 'case "$p" in /|/tmp) f=fd-root;; *) f=fd-other;; esac; exec 9<"$p"')
+                       .replace('exec 9<"$1"', 'f=fd-other; exec 9<"$1"')
+                       .replace('/proc/self/fdinfo/9', '"$TV_ROOT/$f"'), **kw)
+
+        self.backend._run = simulated
+        vendor_dir = self.root / 'vendor' / 'app'
+        vendor_dir.mkdir(parents=True)
+        vendor_file = vendor_dir / 'app.js'
+        vendor_file.write_text('ok\n', encoding='utf-8')
+        vendor_dir.chmod(0o775)
+        vendor_dir.parent.chmod(0o750)
+        vendor_file.chmod(0o664)
+        self.script('stat', '''case "$3" in
+/) echo '0 755 2';;
+/tmp) echo '999 755 2';;
+"$TV_ROOT"/vendor*) exec /usr/bin/stat -c '305 %a %h' "$3";;
+*) exec /usr/bin/stat -c '0 %a %h' "$3";;
+esac''')
+        # Vendor-owned non-world-writable ancestors + plain regular file pass vendor_tree_file.
+        self.backend.check_rollback_paths([str(vendor_file)], vendor_tree_file=str(vendor_file))
+        # Plain vendor_file (root-only ancestors) still rejects vendor-owned intermediate dirs.
+        with self.assertRaisesRegex(RuntimeError, 'Untrusted'):
+            self.backend.check_rollback_paths([str(vendor_file)], vendor_file=str(vendor_file))
+        # World-writable vendor ancestor is still rejected.
+        vendor_dir.chmod(0o777)
+        with self.assertRaisesRegex(RuntimeError, 'Untrusted'):
+            self.backend.check_rollback_paths([str(vendor_file)], vendor_tree_file=str(vendor_file))
+        vendor_dir.chmod(0o775)
+        # Symlink target is rejected.
+        sym = vendor_dir / 'link.js'
+        sym.symlink_to(vendor_file)
+        with self.assertRaisesRegex(RuntimeError, 'Untrusted'):
+            self.backend.check_rollback_paths([str(sym)], vendor_tree_file=str(sym))
 
 
 if __name__ == '__main__':

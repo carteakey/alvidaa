@@ -791,6 +791,77 @@ static void test_broker_mtk9655(const std::string& tmp) {
     assert(qda_admits("mtk9655-systemui", "None", "phoenix", "started", true));
     assert(!qda_admits("mtk9655-systemui", "None", "phoenix", "paused", true));
     assert(!qda_admits("mtk9655-systemui", "None", "phoenix", "started", false));
+    // Fallback without APM INI: remoteapp_biz_client/registered is admitted, paused is not.
+    assert(qda_admits(p, "None", "remoteapp_biz_client", "registered", true));
+    assert(!qda_admits(p, "None", "remoteapp_biz_client", "paused", true));
+
+    // APM INI bgAppType parsing: collects bgAppType identifiers, excludes foreground apps & overlaps.
+    const std::string sample_apm_ini =
+        "# comment\n"
+        "[hotkey]\n"
+        "netflix = 1\n\n"
+        "[Youtube]\n"
+        "uiname = youtube\n"
+        "vendor_name = youtube\n"
+        "process_name = shared_proc\n"
+        "app_type = nativeType\n\n"
+        "[browser]\n"
+        "uiname = browser\n"
+        "app_type = browserType\n\n"
+        "[remoteapp_biz_client]\n"
+        "uiname = remoteapp_biz_client\n"
+        "vendor_name = remoteapp_biz_client\n"
+        "process_name = remoteapp_biz_client\n"
+        "app_type = bgAppType\n\n"
+        "[MessageChannel]\r\n"
+        "uiname = MessageChannel\r\n"
+        "vendor_name = LauncherService\r\n"
+        "process_name = shared_proc\r\n"
+        "app_type = bgAppType\r\n\n"
+        "[avsservice]\n"
+        "uiname = avsservice\n"
+        "app_type = bgAppType\n";
+    std::set<std::string> bg_apps = parse_apm_bg_apps(sample_apm_ini);
+    assert(bg_apps.count("remoteapp_biz_client") == 1);
+    assert(bg_apps.count("MessageChannel") == 1);
+    assert(bg_apps.count("LauncherService") == 1);
+    assert(bg_apps.count("avsservice") == 1);
+    assert(bg_apps.count("Youtube") == 0 && bg_apps.count("youtube") == 0);
+    assert(bg_apps.count("browser") == 0 && bg_apps.count("hotkey") == 0);
+    assert(bg_apps.count("shared_proc") == 0);  // claimed by foreground Youtube too
+
+    auto bg_admits = [&](const char* id, const char* state, bool resident_idle) {
+        NativeBroker b(cb, &ba, true, p);
+        b.set_bg_apps(bg_apps);
+        assert(b.handle_line(R"({"stage":"session","action":"prepare","generation":1,"detail":"100"})"));
+        assert(b.handle_line(snapshot_row(1, 10, resident_idle, cur_json("1", "None"), st_json(id, state))));
+        return sent.back() == "admit 1 1\n";
+    };
+    assert(bg_admits("remoteapp_biz_client", "registered", true));
+    assert(bg_admits("avsservice", "started", true));
+    assert(bg_admits("LauncherService", "paused", true));
+    assert(!bg_admits("remoteapp_biz_client", "registered", false));
+    assert(!bg_admits("youtube", "started", true));
+    assert(!bg_admits("other", "paused", true));
+    sent.clear(); logs.clear();
+
+    // bgAppType status writes while a foreground app is active are ignored as foreign.
+    {
+        int bg_rev = 5;
+        NativeBroker b(cb, &ba, true, p);
+        b.set_bg_apps(bg_apps);
+        launch_route(b, sent, now, 1, "100", cur_json("1", "None"), st_json("remoteapp_biz_client", "registered"), bg_rev);
+        const std::string ts = std::to_string(now);
+        assert(b.handle_line(event_row(++bg_rev, 1, st_json("avsservice", "registered"))));
+        assert(b.handle_line(event_row(++bg_rev, 1, st_json("LauncherService", "started"))));
+        assert(!b.failed() && !b.settle_armed());
+        assert(b.app_event_line(key_route("1", "61445", "102,63051,761")));
+        assert(b.app_event_line(key_route("2", "61445", "102,63051,761")));
+        assert(sent.back() == "model-exit-snapshot 1\n");
+        assert(b.handle_line(snapshot_row(1, bg_rev, false, cur_json(ts, "browser"), st_json("avsservice", "registered"))));
+        assert(!b.failed());
+    }
+    now += 10000;
     sent.clear(); logs.clear();
 
     // 1) Three-key current record admits a launch; ai_manager/registered is idle.

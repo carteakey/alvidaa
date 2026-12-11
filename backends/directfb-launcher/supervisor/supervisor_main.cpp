@@ -1201,10 +1201,11 @@ int run_supervisor(const CliOptions& opt) {
             emit_json(co);
         }
 
-        // Stage read-only copy of the APM hotkey INI for UID-311 UI.
+        // Stage read-only copy of the APM hotkey INI for UID-311 UI and extract bgAppType IDs.
         // Auto-discovers regional application-config*.ini when configured is empty, "auto",
         // or points to a missing file under apm_dir.
         std::string staged_hotkeys_path;
+        std::set<std::string> apm_bg_apps;
         const std::string resolved_hk = discover_hotkey_config_path(opt.hotkey_config_path, opt.apm_dir);
         if (!opt.hotkey_config_path.empty() || !resolved_hk.empty()) {
             FileReadPolicy hk_pol;
@@ -1215,6 +1216,7 @@ int run_supervisor(const CliOptions& opt) {
             std::string hk_raw;
             bool hk_ok = !resolved_hk.empty() && read_file_checked(resolved_hk, hk_pol, hk_raw) && !hk_raw.empty();
             if (hk_ok) {
+                apm_bg_apps = parse_apm_bg_apps(hk_raw);
                 std::string candidate_hk = stage_dir + "/hotkeys.ini";
                 if (write_atomic_file(candidate_hk, hk_raw, 0444)) {
                     staged_hotkeys_path = candidate_hk;
@@ -1228,6 +1230,7 @@ int run_supervisor(const CliOptions& opt) {
             if (hk_ok) {
                 ho["path"] = picojson::value(resolved_hk);
                 ho["bytes"] = picojson::value(double(hk_raw.size()));
+                ho["bgApps"] = picojson::value(double(apm_bg_apps.size()));
             }
             emit_json(ho);
         }
@@ -1453,6 +1456,7 @@ int run_supervisor(const CliOptions& opt) {
             if (parse_json(line, v) && v.is<picojson::object>()) emit_json(v.get<picojson::object>());
         };
         NativeBroker broker(bcb, &browser_apps, true, opt.profile_id);
+        if (!apm_bg_apps.empty()) broker.set_bg_apps(apm_bg_apps);
 
         NativeAppRunnerConfig ncfg;
         ncfg.apps_dir = opt.apps_dir;

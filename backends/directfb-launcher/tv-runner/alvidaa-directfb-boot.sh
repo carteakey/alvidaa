@@ -10,7 +10,7 @@ SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" 2>/dev/null && pwd)
 ROOT=${ALVIDAA_DIRECTFB_ROOT:-${SCRIPT_DIR:-/APPS/alvidaa/directfb}}
 PROC=${ALVIDAA_PROC_ROOT:-/proc}
 MAX_WAIT=${ALVIDAA_BOOT_WAIT_SEC:-90}
-MIN_UPTIME=${ALVIDAA_MIN_UPTIME_SEC:-15}
+MIN_UPTIME=${ALVIDAA_MIN_UPTIME_SEC:-10}
 LOG_FILE=${ALVIDAA_LOG_FILE:-/dev/shm/alvidaa-directfb-supervisor.log}
 
 SUPERVISOR="$ROOT/bin/alvidaa-supervisor"
@@ -47,17 +47,25 @@ read_link() {
     esac
 }
 
-# The kernel reports the real path; on MTK9655 /opt and /usr/local/bin are
-# symlinks into /mnt/tvroot. -ef compares device and inode (BusyBox test has it);
-# where it is missing the string comparison still covers the plain case.
+HAVE_EF=0
+[ "$PROC/$$/exe" -ef "$PROC/$$/exe" ] 2>/dev/null && HAVE_EF=1
+
+# Prefer shell builtin -ef (zero forks, works across bind/symlink mounts like
+# MTK9655 where /opt and /usr/local/bin symlink into /mnt/tvroot); fall back to
+# read_link only when -ef is unavailable or PROC is a synthetic test directory.
 has_exe() {
     target=$1
+    if [ "$HAVE_EF" = "1" ]; then
+        for p in "$PROC"/[0-9]*; do
+            [ -L "$p/exe" ] || continue
+            [ "$p/exe" -ef "$target" ] 2>/dev/null && return 0
+        done
+        return 1
+    fi
     for p in "$PROC"/[0-9]*; do
         [ -L "$p/exe" ] || continue
         link=$(read_link "$p/exe")
-        if [ "$link" = "$target" ] || [ "$p/exe" -ef "$target" ] 2>/dev/null; then
-            return 0
-        fi
+        [ "$link" = "$target" ] && return 0
     done
     return 1
 }
@@ -84,18 +92,20 @@ baseline_ready() {
     return 0
 }
 
+ready=0
 elapsed=0
 while [ "$elapsed" -lt "$MAX_WAIT" ]; do
     [ -f "$ENABLED_FLAG" ] && [ ! -e "$DISABLED_FLAG" ] || exit 0
     if baseline_ready; then
+        ready=1
         break
     fi
     sleep 1
     elapsed=$((elapsed + 1))
 done
 
+[ "$ready" = "1" ] || exit 0
 [ -f "$ENABLED_FLAG" ] && [ ! -e "$DISABLED_FLAG" ] || exit 0
-baseline_ready || exit 0
 
 # SELinux on MTK9655 denies /dev/shm to us: log beside the runtime state instead
 # (persistent there, so keep one rotated copy).
@@ -104,6 +114,37 @@ if ! ( : >>"$LOG_FILE" ) 2>/dev/null; then
     if [ -f "$LOG_FILE" ] && [ "$(wc -c <"$LOG_FILE" 2>/dev/null || echo 0)" -gt 262144 ]; then
         mv -f "$LOG_FILE" "$LOG_FILE.1" 2>/dev/null || true
     fi
+fi
+
+# On firmware with rescueOTA, checkEmergentOTA.sh expects /tmp/tvstatuschecker.txt
+# once a UI renders. If Lane 4 takes over before stock hisenseUI creates it, touch
+# it only after Lane 4 confirms first-frame so rescueOTA stays armed on failure.
+if [ -x /usr/local/bin/rescueOTA/rescueOTA ] && [ ! -e /tmp/tvstatuschecker.txt ]; then
+    has_first_frame() {
+        [ -r "$LOG_FILE" ] || return 1
+        while IFS= read -r line; do
+            case "$line" in
+                *'"stage":"first-frame"'*) return 0 ;;
+            esac
+        done < "$LOG_FILE"
+        return 1
+    }
+    (
+        i=0
+        while [ "$i" -lt 45 ]; do
+            [ -e /tmp/tvstatuschecker.txt ] && exit 0
+            if has_first_frame; then
+                if [ ! -e /tmp/tvstatuschecker.txt ]; then
+                    : > /tmp/tvstatuschecker.txt 2>/dev/null && \
+                        chown 311:311 /tmp/tvstatuschecker.txt 2>/dev/null && \
+                        chmod 640 /tmp/tvstatuschecker.txt 2>/dev/null
+                fi
+                exit 0
+            fi
+            sleep 1
+            i=$((i + 1))
+        done
+    ) </dev/null >/dev/null 2>&1 &
 fi
 
 # Supervisor itself enforces the per-boot fallback marker, startup first-frame
