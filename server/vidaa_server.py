@@ -168,8 +168,13 @@ def doom_start():
     return {"ok": False, "error": ((r.stderr or r.stdout or "spawn failed")[-200:])}
 
 def doom_stop():
-    r = doom_ssh("kill $(pidof doom_fb) 2>/dev/null; sleep 1; pidof doom_fb")
-    return {"ok": r.returncode == 0 and not r.stdout.strip()}
+    if not os.path.exists(DOOM_KEY):
+        return {"ok": True}
+    try:
+        r = doom_ssh("kill $(pidof doom_fb) 2>/dev/null; sleep 1; pidof doom_fb", timeout=5)
+        return {"ok": r.returncode == 0 and not r.stdout.strip()}
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "error": "ssh timeout"}
 
 DOOM_PAGE = (b"<!doctype html><html><head><meta charset=utf-8><title>DOOM</title></head>"
              b"<body style=\"margin:0;background:#000;color:#333;"
