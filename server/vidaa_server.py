@@ -200,9 +200,16 @@ def save_tokens(t):
         json.dump(t, f, indent=2)
     os.chmod(TOKENS_FILE, 0o600)
 
+HOME_VIEWS = {
+    "next": "/next/app.html",
+    "minimal": "/next/minimal.html",
+    "canvas": "/index.html",
+    "arcglass": "/arcglass/index.html",
+}
+
 def load_config():
     cfg = {"hidden": [], "rename": {}, "inputs": {}, "only": [], "shortcuts": [],
-           "serverUrl": "",
+           "serverUrl": "", "homeView": "next",
            "autoSwitch": False, "installed": False, "launcherUrl": "",
            "watcher": {"enabled": True, "app": "Home", "interval": 3,
                        "cooldown": 6, "homeDelay": 0, "paused": False}}
@@ -221,6 +228,9 @@ def load_config():
             cfg["shortcuts"] = user["shortcuts"]
         if isinstance(user.get("serverUrl"), str):
             cfg["serverUrl"] = user["serverUrl"]
+        hv = user.get("homeView")
+        if isinstance(hv, str) and hv.strip().lower() in HOME_VIEWS:
+            cfg["homeView"] = hv.strip().lower()
         if isinstance(user.get("only"), list):
             cfg["only"] = user["only"]
         if "autoSwitch" in user:
@@ -263,6 +273,15 @@ def watcher_settings():
     # `enabled` ships so the settings page stops reporting "active" for a
     # watcher that config.json has switched off (the shipped default).
     return {"delay": delay, "paused": paused, "enabled": enabled}
+
+def resolve_home_path(cfg=None):
+    """Map config.json homeView through the strict HOME_VIEWS allowlist."""
+    if cfg is None:
+        cfg = load_config()
+    hv = cfg.get("homeView") if isinstance(cfg, dict) else None
+    key = hv.strip().lower() if isinstance(hv, str) else "next"
+    return HOME_VIEWS.get(key, HOME_VIEWS["next"])
+
 
 def update_watcher_settings(action, delay=None):
     with CONFIG_WRITE_LOCK:
@@ -991,10 +1010,17 @@ class Handler(SimpleHTTPRequestHandler):
             self.wfile.write(body)
             return
 
-        # The compact two-row launcher is staged at /next/app.html. Serve it
-        # at the stable Home URL so the installed TV tile needs no layout URL.
+        # Serve the configured homeView at / (default "next" -> /next/app.html)
+        # so the installed TV tile needs no layout URL.
         if u.path in ("/", "/index.html"):
-            self.path = "/next/app.html" + (("?" + u.query) if u.query else "")
+            target = resolve_home_path()
+            qs = ("?" + u.query) if u.query else ""
+            if target == "/arcglass/index.html":
+                self.send_response(302)
+                self.send_header("Location", "/arcglass/" + qs)
+                self.end_headers()
+                return
+            self.path = target + qs
             return super().do_GET()
 
         if u.path == "/ws":
