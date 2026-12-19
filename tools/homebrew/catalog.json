@@ -161,6 +161,53 @@
       "teardown": "Removes /APPS/alvidaa/apps/starter and receipt (preserves /APPS/alvidaa/app-data/starter unless --purge-data is passed)."
     },
     {
+      "id": "vidaa-doom",
+      "app_id": "doom",
+      "name": "Doom (PrBoom)",
+      "category": "gaming",
+      "kind": "native-app",
+      "evidence": "experimental",
+      "arch": "armv7",
+      "testedSocs": [
+        "MTK9655"
+      ],
+      "version": "0.1.6",
+      "summary": "PrBoom as a native DirectFB + GLES program on the 3840x2160 graphics layer, with sound and USB game controller input.",
+      "build_source": "https://github.com/rtype-cpu/vidaa-retro/tree/main/lane4",
+      "release_url": "https://github.com/rtype-cpu/vidaa-retro/releases/download/v0.1.6/vidaa-doom-0.1.6.tar.gz",
+      "sha256": "32947a8f0767dfba89ce6ae2a544af037ca8503b9c569cba5691f7b5f42df30f",
+      "requires": [
+        "Rooted TV running Lane 4 (alvidaa-supervisor)",
+        "Your own game file (DOOM.WAD, DOOM2.WAD or the free Freedoom) copied to /APPS/alvidaa/app-data/doom/; none is included",
+        "USB game controller (tested with an 8BitDo M30); the TV remote does not play the game"
+      ],
+      "limitations": "Run on one TV, 100U7SAU (MTK9655), in a v4.0 trial: starts, saves a game, closes with double-Home. Loading a saved game is not confirmed. Exits at once, with a log line, when there is no game file.",
+      "teardown": "Removes /APPS/alvidaa/apps/doom and receipt (preserves game files, settings and saves in /APPS/alvidaa/app-data/doom unless --purge-data is passed)."
+    },
+    {
+      "id": "vidaa-gzdoom",
+      "app_id": "gzdoom",
+      "name": "GZDoom",
+      "category": "gaming",
+      "kind": "native-app",
+      "evidence": "experimental",
+      "arch": "armv7",
+      "testedSocs": [
+        "MTK9655"
+      ],
+      "version": "0.1.6",
+      "summary": "GZDoom 4.14.2 on sdl2-vidaa: GLES renderer on the 3840x2160 graphics layer, sound and music, game controller and TV remote.",
+      "build_source": "https://github.com/rtype-cpu/vidaa-retro/tree/main/lane4",
+      "release_url": "https://github.com/rtype-cpu/vidaa-retro/releases/download/v0.1.6/vidaa-gzdoom-0.1.6.tar.gz",
+      "sha256": "5e52c735340d410bd8441d53776811d30e137b7832242bc4355b7e3a9587de88",
+      "requires": [
+        "Rooted TV running Lane 4 (alvidaa-supervisor)",
+        "Your own game file (DOOM.WAD, DOOM2.WAD or the free Freedoom) in /APPS/alvidaa/app-data/gzdoom/ or /APPS/alvidaa/app-data/doom/; none is included"
+      ],
+      "limitations": "Run on one TV, 100U7SAU (MTK9655), in a v4.0 trial: starts, plays, saves a game, closes with double-Home. Loading a saved game is not confirmed. Exits at once, with a log line, when there is no game file.",
+      "teardown": "Removes /APPS/alvidaa/apps/gzdoom and receipt (preserves game files, settings and saves in /APPS/alvidaa/app-data/gzdoom unless --purge-data is passed)."
+    },
+    {
       "id": "moonlight-vidaa",
       "name": "Moonlight Streaming",
       "category": "gaming",
