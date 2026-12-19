@@ -41,6 +41,7 @@ Two lanes share one TV:
 | `server/vidaa_server.py` | HTTP + WebSocket + MQTT bridge; `/api/open` loads any URL on the TV; `/api/recon` receives probe reports |
 | `server/pair.py` | the 2024 pairing handshake (cert + dynamic credentials) |
 | `server/tv` | root one-shot/interactive wrapper over dropbear (PATH-fixed) |
+| `tools/launcher-host/root-channel.cjs` | the SSH-free host lane for TVs with no dropbear: `--transport su` (see `tools/launcher-host/SU-TRANSPORT.md`) |
 | `bridge/` | on-TV Go daemon: loopback HTTP + WS + local MQTT session (see `bridge/README.md`) |
 | `launcher/recon.html` | the probe page pattern (v1–v8 in git history) |
 | `launcher/hookinstall.html`, `hookcheck.html` | remote hook install/verify |
@@ -67,6 +68,11 @@ Two lanes share one TV:
 - Root shell: `./server/tv` (interactive) or `./server/tv 'cmd'`. PATH is
   exported by the wrapper — dropbear sessions have none. Default host is
   `192.168.0.11`; override with `TV_HOST=<ip>` when the TV's DHCP lease moves.
+- No dropbear on the TV (55M650ME): use the su daemon instead —
+  `vidaa-su --host <ip> status` for the adb-shaped lane, or
+  `node tools/launcher-host/native-install.cjs … --transport su` for the
+  installer. The transport prefers the command lane and falls back to the
+  shell lane; see `tools/launcher-host/SU-TRANSPORT.md`.
 - Load any page on the TV: `curl "http://<server>:8770/api/open?url=…"`.
 - MQTT traps: subscribe to **exact topics** (wildcards silently denied);
   list payloads are JSON **arrays**; one session per credential set;

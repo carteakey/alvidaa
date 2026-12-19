@@ -107,6 +107,9 @@ function sshArgs(opts, command) {
 }
 
 function sshRemote(opts) {
+  // TVs with no SSH server (the 55M650ME has neither OpenSSH nor dropbear) use
+  // the alvidaa-su root daemon instead: same exec/readFile/connect shape.
+  if (opts.transport === 'su') return require('./root-channel.cjs').remote(opts);
   // The TV's dropbear resets a connection now and then under a burst of
   // sequential calls — three times on 2026-11-12 alone, always mid-run and
   // always transient. One retry after a short pause turns a spurious no-go into
