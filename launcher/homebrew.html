@@ -175,6 +175,7 @@
         " --url " + (p.default_url || "http://<server>/") +
         " --host <tv-ip> --key server/keys/tv_root_ed25519 --execute";
     }
+    if (p.kind === "external") return "Own installer, on a PC: " + p.install_url;
     if (p.kind === "native-app") {
       if (p.release_url) {
         return "python3 tools/homebrew/homebrew.py install " + p.id +
@@ -212,7 +213,7 @@
       '<div><div class="sec-title">Requirements</div><ul>' + reqs + '</ul></div>' +
       '<div><div class="sec-title">Limitations</div><p>' + esc(p.limitations || "None noted") + '</p></div>' +
       '<div><div class="sec-title">Teardown (Reversibility)</div><p>' + esc(p.teardown) + '</p></div>' +
-      '<div><div class="sec-title">Host Install Command</div><div class="cmd">' + esc(installCmd(p)) + '</div></div>';
+      '<div><div class="sec-title">' + (p.kind === "external" ? "How to install" : "Host Install Command") + '</div><div class="cmd">' + esc(installCmd(p)) + '</div></div>';
   }
 
   function render() {

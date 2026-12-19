@@ -14,6 +14,7 @@ A lightweight, hash-verified, reversible app/tile/daemon catalog and CLI for roo
   - Web tiles (`kind: "tile"`) take a once-only pristine backup of `/APPS/websdk/Appinfo.json` (`Appinfo.json.alvidaa-homebrew.pristine.bak`), verify JSON readback preserves every other app, and remove only their own entry on `uninstall`.
   - Lane 4 native apps (`kind: "native-app"`) validate `app.json`, check the ARM ELF header, convert icons to `FRA2` (including zero-dependency stdlib PNG support), verify SHA-256 on tarballs/downloads and on the staged executable, stage atomically into `/APPS/alvidaa/apps/<app_id>/`, create persistent `/APPS/alvidaa/app-data/<app_id>/`, and record a teardown script + JSON receipt.
   - Standalone binaries & daemons (`kind: "binary"` / `"daemon"`) require an explicit `--artifact` + `--sha256` digest, verify the SHA-256 before and after upload, write a standalone `teardown.sh`, and record a JSON receipt under `receipts/<id>.json`.
+  - External apps (`kind: "external"`) are listed for discovery only. They have their own installer, linked as `install_url`; `plan`, `install` and `uninstall` refuse them and point there, without touching the TV.
 - **Honest evidence labels.** Every catalog entry carries an evidence badge (`verified`, `community-reported`, `experimental`, `hypothesis`, `untested`) plus explicit limitations (for example, `alvidaa-ambilight` documents the DRM/SVP capture boundary and HDR PQ caveat up front).
 
 ## Quick start

@@ -70,6 +70,19 @@ class HomebrewCatalogAndGuardTests(unittest.TestCase):
             with self.assertRaises(homebrew.SafetyRefusal, msg=f"expected refusal for {path}"):
                 self.guard.assert_allowed(path)
 
+    def test_external_package_is_listed_but_never_installed(self):
+        pkg = homebrew.find_package(self.catalog, "vidaa-hdhr")
+        with self.assertRaises(homebrew.ExternalPackageError):
+            homebrew.make_plan(self.catalog, pkg, self.guard)
+        with tempfile.TemporaryDirectory() as td:
+            self.assertEqual(homebrew.main(["install", "vidaa-hdhr", "--execute"]), 1)
+            for cmd in ("install", "uninstall"):
+                self.assertEqual(homebrew.main([cmd, "vidaa-hdhr", "--local-root", td, "--execute"]), 1)
+            self.assertEqual(list(Path(td).iterdir()), [])
+        bad_cat = json.loads(json.dumps(self.catalog))
+        homebrew.find_package(bad_cat, "vidaa-hdhr")["install_url"] = "http://example.com/"
+        self.assertTrue(any("install_url" in e for e in homebrew.validate_catalog(bad_cat, self.guard)))
+
     def test_cli_validate_and_list(self):
         self.assertEqual(homebrew.main(["validate"]), 0)
         self.assertEqual(homebrew.main(["list", "--category", "ambilight", "--json"]), 0)

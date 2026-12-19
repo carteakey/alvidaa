@@ -39,7 +39,7 @@ CATALOG_PATH = HERE / "catalog.json"
 NEVER_TOUCH_PATH = REPO_ROOT / "tools" / "launcher-host" / "never-touch.json"
 
 VALID_CATEGORIES = {"utility", "media", "gaming", "ambilight", "daemon"}
-VALID_KINDS = {"tile", "binary", "daemon", "native-app"}
+VALID_KINDS = {"tile", "binary", "daemon", "native-app", "external"}
 VALID_EVIDENCE = {"verified", "community-reported", "experimental", "hypothesis", "untested"}
 VALID_ARCH = {"any", "armv7", "aarch64"}
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,47}$")
@@ -115,6 +115,10 @@ class NeverTouchGuard:
                 raise SafetyRefusal(
                     f"never-touch selfTest failed: allowed path {p!r} matched {hit['id']!r}"
                 )
+
+
+class ExternalPackageError(ValueError):
+    """The package is listed for discovery; its own project installs and removes it."""
 
 
 def load_catalog(catalog_path: Path = CATALOG_PATH) -> dict:
@@ -209,6 +213,11 @@ def validate_catalog(catalog: dict, guard: NeverTouchGuard) -> list[str]:
                     guard.assert_allowed(posixpath.join(app_data_dir, app_id))
                 except SafetyRefusal as exc:
                     errors.append(f"{pid} (native-app): {exc}")
+        elif kind == "external":
+            for key in ("project_url", "install_url"):
+                val = pkg.get(key, "")
+                if not isinstance(val, str) or not val.startswith("https://") or not URL_RE.match(val):
+                    errors.append(f"{pid}: external needs an https {key}, got {val!r}")
         else:
             bname = pkg.get("binary_name", "")
             if not isinstance(bname, str) or not SAFE_FILENAME_RE.match(bname):
@@ -659,6 +668,11 @@ def make_plan(
     artifact: Path | None = None,
     expected_sha256: str | None = None,
 ) -> dict:
+    if pkg["kind"] == "external":
+        raise ExternalPackageError(
+            f"{pkg['name']} is listed only: it has its own installer and is not installed or removed by this "
+            f"tool. Nothing was changed. How to install it: {pkg['install_url']}"
+        )
     base_dir = resolve_base_dir(catalog, selinux, guard)
     receipt_path = guard.assert_allowed(posixpath.join(base_dir, "receipts", f"{pkg['id']}.json"))
     plan = {
@@ -1067,6 +1081,14 @@ def make_target(args, guard: NeverTouchGuard):
 
 
 def main(argv: list[str] | None = None) -> int:
+    try:
+        return _run(argv)
+    except ExternalPackageError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+
+
+def _run(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="VIDAA Homebrew Channel CLI")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
@@ -1158,6 +1180,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  summary: {pkg['summary']}")
             print(f"  limitations: {pkg.get('limitations', 'none')}")
             print(f"  teardown: {pkg['teardown']}")
+            if pkg["kind"] == "external":
+                print(f"  project: {pkg['project_url']}")
+                print(f"  install: {pkg['install_url']} (its own installer; not installed by this tool)")
         return 0
 
     if args.cmd == "plan":
@@ -1177,7 +1202,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "install":
         pkg = find_package(catalog, args.id)
         artifact = Path(args.artifact) if args.artifact else None
-        if not args.execute:
+        if not args.execute or pkg["kind"] == "external":  # make_plan refuses external packages
             plan = make_plan(
                 catalog,
                 pkg,
@@ -1211,6 +1236,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.cmd == "uninstall":
+        listed = next((p for p in catalog["packages"] if p["id"] == args.id), None)
+        if listed is not None and listed["kind"] == "external":
+            raise ExternalPackageError(f"{listed['name']} has its own uninstaller: {listed['install_url']}")
         if not args.execute:
             print(json.dumps({"dry_run": True, "action": "uninstall", "id": args.id, "purge_data": args.purge_data}, indent=2))
             return 0
