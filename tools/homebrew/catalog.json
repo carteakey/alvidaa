@@ -100,7 +100,7 @@
     },
     {
       "id": "vidaa-hdhr",
-      "name": "Live TV (HDHomeRun)",
+      "name": "Live TV HDHR",
       "category": "media",
       "kind": "external",
       "evidence": "experimental",
