@@ -757,7 +757,8 @@ inline bool is_session_id_token(const std::string& s) {
 }
 
 inline bool is_exit_input_name(const std::string& input) {
-    return input == "TV" || input == "AVS" || input == "HDMI1" || input == "HDMI2" || input == "HDMI3";
+    return input == "TV" || input == "AVS" || input == "HDMI1" || input == "HDMI2" || input == "HDMI3" ||
+           input == "HDMI4";
 }
 
 // Returns: 0 = not an ads request (ignore), 1 = valid ads request (out populated), -1 = malformed/fatal.

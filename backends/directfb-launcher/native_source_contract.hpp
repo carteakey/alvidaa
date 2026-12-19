@@ -15,7 +15,7 @@ namespace native_source {
 // production switch for native source authority.
 constexpr bool switching_enabled=true;
 inline bool physical(const std::string& id) {
-    return id=="TV"||id=="AVS"||id=="HDMI1"||id=="HDMI2"||id=="HDMI3";
+    return id=="TV"||id=="AVS"||id=="HDMI1"||id=="HDMI2"||id=="HDMI3"||id=="HDMI4";
 }
 inline std::string route(const std::string& id) { return "source:"+id; }
 inline std::string source_id(const std::string& selection) {

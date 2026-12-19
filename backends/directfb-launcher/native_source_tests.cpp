@@ -21,7 +21,7 @@ struct FakeIO final : IO {
         state.revision=5;state.input="HDMI3";state.path="synthetic-input";
         state.app="synthetic-idle";state.status="synthetic-stopped";state.resources="synthetic-memory-floor";
         state.parental=state.hotel=state.player=state.permanent_shift=0;state.consent=state.eula=1;
-        for(const auto* id:{"TV","AVS","HDMI1","HDMI2","HDMI3"})
+        for(const auto* id:{"TV","AVS","HDMI1","HDMI2","HDMI3","HDMI4"})
             for(const auto& part:{std::string(id),std::string("2"),std::string{},std::string("synthetic-type")})state.inputs.push_back(part);
     }
     bool read(unsigned g,uint64_t now,Snapshot& out) override {
@@ -238,6 +238,7 @@ void completed_return_isolation() {
     CHECK(r.model.prepare(2,"source:HDMI1",r.now));
 }
 int main(){
+    CHECK(physical("HDMI3")&&physical("HDMI4")&&!physical("HDMI5"));
     try{round_trip();refused_without_release();released_admission_and_timeouts();home_route();immediate_submission_policy();mixed_lifecycles();
         final_owner_admission();admitted_failure_barrier();reused_request_barrier();model_reentrancy();no_false_clean_return();
         completed_return_isolation();

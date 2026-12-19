@@ -998,6 +998,25 @@ static void test_broker_mtk9655(const std::string& tmp) {
         b.app_event_line("{\"callback\":\"app-switch\",\"a\":\"" + hex_encode("9") + "\",\"b\":\"" + hex_encode("1") + "\"}");
         assert(b.failed());
     }
+    // 9) Exit with each physical input current, HDMI4 included (100U7SAU, MTK9655,
+    //    has four HDMI ports); an unknown input still fails closed.
+    for (const char* input : {"TV", "AVS", "HDMI1", "HDMI2", "HDMI3", "HDMI4", "HDMI5"}) {
+        now += 10000;
+        NativeBroker b(cb, &ba, true);
+        launch_route(b, sent, now, 7, "100", cur_json("1", "dmp"), st_json("launcher", "registered"), rev);
+        const std::string launch_ts = std::to_string(now);
+        assert(b.app_event_line(key_route("1", "61445", "102,63051,761")));
+        assert(b.app_event_line(key_route("2", "61445", "102,63051,761")));
+        assert(!b.failed() && sent.back() == "model-exit-snapshot 7\n");
+        now += 5000;
+        assert(b.handle_line(snapshot_row(7, rev, false, cur_json(launch_ts, "browser", true), st_json("100", "started"))));
+        std::string last_src = hex_encode("{\"type\":\"lastsource\",\"sourceType\":\"launcher\",\"id\":\"206\",\"name\":\"launcher\"}");
+        b.app_event_line("{\"callback\":\"exit-profile\",\"a\":\"" + last_src + "\",\"b\":\"" + hex_encode(input) + "\",\"c\":\"" + hex_encode("7") + "\"}");
+        const bool known = std::string(input) != "HDMI5";
+        if (b.failed() == known) fprintf(stderr, "exit with input %s: failed=%d\n", input, int(b.failed()));
+        assert(b.failed() == !known);
+        if (known) assert(sent.back() == "model-exit 7 " + std::to_string(now) + "\n");
+    }
 }
 
 static void test_native_apps_and_runner(const std::string& tmp) {
