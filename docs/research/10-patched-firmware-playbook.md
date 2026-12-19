@@ -12,7 +12,7 @@
 | 09.01O.P0813 (50A51HUV, US/CAN) | MTK9602 | open | open | n-a | armed | achieved | [@carteakey](https://github.com/carteakey) |
 | 09.60X.Q0609 (2026-06) (55S7NEVS (MT9618 unit; S7N board family — same build covers 55U75LEVS / 65S7NAVS / 75S7NAVS), EU) | MTK9618 | untested | untested | untested | untested | achieved | [u/possibly_matt](https://reddit.com/user/possibly_matt) |
 | 09.60V.Q0612 (2026-07 EU_A) (55A60LEVS, EU_A) | MTK9603 | closed | gated | working | armed | blocked | [u/Affectionate-End-601](https://reddit.com/user/Affectionate-End-601) |
-| 09.60V.Q0612 (2026-07) (43A60LEVS, EU_A (ITA)) | MTK9603 | untested | untested | untested | untested | untested | [u/Wing-Tsit-Chong](https://reddit.com/user/Wing-Tsit-Chong), unit owner |
+| 09.60V.Q0612 (2026-07) (43A60LEVS, EU) | MTK9603 | untested | untested | untested | untested | untested | [u/Wing-Tsit-Chong](https://reddit.com/user/Wing-Tsit-Chong) |
 | 09.60V.Q0612 (build date unconfirmed) (?, ?) | MTK9603 | closed | untested | untested | untested | untested | [u/____dls](https://reddit.com/user/____dls) |
 | V0000.06.29X.P0813 (AU) (65U8HAU (65E83GAVT, serial type 65U8H / intl 65U8HQ), AU (EM_C / AUS, SSDP region 0)) | MTK9900 (aarch64) | gated | gated | working | gated | blocked | [@MewX](https://github.com/MewX) |
 | V0000.06.29X.P0813 (IN) (65U7H (board 65A65GAVT), India (EM_C, countryID IND)) | MTK9900 (aarch64) | working | working | untested | untested | blocked | [u/pavanjadhaw](https://reddit.com/user/pavanjadhaw) |
@@ -51,7 +51,9 @@
 | V0000.09.60B.Q0516 (55U77SL (internal 55U73SEVS_26, serial type 55U7SE), EU_B (RUS)) | MTK9618 (mt5879; aarch64 kernel 5.4.302, armhf userland) | untested | open | untested | untested | achieved | [@Malifer1](https://github.com/Malifer1) |
 | V0000.09.09R.Q0107 (VS1140FE2_0407 (Toshiba-Vestel, brand tve), EU (tve)) | Novatek NT72690 (aarch64 kernel, armhf userland) | open | open | n-a | untested | achieved | [@jasimancas](https://github.com/jasimancas) |
 | V0000.09.60L.Q0623 (43Q60QUV) (43Q60QUV (retail 43Q6QV), BRA / AM) | MediaTek MTK9603 (opkg arch mtk9603; device tree mt5896 / mt5873, armv7l) | open | gated | working | untested | achieved | [@lhenr1que](https://github.com/lhenr1que) |
+| V0000.09.09C.P0930 (55M650ME) (55M650ME, ?) | MTK9602 (armv7l) | open | open | untested | untested | achieved | [@Ni8](https://github.com/Ni8) |
 | V0000.09.60W.Q0612 (43E70QEVS) (43E70QEVS (retail 43Q6Q), IND / EM_C) | MediaTek MTK9603 | untested | blocked | untested | untested | untested | [@SayanthD](https://github.com/SayanthD) |
+| V0000.09.62Q.Q1012 (55M650ME, ?) | MTK9602 (armv7l) | untested | untested | untested | untested | achieved | [@Ni8](https://github.com/Ni8) |
 | V0000.09.60I.Q0804 (55U70QEVS) (55U70QEVS (serial type 55U7QE), EU_A (PRT)) | MediaTek MTK9655 (aarch64 native) | open | open | untested | untested | achieved | [@crazz](https://github.com/crazz) |
 | V0000.06.12K.N1213 (55A56FEVS, FR) | NT72671D | untested | untested | untested | untested | untested | [@Bakanda07](https://github.com/Bakanda07) |
 <!-- INVENTORY:END -->

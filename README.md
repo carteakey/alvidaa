@@ -2,7 +2,7 @@
 
 ![alvidaa native launcher, live on a Hisense VIDAA TV — minimal dark-glass redesign with Nordic Fjord backdrop, studio device art, and clock, captured from the TV itself](docs/img/launcher-home.png)
 
-**[Docs site](https://carteakey.github.io/alvidaa/)** · **[Latest release (`v4.0`)](https://github.com/carteakey/alvidaa/releases/tag/v4.0)** · **[Tested models (<!-- COUNT:BUILDS -->45<!-- /COUNT:BUILDS --> builds / <!-- COUNT:GUIDES -->44<!-- /COUNT:GUIDES --> guides)](#tested-models)** · **[Security & disclosure](SECURITY.md)** · **[Publication policy](docs/DISCLOSURE.md)**
+**[Docs site](https://carteakey.github.io/alvidaa/)** · **[Latest release (`v4.0`)](https://github.com/carteakey/alvidaa/releases/tag/v4.0)** · **[Tested models (<!-- COUNT:BUILDS -->47<!-- /COUNT:BUILDS --> builds / <!-- COUNT:GUIDES -->46<!-- /COUNT:GUIDES --> guides)](#tested-models)** · **[Security & disclosure](SECURITY.md)** · **[Publication policy](docs/DISCLOSURE.md)**
 
 Every Hisense **VIDAA** TV boots to sponsored tiles and recommendations — **alvidaa gives you the screen back** with a clock, live HDMI inputs, and your real apps. LAN-local, own-TV-only, and reversible (for VIDAA sets, not Android/Google TV).
 
@@ -159,7 +159,7 @@ Newer `09.09` / `09.60` / `09.62` builds use different paths (such as `basic/fet
 | `tools/vidaa-su/` | On-TV root daemon for a TV with neither SSH nor adb — one static armv7 binary, daemon and client in one ([guide](tools/vidaa-su/README.md)) |
 | `tools/homebrew/` | [VIDAA Homebrew Channel](tools/homebrew/README.md) — hash-verified app tiles, binaries & daemons (`homebrew.py`), unifying with Lane 4 `app.json` & `sdl2-vidaa` |
 | `tools/vidaa-adblocker/` | On-TV static Rust DNS filter (`127.0.0.1:53`) + merged ad/telemetry blocklist tooling ([guide](tools/vidaa-adblocker/README.md)) |
-| `docs/models/<Model>/<FW>/` | **<!-- COUNT:GUIDES -->44<!-- /COUNT:GUIDES --> model- and firmware-specific guides**, evidence, and modding notes |
+| `docs/models/<Model>/<FW>/` | **<!-- COUNT:GUIDES -->46<!-- /COUNT:GUIDES --> model- and firmware-specific guides**, evidence, and modding notes |
 | `docs/research/` | `inventory.json`, `exploits.json`, [TESTED-MODELS.md](docs/research/TESTED-MODELS.md), [EXPLOITS.md](docs/research/EXPLOITS.md), and the patched-firmware playbook |
 | `docs/launcher/` | Deployment guides, lane architecture ([LANES.md](docs/launcher/LANES.md)), and Android launcher comparisons |
 | `docs/project/` | [STORY.md](docs/project/STORY.md) and the AI prompt ladder ([HACK-YOUR-OWN.md](docs/project/HACK-YOUR-OWN.md)) |
@@ -177,7 +177,7 @@ Compact scan — model / firmware / launcher / root / reporter. The full table w
 | 50A51HUV | 09.01O.P0813 | working | achieved | [@carteakey](https://github.com/carteakey) |
 | 55S7NEVS | 09.60X.Q0609 (2026-06) | untested | achieved | [u/possibly_matt](https://reddit.com/user/possibly_matt) |
 | 55A60LEVS | 09.60V.Q0612 (2026-07 EU_A) | untested | blocked | [u/Affectionate-End-601](https://reddit.com/user/Affectionate-End-601) |
-| 43A60LEVS | 09.60V.Q0612 (2026-07) | working | untested | [u/Wing-Tsit-Chong](https://reddit.com/user/Wing-Tsit-Chong), unit owner |
+| 43A60LEVS | 09.60V.Q0612 (2026-07) | untested | untested | [u/Wing-Tsit-Chong](https://reddit.com/user/Wing-Tsit-Chong) |
 | ? | 09.60V.Q0612 (build date unconfirmed) | untested | untested | [u/____dls](https://reddit.com/user/____dls) |
 | 65U8HAU | V0000.06.29X.P0813 (AU) | working | blocked | [@MewX](https://github.com/MewX) |
 | 65U7H | V0000.06.29X.P0813 (IN) | untested | blocked | [u/pavanjadhaw](https://reddit.com/user/pavanjadhaw) |
@@ -216,7 +216,9 @@ Compact scan — model / firmware / launcher / root / reporter. The full table w
 | 55U77SL | V0000.09.60B.Q0516 | working | achieved | [@Malifer1](https://github.com/Malifer1) |
 | VS1140FE2_0407 | V0000.09.09R.Q0107 | untested | achieved | [@jasimancas](https://github.com/jasimancas) |
 | 43Q60QUV | V0000.09.60L.Q0623 (43Q60QUV) | working | achieved | [@lhenr1que](https://github.com/lhenr1que) |
+| 55M650ME | V0000.09.09C.P0930 (55M650ME) | working | achieved | [@Ni8](https://github.com/Ni8) |
 | 43E70QEVS | V0000.09.60W.Q0612 (43E70QEVS) | working | untested | [@SayanthD](https://github.com/SayanthD) |
+| 55M650ME | V0000.09.62Q.Q1012 | working | achieved | [@Ni8](https://github.com/Ni8) |
 | 55U70QEVS | V0000.09.60I.Q0804 (55U70QEVS) | working | achieved | [@crazz](https://github.com/crazz) |
 | 55A56FEVS | V0000.06.12K.N1213 | blocked | untested | [@Bakanda07](https://github.com/Bakanda07) |
 <!-- INVENTORY:END -->

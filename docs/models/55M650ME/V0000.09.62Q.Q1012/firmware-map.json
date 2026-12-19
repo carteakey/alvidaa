@@ -1,0 +1,441 @@
+{
+  "schema": 1,
+  "model": "55M650ME",
+  "firmware": "V0000.09.62Q.Q1012",
+  "device": "192.168.31.107",
+  "dumped": "2026-12-17",
+  "method": "raw dd over the reverse root channel, one partition at a time; every partition re-read out of the finished image and compared hash by hash; the image hash is in the sidecar .sha256 file",
+  "total_bytes": 3875669504,
+  "partition_count": 42,
+  "image_sha256": "e9e36e18cdbafabd0a3934c40261c5ed7cb84c3a4df8ed4f70c076d66c537578",
+  "note": "Reads only. The raw-emmc never-touch rule refuses writes to these devices; nothing here is written back.",
+  "partitions": [
+    {
+      "dev": "mmcblk0p1",
+      "bytes": 8388608,
+      "sha256": "10b2b6fa099fcea7335de36e5fb8f16311309b3173a660b3308e2a75cd294cc2",
+      "fs": "data",
+      "mount": null,
+      "dm_view": null,
+      "rw": false,
+      "start_sector": 4096
+    },
+    {
+      "dev": "mmcblk0p2",
+      "bytes": 6291456,
+      "sha256": "5b47e06e6ba5ac470e419a9340fafffa804e05af5d419ed2bd49f533d8052aad",
+      "fs": "data",
+      "mount": null,
+      "dm_view": null,
+      "rw": false,
+      "start_sector": 20480
+    },
+    {
+      "dev": "mmcblk0p3",
+      "bytes": 8388608,
+      "sha256": "1384eda6cd79a54511c287ede93b3104990b3f10be81543a24e55531d7e390f5",
+      "fs": "data",
+      "mount": null,
+      "dm_view": null,
+      "rw": false,
+      "start_sector": 32768
+    },
+    {
+      "dev": "mmcblk0p4",
+      "bytes": 512,
+      "sha256": "e16132d8d1a28caf8d11175eb3245abe23cfbd34c5808d1d4d2ecf07cf715d44",
+      "fs": "data",
+      "mount": null,
+      "dm_view": null,
+      "rw": false,
+      "start_sector": 49152
+    },
+    {
+      "dev": "mmcblk0p5",
+      "bytes": 16777216,
+      "sha256": "1b6d711238ce952e6a1cc409b57f31eb86bf31caf71c2e989e2fd65a11fd4340",
+      "fs": "u-boot legacy uImage",
+      "mount": null,
+      "dm_view": null,
+      "rw": false,
+      "start_sector": 49153
+    },
+    {
+      "dev": "mmcblk0p6",
+      "bytes": 16777216,
+      "sha256": "ac053e091e7a1b623713dd6f1bd005b5aeba5d4e5be727788124246e6c054fc8",
+      "fs": "u-boot legacy uImage",
+      "mount": null,
+      "dm_view": null,
+      "rw": false,
+      "start_sector": 81921
+    },
+    {
+      "dev": "mmcblk0p7",
+      "bytes": 6291456,
+      "sha256": "4fe9269c2d881afd10433b2e45fda2f2483061a1118dc3854f4dee1e2f984afb",
+      "fs": "data",
+      "mount": null,
+      "dm_view": null,
+      "rw": false,
+      "start_sector": 114689
+    },
+    {
+      "dev": "mmcblk0p8",
+      "bytes": 6291456,
+      "sha256": "d4120ab9d2930441fee3b17014d59e167acaa6ee99db9880a1a1277a4dc5fe81",
+      "fs": "data",
+      "mount": null,
+      "dm_view": null,
+      "rw": false,
+      "start_sector": 126977
+    },
+    {
+      "dev": "mmcblk0p9",
+      "bytes": 1048576,
+      "sha256": "a1c3c1e0581b498ad495a13945ab71f90360d72090706087bf68704cb399cde7",
+      "fs": "Device Tree Blob version 17",
+      "mount": null,
+      "dm_view": null,
+      "rw": false,
+      "start_sector": 139265
+    },
+    {
+      "dev": "mmcblk0p10",
+      "bytes": 1048576,
+      "sha256": "22ac5ca77f7a765e54568cc24a3e58f555a3922551547c791bfb6923fc6291fc",
+      "fs": "data",
+      "mount": null,
+      "dm_view": null,
+      "rw": false,
+      "start_sector": 141313
+    },
+    {
+      "dev": "mmcblk0p11",
+      "bytes": 262144,
+      "sha256": "a1bb85d737e43f9cc9a917a4530dbb4ccb1539fd3b200f08b5accd64c50635fa",
+      "fs": "data",
+      "mount": null,
+      "dm_view": null,
+      "rw": false,
+      "start_sector": 143361
+    },
+    {
+      "dev": "mmcblk0p12",
+      "bytes": 262144,
+      "sha256": "8914406f32e68b17e7b7e30fc9d73643c2d910b6ed9537068f4b3692a860b245",
+      "fs": "data",
+      "mount": null,
+      "dm_view": null,
+      "rw": false,
+      "start_sector": 143873
+    },
+    {
+      "dev": "mmcblk0p13",
+      "bytes": 1048576,
+      "sha256": "30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58",
+      "fs": "data",
+      "mount": null,
+      "dm_view": null,
+      "rw": false,
+      "start_sector": 144385
+    },
+    {
+      "dev": "mmcblk0p14",
+      "bytes": 1048576,
+      "sha256": "30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58",
+      "fs": "data",
+      "mount": null,
+      "dm_view": null,
+      "rw": false,
+      "start_sector": 146433
+    },
+    {
+      "dev": "mmcblk0p15",
+      "bytes": 65536,
+      "sha256": "c73f0e4acd30d5eaff936233ec91d3241591fbab1fa7a92cd39a8a1c480c85e5",
+      "fs": "data",
+      "mount": null,
+      "dm_view": null,
+      "rw": false,
+      "start_sector": 148481
+    },
+    {
+      "dev": "mmcblk0p16",
+      "bytes": 65536,
+      "sha256": "7f10b601a0e236c494720ab204b2d63016f19e1b8c70d1b89e18bcad260b89e5",
+      "fs": "data",
+      "mount": null,
+      "dm_view": null,
+      "rw": false,
+      "start_sector": 148609
+    },
+    {
+      "dev": "mmcblk0p17",
+      "bytes": 20971520,
+      "sha256": "21aad375f24fb36d9007d160d153e1e1536372bf2922efe9db77c5abccba4bb4",
+      "fs": "Linux rev 1.0 ext4 filesystem data",
+      "mount": "/certificate",
+      "dm_view": null,
+      "rw": true,
+      "start_sector": 148737
+    },
+    {
+      "dev": "mmcblk0p18",
+      "bytes": 8388608,
+      "sha256": "2daeb1f36095b44b318410b3f4e8b5d989dcc7bb023d1426c492dab0a3053e74",
+      "fs": "data",
+      "mount": null,
+      "dm_view": null,
+      "rw": false,
+      "start_sector": 189697
+    },
+    {
+      "dev": "mmcblk0p19",
+      "bytes": 37748736,
+      "sha256": "bb2d4ec6c08e891d1730026fd14f0e88f2c1575ee906c834dd99c9f0de921b88",
+      "fs": "Squashfs filesystem",
+      "mount": null,
+      "dm_view": "dm-0 system",
+      "rw": false,
+      "start_sector": 206081
+    },
+    {
+      "dev": "mmcblk0p20",
+      "bytes": 37748736,
+      "sha256": "080bd81db69128be6471405b6206aa35a2cada553878921c4c12fb005fee754e",
+      "fs": "Squashfs filesystem",
+      "mount": "/",
+      "dm_view": "dm-0 system",
+      "rw": false,
+      "start_sector": 279809
+    },
+    {
+      "dev": "mmcblk0p21",
+      "bytes": 41943040,
+      "sha256": "9fe310eefc5a838094b970818058f7aedf458e27985c40a63d34c09238fddfed",
+      "fs": "Linux rev 1.0 ext4 filesystem data",
+      "mount": "/vendor/lib/utopia",
+      "dm_view": "dm-5 utopia",
+      "rw": false,
+      "start_sector": 353537
+    },
+    {
+      "dev": "mmcblk0p22",
+      "bytes": 125829120,
+      "sha256": "fddd8032bd65eb04f9741ae25f45d8cbb4e216d31d852525799a2fea3e66e67c",
+      "fs": "Linux rev 1.0 ext4 filesystem data",
+      "mount": "/vendor/lib",
+      "dm_view": "dm-2 lib",
+      "rw": false,
+      "start_sector": 435457
+    },
+    {
+      "dev": "mmcblk0p23",
+      "bytes": 99614720,
+      "sha256": "6cded1ebb920eb7161858f13ddfb8ce20754729da57d10aef40e14aafdddc96d",
+      "fs": "Linux rev 1.0 ext4 filesystem data",
+      "mount": "/application",
+      "dm_view": "dm-3 application",
+      "rw": false,
+      "start_sector": 681217
+    },
+    {
+      "dev": "mmcblk0p24",
+      "bytes": 136314880,
+      "sha256": "13acac6b0f60351ad98ad77005690f2709e9e7c192cda0e91ea65511be9f145d",
+      "fs": "Squashfs filesystem",
+      "mount": "/3rd",
+      "dm_view": "dm-1 3rd",
+      "rw": false,
+      "start_sector": 875777
+    },
+    {
+      "dev": "mmcblk0p25",
+      "bytes": 1048576,
+      "sha256": "30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58",
+      "fs": "data",
+      "mount": null,
+      "dm_view": null,
+      "rw": false,
+      "start_sector": 1142017
+    },
+    {
+      "dev": "mmcblk0p26",
+      "bytes": 20971520,
+      "sha256": "362d47ebcf2dd25d50c577f3a263a1b0dc8fef580adee323b5a8946f5e51938a",
+      "fs": "Linux rev 1.0 ext4 filesystem data",
+      "mount": "/config",
+      "dm_view": null,
+      "rw": false,
+      "start_sector": 1144065
+    },
+    {
+      "dev": "mmcblk0p27",
+      "bytes": 85983232,
+      "sha256": "ca64ecc7c88fdd0ddb36be88010456ecd3c6261688b0742f5f0b48e5af49ef5e",
+      "fs": "Linux rev 1.0 ext4 filesystem data",
+      "mount": "/data",
+      "dm_view": null,
+      "rw": true,
+      "start_sector": 1185025
+    },
+    {
+      "dev": "mmcblk0p28",
+      "bytes": 89128960,
+      "sha256": "faaf69585d37498bf23a193b44813096bc896e5fbe4dbfacdc400f409d4b6cf7",
+      "fs": "Linux rev 1.0 ext4 filesystem data",
+      "mount": "/cache",
+      "dm_view": null,
+      "rw": true,
+      "start_sector": 1352961
+    },
+    {
+      "dev": "mmcblk0p29",
+      "bytes": 262144,
+      "sha256": "064667aae10401b8651f200688345a8b571823c14501f6a625e7fae39fff1a44",
+      "fs": "data",
+      "mount": null,
+      "dm_view": null,
+      "rw": false,
+      "start_sector": 1527041
+    },
+    {
+      "dev": "mmcblk0p30",
+      "bytes": 262144,
+      "sha256": "9fa4d9ff15ad59e8d36ff8a966b84083f874f8b849977bb5aa093c042806a6d2",
+      "fs": "data",
+      "mount": null,
+      "dm_view": null,
+      "rw": false,
+      "start_sector": 1527553
+    },
+    {
+      "dev": "mmcblk0p31",
+      "bytes": 8388608,
+      "sha256": "2daeb1f36095b44b318410b3f4e8b5d989dcc7bb023d1426c492dab0a3053e74",
+      "fs": "data",
+      "mount": null,
+      "dm_view": null,
+      "rw": false,
+      "start_sector": 1528065
+    },
+    {
+      "dev": "mmcblk0p32",
+      "bytes": 1024,
+      "sha256": "5f70bf18a086007016e948b04aed3b82103a36bea41755b6cddfaf10ace3c6ef",
+      "fs": "data",
+      "mount": null,
+      "dm_view": null,
+      "rw": false,
+      "start_sector": 1544449
+    },
+    {
+      "dev": "mmcblk0p33",
+      "bytes": 8388608,
+      "sha256": "2d526f80bfbe3f53efbd8e0ffded966e359acefbb222ea98c33a5d1c1895a165",
+      "fs": "Linux rev 1.0 ext4 filesystem data",
+      "mount": "/hidata/critical",
+      "dm_view": null,
+      "rw": false,
+      "start_sector": 1544451
+    },
+    {
+      "dev": "mmcblk0p34",
+      "bytes": 8388608,
+      "sha256": "62bb1bc61f4051c72ffba00bea7825f47bba0b2f38d6ab0a472566be6b5451c0",
+      "fs": "Linux rev 1.0 ext4 filesystem data",
+      "mount": "/hidata/factory",
+      "dm_view": null,
+      "rw": false,
+      "start_sector": 1560835
+    },
+    {
+      "dev": "mmcblk0p35",
+      "bytes": 16777216,
+      "sha256": "4616ccc40c09b8fc2847b3822709d7071ac09957a1b66b079faae14e5096f2f5",
+      "fs": "Linux rev 1.0 ext4 filesystem data",
+      "mount": "/var/tvservice",
+      "dm_view": null,
+      "rw": true,
+      "start_sector": 1577219
+    },
+    {
+      "dev": "mmcblk0p36",
+      "bytes": 31457280,
+      "sha256": "fe45c839b8303b294fc6fd5d98fe4079eac017b0037db050b1ed36efcefd7c85",
+      "fs": "Linux rev 1.0 ext4 filesystem data",
+      "mount": "/hidata/model",
+      "dm_view": null,
+      "rw": false,
+      "start_sector": 1609987
+    },
+    {
+      "dev": "mmcblk0p37",
+      "bytes": 251658240,
+      "sha256": "95c19abc119a79ad268ab25268b3a685f8cccb9bad758e8bbf612319e103fded",
+      "fs": "Linux rev 1.0 ext4 filesystem data",
+      "mount": "/usr/local",
+      "dm_view": "dm-4 local",
+      "rw": false,
+      "start_sector": 1671427
+    },
+    {
+      "dev": "mmcblk0p38",
+      "bytes": 681574400,
+      "sha256": "63bcac3337e443e3c5b700192a5a8d4cd3de90e8de7def2b9c4cd90fba6fca0f",
+      "fs": "Linux rev 1.0 ext4 filesystem data",
+      "mount": "/opt",
+      "dm_view": "dm-6 opt",
+      "rw": false,
+      "start_sector": 2162947
+    },
+    {
+      "dev": "mmcblk0p39",
+      "bytes": 356515840,
+      "sha256": "505abfee6386898918fa82d753e1d41e0fc56dc05ec315fc1ef209f606a4d4f2",
+      "fs": "Linux rev 1.0 ext4 filesystem data",
+      "mount": "/var/local",
+      "dm_view": null,
+      "rw": true,
+      "start_sector": 3494147
+    },
+    {
+      "dev": "mmcblk0p40",
+      "bytes": 157286400,
+      "sha256": "ee1599044efb99e172ec297721419fde9650655760ee61a15d7dba0fa537f712",
+      "fs": "Linux rev 1.0 ext4 filesystem data",
+      "mount": "/serialdata",
+      "dm_view": null,
+      "rw": false,
+      "start_sector": 4190467
+    },
+    {
+      "dev": "mmcblk0p41",
+      "bytes": 629145600,
+      "sha256": "a38a99283599145eebf14be3ee75907e24464ab8cbaa4cee27de377e57e3609a",
+      "fs": "Linux rev 1.0 ext4 filesystem data",
+      "mount": "/APPS",
+      "dm_view": null,
+      "rw": true,
+      "start_sector": 4497667
+    },
+    {
+      "dev": "mmcblk0p42",
+      "bytes": 943718400,
+      "sha256": "90778ff4410c91aab5cd8a48c8519bc3a63df114d354ff8f82715b1d6ae6d2f4",
+      "fs": "Linux rev 1.0 ext4 filesystem data",
+      "mount": "/OAD",
+      "dm_view": null,
+      "rw": true,
+      "start_sector": 5726467
+    }
+  ],
+  "layout": {
+    "sector_size": 512,
+    "device_sectors": 7733248,
+    "device_bytes": 3959422976,
+    "first_partition_sector": 4096,
+    "note": "The eMMC partition table is contiguous: every partition starts where the previous one ends. p1 (start 4096) and p42 (start 5726467) were read from /sys/block/mmcblk0/mmcblk0p*/start on the unit; the rest are derived from the contiguous layout. The dump has NO partition table: the first 4096 sectors (2 MiB, the MBR/GPT) are not in any partition image, so a restored image must never be written over them."
+  }
+}

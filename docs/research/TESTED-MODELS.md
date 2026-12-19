@@ -19,10 +19,10 @@ builds.
 <!-- INVENTORY:START -->
 | Model | Region | SoC | VIDAA OS | Firmware | `transport_protocol` | Browser | Launcher | DirectFB | Root chain | Tested by |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 50A51HUV | US/CAN | MTK9602 | U09.01 | 09.01O.P0813 | 3290 | Chromium 111 "odin" | working | working | achieved | [@carteakey](https://github.com/carteakey) |
+| 50A51HUV | US/CAN | MTK9602 | U09.01 | 09.01O.P0813 | 3290 | Chromium 111 "odin" | working | untested | achieved | [@carteakey](https://github.com/carteakey) |
 | 55S7NEVS (MT9618 unit; S7N board family — same build covers 55U75LEVS / 65S7NAVS / 75S7NAVS) | EU | MTK9618 | U09.60 | 09.60X.Q0609 (2026-06) | ? | Chromium 111 | untested | untested | achieved | [u/possibly_matt](https://reddit.com/user/possibly_matt) |
 | 55A60LEVS | EU_A | MTK9603 | 9.0 | 09.60V.Q0612 (2026-07 EU_A) | 3290 | Chromium 111.5563.5.1 | untested | untested | blocked | [u/Affectionate-End-601](https://reddit.com/user/Affectionate-End-601) |
-| 43A60LEVS | EU_A (ITA) | MTK9603 | U09.60 | 09.60V.Q0612 (2026-07) | 3290 | Chromium 111 (armv7l; UA SurfMaster/7.1.10) | working | untested | untested | [u/Wing-Tsit-Chong](https://reddit.com/user/Wing-Tsit-Chong), unit owner |
+| 43A60LEVS | EU | MTK9603 | 9.0 | 09.60V.Q0612 (2026-07) | 3290 | Chromium 111 "Odin" (111.5563.x) | untested | untested | untested | [u/Wing-Tsit-Chong](https://reddit.com/user/Wing-Tsit-Chong) |
 | ? | ? | MTK9603 | 9.0 | 09.60V.Q0612 (build date unconfirmed) | ? | ? | untested | untested | untested | [u/____dls](https://reddit.com/user/____dls) |
 | 65U8HAU (65E83GAVT, serial type 65U8H / intl 65U8HQ) | AU (EM_C / AUS, SSDP region 0) | MTK9900 (aarch64) | U06.29 | V0000.06.29X.P0813 (AU) | 3160 | Chrome 88.0.4324.182 (Linux aarch64, Odin) | working | untested | blocked | [@MewX](https://github.com/MewX) |
 | 65U7H (board 65A65GAVT) | India (EM_C, countryID IND) | MTK9900 (aarch64) | U06.29 | V0000.06.29X.P0813 (IN) | 3160 | Chrome 88.0.4324.182 (Linux aarch64, Odin) | untested | untested | blocked | [u/pavanjadhaw](https://reddit.com/user/pavanjadhaw) |
@@ -31,7 +31,7 @@ builds.
 | 75UR9S | EU (Czech Republic) | MT9655 (32-bit ARM userland) | U09.0 | V0000.09.60W.Q0624 | untested | untested | untested | untested | achieved | [@EvzenP](https://github.com/EvzenP) |
 | 43E7DS (43Q60SEVS_02, serial type 43E7SE) | EU_A (DEU); EU_A (ITA) | MTK9603 | U09.60 | 09.60W.Q0612 | ? | Chromium 111 "odin" (multi-shell UAs: WebExplorer/1.2.8, SurfMaster/7.0.0, Weblayer, NetSurfer) | working | untested | achieved | [@ryjr2ddznn-lab](https://github.com/ryjr2ddznn-lab), [@mattiacolombomc](https://github.com/mattiacolombomc) |
 | 50A6Q (50A60QXVT) | UAE / intl (SSDP region 4) | NT72690 (Novatek; aarch64 kernel, armhf ELF32 userland) | U09.61 | V0000.09.61B.Q0721 | 3290 | Odin Chromium 111.5563.5.1 (aarch64) | untested | untested | achieved | [@aadnaane](https://github.com/aadnaane) |
-| 55A7KAU (internal 55U66GAVT) | AU (AUS; GetCountryCode AUS, SSDP region 6) | MTK9602 | U09.09 | V0000.09.09O.P1015 | 3290 | Chromium 111 "odin" | working | working | achieved | [@JacksonDCollins](https://github.com/JacksonDCollins) |
+| 55A7KAU (internal 55U66GAVT) | AU (AUS; GetCountryCode AUS, SSDP region 6) | MTK9602 | U09.09 | V0000.09.09O.P1015 | 3290 | Chromium 111 "odin" | working | untested | achieved | [@JacksonDCollins](https://github.com/JacksonDCollins) |
 | 75U8QTUK | UK (GBR; internal region EU_A) | MTK9655 (aarch64 kernel; 32-bit ARM userland confirmed on-device: phoenix worker process.arch=arm, 2026-11-06) | U09.60 | V0000.09.60I.Q0813 (UK) | not-exposed-over-SSDP (dd.xml stub on :3366; SSDP modelName reports 75U8QE; pairing handled by Sidee, profile 'modern') | Chromium 111 "WebViewer/1.2.1" (odin, aarch64 UA) | working | untested | achieved | [@kingpandacc](https://github.com/kingpandacc) |
 | 43A5LE (internal 43A60LEVS_0002) | EU_A (ITA) | MTK9603 | U09.60 | V0000.09.60A.Q0707 | ? | Chromium 111 (armv7l; UA SurfMaster/3.0.1) | working | untested | untested | [@antmagl](https://github.com/antmagl) |
 | 43A5FE | EU | MTK9602 | U07.51 | V0010.09.09A.P0930 | 3290 | Chromium 111 "odin" | working | untested | achieved | [@gitgost-sa2](https://github.com/gitgost-sa2) |
@@ -51,7 +51,7 @@ builds.
 | 55U65QEVS (retail 55U7QTUK; serial type 55U6QE) | EU_A (Great Britain) | MTK9618 (aarch64 kernel 5.4.302, 32-bit ARM userland; mt5879) | U09.60 | V0000.09.60A.Q0602 (55U65QEVS) | untested (SSDP silent in recon; 36669/7000 answer) | Chromium 111 "odin" (WebExplorer/5.2.1) | working | untested | achieved | [@gwerneckp](https://github.com/gwerneckp) |
 | 65U7NQTUK | UK | unknown | U09.61 | 09.61B.Q0704 | unknown | unknown | blocked | untested | untested | [@ponciusz](https://github.com/ponciusz) |
 | 65U70QEVS (65U7QE) | EU_A (ESP) | MT9655 (aarch64 native — unlike 100U7Q which is 32-bit ARM) | U09.60 | V0000.09.60I.Q0804 | 3290 | Chromium 111.0.0.0 "Odin" (aarch64) | working | untested | achieved | [@jasimancas](https://github.com/jasimancas) |
-| 100U7SAU (SSDP modelName 100U7QE) | AU (EUEM AUS) | MT9655 (aarch64 kernel 5.15.180, aarch64 userland) | 9.05.00 | V02.09.50U.Q0311 | not exposed (stub dd.xml on :3366) | Chromium 111 (odin) | working | working | achieved | [@rtype-cpu](https://github.com/rtype-cpu) |
+| 100U7SAU (SSDP modelName 100U7QE) | AU (EUEM AUS) | MT9655 (aarch64 kernel 5.15.180, aarch64 userland) | 9.05.00 | V02.09.50U.Q0311 | not exposed (stub dd.xml on :3366) | Chromium 111 (odin) | working | untested | achieved | [@rtype-cpu](https://github.com/rtype-cpu) |
 | 55A6NV (platform model 55A60QUV) | BRA (Hisense_GetRegion AM; SSDP region 13) | MTK9603 | U09.60 | V0000.09.60L.Q0623 | 3290 | Chromium 111.5563.5.1 "Odin" (armv7l) | working | untested | achieved | [@TioLen](https://github.com/TioLen) |
 | 85U7SE | AU (owner-confirmed; AU presets in applist) | MTK9655 (MT5896 die, mt5877 family) | U09.62 | V0000.09.62M.Q0921 | not-exposed-over-SSDP | Chromium 111 "odin" WebViewer/3.0.0 (aarch64 UA, arm32 userland) | untested | untested | achieved | [@vsinh14](https://github.com/vsinh14) |
 | 65UR9S | ? | MT9655 (32-bit ARM userland) | U09.0 (from the 09.60 firmware generation; not read from the device) | V0000.09.60V.Q0618 | untested | Chromium 111 "WebViewer/7.0.15" (Cobalt, aarch64 UA) | untested | untested | achieved | unit owner |
@@ -61,7 +61,9 @@ builds.
 | 55U77SL (internal 55U73SEVS_26, serial type 55U7SE) | EU_B (RUS) | MTK9618 (mt5879; aarch64 kernel 5.4.302, armhf userland) | U09.60 | V0000.09.60B.Q0516 | ? | Chromium 111 "odin" (armv7l; UA PageReader/5.2.1) | working | untested | achieved | [@Malifer1](https://github.com/Malifer1) |
 | VS1140FE2_0407 (Toshiba-Vestel, brand tve) | EU (tve) | Novatek NT72690 (aarch64 kernel, armhf userland) | U09.09 | V0000.09.09R.Q0107 | 2140 | Chromium (armv7l) | untested | untested | achieved | [@jasimancas](https://github.com/jasimancas) |
 | 43Q60QUV (retail 43Q6QV) | BRA / AM | MediaTek MTK9603 (opkg arch mtk9603; device tree mt5896 / mt5873, armv7l) | U09.60 | V0000.09.60L.Q0623 (43Q60QUV) | ? (SSDP M-SEARCH gave no response) | Chromium 111.5563.5.1 "Odin" (armv7l, UA VIDAA/9.0) | working | untested | achieved | [@lhenr1que](https://github.com/lhenr1que) |
+| 55M650ME | ? | MTK9602 (armv7l) | U09.09 | V0000.09.09C.P0930 (55M650ME) | ? | Chromium 111 "odin" (armv7l) | working | untested | achieved | [@Ni8](https://github.com/Ni8) |
 | 43E70QEVS (retail 43Q6Q) | IND / EM_C | MediaTek MTK9603 | U09.60 | V0000.09.60W.Q0612 (43E70QEVS) | 3290 | Chromium 111.5563.5.1 "Odin" (armv7l, UA VIDAA/9.0) | working | untested | untested | [@SayanthD](https://github.com/SayanthD) |
+| 55M650ME | ? | MTK9602 (armv7l) | U09.62 | V0000.09.62Q.Q1012 | ? | Chromium (cobalt) "odin" (armv7l), not re-read on this build | working | untested | achieved | [@Ni8](https://github.com/Ni8) |
 | 55U70QEVS (serial type 55U7QE) | EU_A (PRT) | MediaTek MTK9655 (aarch64 native) | U09.60 | V0000.09.60I.Q0804 (55U70QEVS) | not-exposed-over-SSDP (dd.xml stub on :3366) | Chromium 111.0.0.0 "WebExplorer/3.0.5" (aarch64) | working | untested | achieved | [@crazz](https://github.com/crazz) |
 | 55A56FEVS | FR | NT72671D | U06.12 | V0000.06.12K.N1213 | ? | ? | blocked | untested | untested | [@Bakanda07](https://github.com/Bakanda07) |
 <!-- INVENTORY:END -->
@@ -79,13 +81,9 @@ never hand-edit between the markers.
 **50A51HUV — 09.01O.P0813**
 - `launcher` **working** — Canvas lanes 1 and 2 plus the native lane 3 are live on this unit; lane 3 owner-confirmed 2026-11-09 with the Free My TV generic build.
 - `native_home` **working** — Free My TV generic build, owner-confirmed 2026-11-09; the Inputs/Settings/app-launch paths are not yet exercised (findings 13).
-- `directfb` **working** — Lane 4 verified on this unit as the second mtk9602-hisenseui profile (`models.json`); see docs/launcher/DIRECTFB-NATIVE-LAUNCHER.md and the 55A7KAU findings for the install/teardown path, which is the same supervisor.
 
 **55A60LEVS — 09.60V.Q0612 (2026-07 EU_A)**
 - `root` **blocked** — Blocked at the fileWrite gate: this build offers no write primitive for the fetcher/postinst chain. Community report, no model guide; validator and identity-gate shape in notes.
-
-**43A60LEVS — 09.60V.Q0612 (2026-07)**
-- `launcher` **working** — Owner-confirmed Lane 1 no-root Home installed and opened from the TV using the external Alvidaa server on the local network; the PC host must remain available. Root not tested by this report.
 
 **65U8HAU (65E83GAVT, serial type 65U8H / intl 65U8HQ) — V0000.06.29X.P0813 (AU)**
 - `launcher` **working** — Web UI + WebSocket + server-side install and Home-watcher bounce verified; the Appinfo.json self-install lane stays gated (see file_bridge_write).
@@ -131,7 +129,6 @@ never hand-edit between the markers.
 - `root` **achieved** — Boot-persistent PFM/eval chain running as uid 0 plus key-only SSH on 2222, verified 2026-11-06. The vendor PFM debug framework evals PFMCheck lines as root at boot; a 10 s re-plant loop and a 15 s firewall-strip loop counter the runtime watchdog that deletes the gate flag.
 
 **55A7KAU (internal 55U66GAVT) — V0000.09.09O.P1015**
-- `directfb` **working** — The most complete Lane 4 vetting in the repo: RAM trial, watchdog recovery, cold boot, app launch/return, short and deep STR standby, and uninstall all owner-verified on the standalone C++ supervisor. Profile `mtk9602-hisenseui`. See docs/models/55A7KAU/V0000.09.09O.P1015/findings/151-standalone-staging-requires-mktemp.md.
 - `root` **achieved** — Boot-persistent 2026-11-06: the re_sshd serviceList autostart re-arms dropbear at every cold boot with an offline re-arm path. Chain and evidence in docs/models/55A7KAU/V0000.09.09O.P1015/findings/02-root-ssh.md.
 
 **75U8QTUK — V0000.09.60I.Q0813 (UK)**
@@ -231,7 +228,6 @@ never hand-edit between the markers.
 - `pairing` **working** — modern profile via Sidee; an MQTT session kicks a concurrent Sidee session off the broker (one session per TV).
 - `launcher` **working** — Lane 2 verified 2026-11-25: alvidaa-home tile registered in launcher/allAppsInfo.txt and launched via ui_service/actions/launchapp after a VIDAA sweep; bridge served the page on 127.0.0.1:8770. Retired in favour of lane 3 the same day.
 - `native_home` **working** — alvidaa native Home via the operationui app.js /Launcher route component swap (candidate pinned to stock sha256 96dc95be6afd0d0f8d5806a8c54e14036ee59ca0a8dd84f68c70072875abb31c; candidate md5 e751bee542bcba88148283e6e600bc8a). Stock backup kept on-device (/var/local/app.js.stock-2026-11-25) and off-TV. Rollback = restore stock app.js + reboot. Owner-confirmed working 2026-11-25; survives reboot.
-- `directfb` **working** — Lane 4 `auto-systemui` trial takeover only: SystemUI replacement, GPU, remote, catalog, Netflix/YouTube launch and Home return, STR/focus logging, and reboot restore confirmed on a live contributor sweep. The persistent boot hook and native `app.json` sideloading under enforcing SELinux are still unproven here, so treat this as a trial result, not an install result. See docs/models/100U7SAU/V02.09.50U.Q0311/findings/01-lane4-directfb-launcher.md.
 - `root` **achieved** — Key-only SSH on 8009 with root uid 0; boot persistence via re_sshd BaseService in tv.vidaa.jsservice.basic/CHA/services + one serviceList.json autoStart entry; re-arms at every cold boot (ARMED attempt 1, two consecutive boots verified).
 
 **55A6NV (platform model 55A60QUV) — V0000.09.60L.Q0623**
@@ -290,6 +286,28 @@ never hand-edit between the markers.
 - `euladpp_untar` **untested** — Not tested on this unit.
 - `devtools_forge` **untested** — Not tested on this unit.
 - `root` **achieved** — basic/fetcher fetchFile writes as uid 314; /var/run/superwatch_socket (group 616) accepts uninstall/install from uid 314 and refuses uid 0; the IPK postinst runs as uid 0 (CapEff 000001ffffffffff). Channels: static ARMv7 Dropbear on 2222 (key-only) and Node/phoenix TCP shell on 8008. Persistence: resvc service in tv.vidaa.jsservice.basic/CHA/services re-arms 83/82 at every boot; observed across software reboots, not a mains cycle. Package Architecture must be mtk9603.
+
+**55M650ME — V0000.09.09C.P0930 (55M650ME)**
+- `pairing` **untested** — Not tested. The RemoteNow broker on :36669 enforces mTLS at the TLS layer - a self-signed client certificate is rejected with 'tlsv1 alert unknown CA' before MQTT CONNECT - and the genuine CN=VidaaAppAndroidV01 certificate from the official VIDAA app is not present in server/keys/. The file-bridge lane needs no pairing, so it was used instead.
+- `launcher` **working** — Working on the native lane (lane 3), which needs no pairing: the repo's own alvidaa variant is installed as the TV's main launcher and was seen rendering (clock, focused input name, device art, Apps/Settings/Launcher dock). Install -> rollback -> install all verified; rollback restores the stock bundle byte-for-byte (md5 e988dfe7...). The pairing-based lanes (1 and 2) still need the VIDAA app certificate, so they remain untested on this unit.
+- `native_home` **working** — Working. Installed over the SSH-free root channel (tools/launcher-host/root-channel.cjs --transport su), because this unit has no OpenSSH and no dropbear: the vidaa-su command lane carries the install. The variant pairing alvidaa x 55M650ME / V0000.09.09C.P0930 is now listed as verified. The Free My TV (U09.09 operation-ui) variant installs and passes the installer's frame check on this unit but renders only the input tile - no clock, no apps, no dock - so it is NOT listed as verified here. See the model guide.
+- `file_bridge_traversal` **open** — Verified: HiUtils_createRequest exists (it is invisible to the fingerprint page's Hisense_*/WebSDK_* enumeration - absence there is a probe blind spot, not a missing function). fileRead mode 6 with ../ reaches ../proc/version, ../etc/rc.d/rc.local (4189 bytes), ../sys/fs/selinux/enforce and ../proc/self/attr/current.
+- `file_bridge_write` **open** — Verified: fileWrite mode 6 with writedata to ../var/local/alvidaa-tvcheck-probe.txt returned ret:true/'success', read back 96 bytes byte-identical, and teardown (overwrite with empty content) was re-verified as 0 bytes. The bridge does NOT create parent directories: a write to ../var/local/<new-dir>/<file> returns ENOENT on the resolved path. No fileDelete/fileRename exists, so a written file can be emptied but not unlinked.
+- `identity_gate` **untested** — Not tested. Do not infer the gate result from the successful native file-bridge access on this unit.
+- `euladpp_untar` **untested** — Not tested; the intended root lane uses the stock rc.local / otaTest.sh hook, not the euladpp untar condition.
+- `devtools_forge` **untested** — Not tested.
+- `root` **achieved** — ACHIEVED and verified on the owner unit 2026-12-08. The stock rc.local runs /var/local/otaTest.sh as uid 0; the hook was staged through the mode-6 file bridge and ran after a power cycle (TV report: uptime 45.17 s, proof bytes 5211, root true). Over the channel: Uid 0 0 0 0, CapEff 0000003fffffffff, Seccomp 0, /bin/sh -> /openbox/bin/bash. Three channels: reverse /bin/sh over bash /dev/tcp to the owner host, a file-bridge command slot with a completion-token marker, and the vidaa-su daemon (static armv7 musl Rust) on TCP 2323, LAN-scoped. Persistence: the hook re-pins the resolver and re-applies the iptables rules at every boot, because iptables is RAM-only and the DHCP client rewrites resolv.conf. transport_protocol is still unread on this unit (its dd.xml carries no such field); pairing remains untested (mTLS, missing CN=VidaaAppAndroidV01 cert).
+
+**55M650ME — V0000.09.62Q.Q1012**
+- `pairing` **untested** — Still untested, unchanged from 09.09: the RemoteNow broker enforces mTLS and the CN=VidaaAppAndroidV01 certificate is not in server/keys/. The file-bridge and the native lanes are what this unit uses.
+- `launcher` **working** — Working on the native lane (lane 3), which needs no pairing. The candidate was rebuilt against the 09.62 stock bundle (the stock changed: 323599 B, md5 b4d0f0b8..., sha256 a51d5632...), installed as owner 305:909 mode 0640 - the ownership the 09.62 stock ships with - and the live app.js md5 is 5143901850acced5b2360a96d2e6e5b1. Install -> switch -> rollback all work through the launcher's own switch script; the stock backup on the TV holds the 09.62 stock, so a rollback lands on the running firmware. The pairing-based lanes (1 and 2) remain untested on this unit.
+- `native_home` **working** — Working. The Home renders the wallpaper, the clock, the input chip and the app band; the adapter asks the older app-service key first and falls back to the newer one, so one adapter serves both the 09.09 and the 09.62 generation and a downgraded TV keeps working. Apps list (17 tiles) and apps launch (owner-verified 2026-12-17 13:13). The Home's date line now uses the short month name (DEC, not DECEMBER) at the owner's request.
+- `file_bridge_traversal` **untested** — Not re-tested on this build. It was verified on 09.09 (fileRead mode 6 with ../ reaches ../proc/version, ../etc/rc.d/rc.local and ../sys/fs/selinux/enforce) and the update did not change the browser, but the traversal was not exercised after the update.
+- `file_bridge_write` **untested** — Not re-tested on this build. It was verified on 09.09 (fileWrite mode 6 under /var/local, read back byte-identical, teardown by overwriting with empty content); the bridge does not create parent directories and has no fileDelete/fileRename.
+- `identity_gate` **untested** — Not tested; do not infer the gate result from the native lane.
+- `euladpp_untar` **untested** — Not tested; the root lane on this unit is the stock rc.local hook, not the euladpp untar condition.
+- `devtools_forge` **untested** — Not tested, and the forge lane is not even open here: the engine process carries --remote_debugging_port=9666 and --webdriver_port=4445, but nothing listens on either and a connect to 127.0.0.1:9666 from the TV itself is refused.
+- `root` **achieved** — ACHIEVED and verified on the owner unit after the update, 2026-12-17 12:26 (uptime 179 s): the vidaa-su daemon (pid 926, static armv7 musl Rust) on 2323 (shell) and 2324 (adb-shaped command lane), the hardening loop (pid 940) and the boot hook (pid 941) all came back by themselves. The chain is unchanged from 09.09: /etc/rc.d/rc.local runs /var/local/otaTest.sh as uid 0. The daemon fails closed at boot while the network is still down and re-asserts the rules once it is up. Re-verified after a controlled reboot the same day (14:32): every lane came back by itself - the daemon, the adblocker, the hardening loop (exactly one), the firewall rules, the resolver pin and the Home.
 
 **55U70QEVS (serial type 55U7QE) — V0000.09.60I.Q0804 (55U70QEVS)**
 - `pairing` **working** — RemoteNow MQTT 36669, cert + token auth via owner's external Lane 1 server.
