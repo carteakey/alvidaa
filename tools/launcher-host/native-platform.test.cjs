@@ -16,7 +16,8 @@ function fixture() {
   };
   function emit(name) { for (const fn of listeners.get(name) || []) fn(); }
   const sdk = {
-    apc: { CMDMETHOD: { REMOTECONTROL: 'remote' }, start(arg) { calls.push(['apc', 'start', arg]); return 'started'; } },
+    apc: { CMDMETHOD: { REMOTECONTROL: 'remote', LAUNCHER_RECOMMEND: 'recommend' },
+      start(arg) { calls.push(['apc', 'start', arg]); return 'started'; } },
     message: {
       on(name, fn) {
         if (!listeners.has(name)) listeners.set(name, new Set());
@@ -30,8 +31,20 @@ function fixture() {
           calls.push([module, 'getData', key, arg]);
           if (state.notifyDuringRead) emit(APP_CHANGE);
           if (module === 'app-service') {
-            if (key === 'getAppInfoByAppId') return { result: state.restricted ? null : state.apps.find(a => String(a.appId) === arg.appId) };
+            if (key === 'getAppInfoByAppId' || key === 'getAppInfo') {
+              return { result: state.restricted ? null : state.apps.find(a => String(a.appId) === arg.appId) };
+            }
             if (state.failApps) throw new Error('not initialized');
+            // 09.62 dropped getCurrentShowApps for getAppList.
+            if (state.newGeneration) {
+              if (key === 'getCurrentShowApps') {
+                // A key the service does not know: some builds answer
+                // with an empty list instead of throwing.
+                if (state.oldKeyEmpty) return { result: [] };
+                throw new Error('unknown key getCurrentShowApps');
+              }
+              if (key === 'getAppList') return { result: state.apps };
+            }
             return { result: state.apps };
           }
           if (module === 'all-inputs') return { result: state.sources };
@@ -84,16 +97,23 @@ test('empty boot data becomes ready through bounded retry', () => {
   assert.equal(f.timers.size, 0);
 });
 
-test('retries stop, but a late init notification still recovers', () => {
+test('the retry settles to a slow poll, and a late init notification still recovers', () => {
   const f = fixture(); const apps = f.state.apps; f.state.apps = [];
   f.adapter.start();
   for (let i = 0; i < 6; i++) f.next();
   assert.equal(f.updates.length, 7);
-  assert.equal(f.timers.size, 0);
-  assert.equal(f.latest().retrying, false);
+  // The fast delay list is spent, but the retry does not give up: one slow
+  // poll is pending.  The Home reads "retrying" to tell an empty list from a
+  // TV that has not answered yet, so a slow boot must not leave it saying
+  // "the TV reports no apps" on a TV that has them (audit finding 6).
+  assert.equal(f.timers.size, 1);
+  assert.equal([...f.timers.values()][0].delay, 30000);
+  assert.equal(f.latest().retrying, true);
   assert.equal(f.latest().waiting, true);
   f.state.apps = apps; f.emit('o2n://sdk/init-finished'); f.next();
   assert.equal(f.latest().waiting, false);
+  // The notification cancels the pending poll: there is nothing left to retry.
+  assert.equal(f.timers.size, 0);
 });
 
 test('partial failure preserves last good apps while refreshing inputs', () => {
@@ -152,7 +172,9 @@ test('lazy-service notifications during reads cannot create an infinite retry lo
   const f = fixture(); f.state.notifyDuringRead = true; f.state.apps = [];
   f.adapter.start();
   for (let i = 0; i < 6; i++) f.next();
-  assert.equal(f.timers.size, 0);
+  // One slow poll is pending, and one only: the notification that arrives
+  // during the read must not add a refresh of its own - that is the loop.
+  assert.equal(f.timers.size, 1);
   assert.equal(f.updates.length, 7);
 });
 
@@ -173,6 +195,72 @@ test('uses vendor input IDs unchanged and opens complete native Settings', () =>
   assert.equal(f.calls.at(-1)[0], 'setting');
   assert.equal(f.calls.at(-1)[2], 'settings');
   assert.equal(f.calls.at(-1)[3].vk, 'T');
+});
+
+test('the 09.62 app list comes from getAppList when the old key is gone', () => {
+  const f = fixture(); f.state.newGeneration = true; f.adapter.start();
+  assert.equal(f.latest().apps.length, 1);
+  assert.equal(f.latest().apps[0].appName, 'Example');
+  assert.equal(f.latest().errors.length, 0);
+  assert.deepEqual(f.calls[0], ['app-service', 'getData', 'getCurrentShowApps', 'Launcher']);
+  assert.equal(f.calls[1][0], 'app-service');
+  assert.equal(f.calls[1][1], 'getData');
+  assert.equal(f.calls[1][2], 'getAppList');
+  // The argument is built inside the sandbox, so compare its fields.
+  assert.deepEqual(Object.assign({}, f.calls[1][3]), { sceneCode: 'launcher' });
+  f.adapter.stop();
+});
+
+test('the remove call follows the generation that answered the app list', () => {
+  const old = fixture(); old.adapter.start();
+  old.adapter.removeApp({ appId: '12', url: 'app://example' });
+  const oldCall = old.calls.at(-1);
+  assert.equal(oldCall[0], 'app-service'); assert.equal(oldCall[1], 'invoke');
+  assert.equal(oldCall[2], 'removeOneAppByLauncher');
+  assert.equal(oldCall[3].appId, '12');
+  const fresh = fixture(); fresh.state.newGeneration = true; fresh.adapter.start();
+  fresh.adapter.removeApp({ appId: '12', url: 'app://example' });
+  const freshCall = fresh.calls.at(-1);
+  assert.equal(freshCall[2], 'removeApp');
+  assert.equal(freshCall[3].appId, '12');
+  assert.equal(freshCall[3].url, 'app://example');
+  assert.equal(freshCall[3].from, 'launcher');
+});
+
+test('an empty answer from both keys is an empty list, not an error', () => {
+  const f = fixture(); f.state.newGeneration = true; f.state.apps = []; f.adapter.start();
+  assert.equal(f.latest().apps.length, 0);
+  assert.equal(f.latest().errors.length, 0);
+  assert.equal(f.latest().waiting, true);
+  f.adapter.stop();
+});
+
+test('the generation follows the service when the app list is empty', () => {
+  // A key the service does not know can answer with an empty list, so an
+  // empty list must not decide the generation on its own.
+  const f = fixture();
+  f.state.newGeneration = true; f.state.oldKeyEmpty = true; f.state.apps = [];
+  f.adapter.start();
+  f.adapter.openSettings();
+  const call = f.calls.at(-1);
+  assert.equal(call[0], 'setting');
+  assert.equal(call[2], 'settings');
+  assert.equal(call[3], undefined, '09.62 opens the settings without the virtual-key hint');
+  f.adapter.stop();
+});
+
+test('the 09.62 launch reads getAppInfo and starts with the launcher recommendation', () => {
+  const f = fixture(); f.state.newGeneration = true; f.adapter.start();
+  assert.equal(f.adapter.launchApp('12'), 'started');
+  const call = f.calls.at(-1);
+  assert.equal(call[0], 'apc');
+  assert.equal(call[2].appId, '12');
+  assert.equal(call[2].startMethod, 'recommend', 'the home tile starts with the launcher recommendation');
+  assert.equal(call[2].typeCode, '600002');
+  const read = f.calls.find(c => c[0] === 'app-service' && c[1] === 'getData' && c[2] === 'getAppInfo');
+  assert.ok(read, 'the record is read with getAppInfo on 09.62');
+  assert.equal(read[3].checkRange, 1);
+  assert.equal(read[3].url, '');
 });
 
 test('app launches re-resolve metadata and use APC without lock bypass flags', () => {

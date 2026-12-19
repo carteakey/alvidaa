@@ -96,6 +96,20 @@
       "mode": "0640",
       "channel": "CHB (current -> CHB); MTK9603; exact stock app.js hash shared with the documented 65A85QEVS U09.60A bundle",
       "supervisor": "stock-only secure_exec restart passed; no automatic respawn observed; root SSH is temporary for the current boot"
+    },
+    "55m650me": {
+      "name": "55M650ME / V0000.09.62Q.Q1012",
+      "app": "/APPS/pkgs/tv.vidaa.app.operationui/CHA/apps/launcher/js/app.js",
+      "state": "/var/local/alvidaa/native-home",
+      "switch": "switch-home-55m650me.sh",
+      "local_stock": "firmware/55m650me/operationui-new/apps/launcher/js/app.js",
+      "stock_md5": "b4d0f0b81f08790e26f6586a5ece5bce",
+      "stock_sha256": "a51d56327d8df64d66efaf487de7d50692e82998fb9c6dc28fbcf0735cfbb286",
+      "engine": "hisenseUI",
+      "owner": "305:909",
+      "mode": "0640",
+      "channel": "CHA (app package tv.vidaa.app.operationui; MTK9602 U09.62). The 09.09 firmware kept the bundle under /APPS/channelA/operation-ui and shipped it as 305:305 mode 0664.",
+      "supervisor": "APM restores on crash only; restart goes through secure_exec. The apm config on this build is application-config-eu-au.ini"
     }
   }
 }

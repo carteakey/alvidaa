@@ -22,7 +22,10 @@ function build(stockFile, output, expect, options) {
   // The curated 1920x1080 wallpapers are inlined as baseline JPEG data URIs
   // (falling back to the procedural PNG if absent) so the candidate stays one
   // self-contained offline file with live Backdrop switching in Home Settings.
-  const wallBundle = wallpaper.bundle();
+  // The pack without the default wallpaper in it: the builder inlines
+  // that wallpaper on its own, and shipping it twice cost a quarter of the
+  // bundle for one picture.
+  const wallBundle = wallpaper.bundleRef();
   let art = 'self.AlvidaaNativeWallpaper=' + JSON.stringify(wallpaper.dataUri()) + ';' +
     '\nself.AlvidaaNativeWallpapers=' + JSON.stringify(wallBundle) + ';';
   const inputArt = options && options.inputArt;

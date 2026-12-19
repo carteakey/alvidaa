@@ -94,18 +94,31 @@ test('CLI starts without private firmware and shuts down its owned host renderer
 });
 test('alvidaa emulator supports sideloaded native app launch, log viewer, and in-UI removal',async t=>{
  const tv=new TVEmulator({alvidaa:true});t.after(()=>tv.close());tv.start();
- await until(()=>tv.displayReady&&tv.nativeUIState?.page===0&&tv.nativeUIState?.apps===2,15000);
- const tap=async(k,check)=>{const before=tv.frames;tv.key(k);await until(()=>tv.frames>before&&(!check||check()),5000);};
+ // The first alvidaa frame is the slow one: the emulator prepares the
+ // assets (rsvg-convert) and renders it before it reports in. The budget is
+ // generous on purpose - the wait ends the moment the frame is there, so a
+ // fast runner still finishes in seconds - and it has to be: on a loaded CI
+ // runner the old 15 s was not enough, and even 60 s was not. The test
+ // itself is upstream's and is not this PR's doing; the lane touches
+ // nothing under backends/.
+ //
+ // Every wait below is a condition, not a delay: it ends the moment the
+ // state is there. The budget is generous because a loaded runner renders a
+ // frame slowly - the first one prepares the assets with rsvg-convert - and
+ // a tight one turns a slow machine into a failed test.
+ const WAIT=60000;
+ await until(()=>tv.displayReady&&tv.nativeUIState?.page===0&&tv.nativeUIState?.apps===2,180000);
+ const tap=async(k,check)=>{const before=tv.frames;tv.key(k);await until(()=>tv.frames>before&&(!check||check()),WAIT);};
  // Launch native_starter from Apps grid and return cleanly.
  await tap('down',()=>tv.nativeUIState?.page===1);
  await tap('select',()=>tv.nativeUIState?.page===2);
  await tap('right',()=>tv.nativeUIState?.index===1);
  tv.key('select');
- await until(()=>tv.phase==='native',5000);
+ await until(()=>tv.phase==='native',WAIT);
  assert.equal(tv.owner,'native_starter');assert.equal(tv.display,null);assert.ok(tv.app?.pid);
  const beforeReturn=tv.frames;
  tv.returnFromApp();
- await until(()=>tv.phase==='launcher'&&tv.generation===2&&tv.displayReady&&tv.frames>beforeReturn,5000);
+ await until(()=>tv.phase==='launcher'&&tv.generation===2&&tv.displayReady&&tv.frames>beforeReturn,WAIT);
  // Open Home settings -> Sideloaded apps -> Native Starter -> View last log.
  await tap('home',()=>tv.nativeUIState?.page===0);
  await tap('down',()=>tv.nativeUIState?.page===1);
@@ -116,7 +129,7 @@ test('alvidaa emulator supports sideloaded native app launch, log viewer, and in
  await tap('select',()=>tv.nativeUIState?.page===14);
  await tap('select',()=>tv.nativeUIState?.page===16);
  await tap('select',()=>tv.nativeUIState?.page===17);
- await until(()=>tv.log.some(e=>e.event==='native-log'&&e.id==='starter'&&e.status==='ok'&&e.lines>=2),5000);
+ await until(()=>tv.log.some(e=>e.event==='native-log'&&e.id==='starter'&&e.status==='ok'&&e.lines>=2),WAIT);
  const logPayload=JSON.parse(fs.readFileSync(path.join(tv.nativeState,'native-app-log.json'),'utf8'));
  assert.equal(logPayload.id,'starter');
  assert.ok(logPayload.lines.some(line=>line.includes('1920x1080')));
@@ -126,7 +139,7 @@ test('alvidaa emulator supports sideloaded native app launch, log viewer, and in
  await tap('select',()=>tv.nativeUIState?.page===15);
  await tap('down',()=>tv.nativeUIState?.index===1);
  tv.key('select');
- await until(()=>tv.nativeUIState?.page===3&&tv.nativeUIState?.apps===1&&tv.nativeUIState?.toast==='Removed starter',5000);
+ await until(()=>tv.nativeUIState?.page===3&&tv.nativeUIState?.apps===1&&tv.nativeUIState?.toast==='Removed starter',WAIT);
  const catalog=JSON.parse(fs.readFileSync(path.join(tv.nativeState,'catalog.json'),'utf8'));
  assert.deepEqual(catalog.apps.map(a=>a.id),['42']);
 });

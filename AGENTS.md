@@ -42,6 +42,8 @@ Two lanes share one TV:
 | `server/pair.py` | the 2024 pairing handshake (cert + dynamic credentials) |
 | `server/tv` | root one-shot/interactive wrapper over dropbear (PATH-fixed) |
 | `bridge/` | on-TV Go daemon: loopback HTTP + WS + local MQTT session (see `bridge/README.md`) |
+| `tools/alvidaa-tv/fix-app-network.sh` | the app-facing network repair: the resolver's **mode** is the fix for the *Network Error* in every app — the DHCP client creates `/var/local/etc/resolv.conf` 0640 and the app processes are not in that group, so Chromium read an empty DNS config |
+| `tools/launcher-host/native-tvos.js` | the tvOS-shaped Home variant (lane 3): the app band at the bottom (wide plates, moving down, ending in the *All Apps* and *Settings* doors), the inputs as a quiet chip line under it, a network indicator, no top menu bar |
 | `launcher/recon.html` | the probe page pattern (v1–v8 in git history) |
 | `launcher/hookinstall.html`, `hookcheck.html` | remote hook install/verify |
 | `docs/models/50A51HUV/09.01O.P0813/findings/01…09,11–12` and `docs/research/10-patched-firmware-playbook.md` | canonical record: bridge, privilege map, root primitive, SSH gauntlet, root summary, images, endpoints, patched firmware playbook, firmware notes, cobalt runtime & overlay traps |

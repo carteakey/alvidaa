@@ -56,6 +56,14 @@ The SVG silhouettes above remain vendored and tested for `device-art.cjs`
 compatibility; `native-alvidaa.js` only paints raster PNG/JPEG data URIs and
 falls back to scaled `div` shapes whenever `pngs` is absent.
 
+**The PNGs are palette-quantised** (64 colours, PNG8, 2026-12-09): 448KB of
+260×176 RGBA became 77KB, and the candidate bundle that carries them went
+from 1.29MB to 0.80MB. The tiles draw them at 156px and the chips at 52px,
+so the extra depth was never seen - the device screenshot confirms the same
+pixels on screen. `magick png.png -colors 64 -define png:color-type=3 PNG8:out.png`
+reproduces it, and Cobalt paints palette PNGs in `background-image` the same
+way it paints RGBA ones.
+
 ## Licence
 
 Lucide is ISC; `cast`, `monitor` and `tv` are derived from the Feather project
