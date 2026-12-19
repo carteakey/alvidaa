@@ -339,6 +339,26 @@ class HomebrewLifecycleTests(unittest.TestCase):
         self.assertTrue(un_purge["data_purged"])
         self.assertFalse(self.target.exists("/APPS/alvidaa/app-data/starter"))
 
+    def test_native_app_programs_stay_executable_without_host_mode_bits(self):
+        # Windows hosts report no execute bit on extracted files: a program that `exec` starts must keep its own.
+        src_dir = self.root / "wrapped"
+        (src_dir / "bin").mkdir(parents=True)
+        for rel, data in (
+            ("bin/start.sh", b"#!/bin/sh\nexec bin/game\n"),
+            ("bin/game", ARM_ELF_STUB),
+            ("bin/helper.sh", b"#!/bin/sh\n"),
+            ("data.bin", b"data"),
+            ("app.json", json.dumps({"schema": 1, "id": "wrapped", "name": "Wrapped",
+                                     "exec": "bin/start.sh"}).encode()),
+        ):
+            (src_dir / rel).write_bytes(data)
+            (src_dir / rel).chmod(0o644)
+        _summary, files = native_app_pkg.validate_native_app_dir(src_dir)
+        self.assertEqual({f["rel"]: f["mode"] for f in files}, {
+            "bin/start.sh": 0o755, "bin/game": 0o755, "bin/helper.sh": 0o755,
+            "data.bin": 0o644, "app.json": 0o644,
+        })
+
     def test_native_app_uninstall_refuses_a_directory_without_app_json(self):
         pkg = homebrew.find_package(self.catalog, "native-starter")
         src = self.root / "starter-src"

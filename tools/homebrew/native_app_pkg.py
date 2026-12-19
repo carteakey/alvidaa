@@ -443,6 +443,12 @@ def extract_native_app_package(source: Path, dest_dir: Path) -> Path:
     raise ValueError(f"No app.json found in {source}")
 
 
+def _looks_executable(path: Path) -> bool:
+    with path.open("rb") as f:
+        head = f.read(4)
+    return head == b"\x7fELF" or head[:2] == b"#!"
+
+
 def validate_native_app_dir(
     pkg_dir: Path,
     *,
@@ -577,7 +583,8 @@ def validate_native_app_dir(
             total_bytes += st.st_size
             if len(files) >= MAX_NATIVE_APP_FILES or total_bytes > MAX_NATIVE_APP_BYTES:
                 raise ValueError("Native app package exceeds file count or size limit")
-            is_exec = (rel == exec_norm) or bool(st.st_mode & 0o111)
+            # Windows keeps no execute bit, so also go by content: an `exec` start script may run another program.
+            is_exec = (rel == exec_norm) or bool(st.st_mode & 0o111) or _looks_executable(fp)
             files.append({
                 "rel": rel,
                 "src": fp,
