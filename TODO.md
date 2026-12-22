@@ -21,3 +21,21 @@ Rules that still apply: generated tables are never edited by hand (`./scripts/ch
   - Keep **Lane 1** (`server/vidaa_server.py` + `launcher/`) maintained as the permanent unrooted default.
   - Keep **Lane 2** (`bridge/`) scoped strictly to optional on-TV loopback MQTT/HTTP daemon and Homebrew host duties (retired as a launcher lane).
   - Keep **Lane 3** (`tools/launcher-host/`) in compatibility fallback (`Free My TV`, `deskbox-home`, `native-alvidaa`) until the multi-SoC Lane 4 archiving gates above close.
+
+- **The casting services are out** (owner, 2026-12-17): the screen casting sink
+  stays killed; the AirPlay bridge is killed on every pass, and APM's copy is
+  inert while the vendor's marker is there.
+
+## The root lane (`vidaa-su`) — still open
+
+- **The daemon died twice on 2026-12-16 with no trace in any log.** No SIGTERM,
+  no panic, nothing in `dmesg` — a kill from outside that has not been found
+  yet. Mitigated, not solved: the hardening loop restarts it within 30 s, and
+  the deploy takes a post-mortem snapshot when it finds the daemon gone.
+- **A panic in a lane thread takes that lane down for good.** The daemon has no
+  thread supervisor, so the state file would still say "awake" while nothing is
+  listening.
+- **The deploy's pins are a manual step.** A change to the hardening loop or a
+  service script needs `tools/alvidaa-tv/scripts/update-pins.sh` **and** a copy
+  of the new file into `~/alvidaa-recovery`; miss either and the deploy prints
+  "REFUSED: ... does not match the pin" and the TV keeps the old file.
