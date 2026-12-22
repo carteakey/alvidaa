@@ -108,7 +108,7 @@
       "testedSocs": [
         "MTK9655"
       ],
-      "version": "0.1.4",
+      "version": "0.1.5",
       "summary": "Live TV from a Silicondust HDHomeRun network tuner: channel list with what is on now, programme guide, subtitles, hardware decoding.",
       "project_url": "https://github.com/rtype-cpu/vidaa-hdhr",
       "install_url": "https://github.com/rtype-cpu/vidaa-hdhr#quick-start",
@@ -117,7 +117,7 @@
         "HDHomeRun on the same home network, with its channel scan done",
         "A PC with Python 3 for its installer (it checks the TV first: --check-only)"
       ],
-      "limitations": "Tested on one TV, 100U7SAU (MTK9655), with the Lane 3 native Home and a DVB-T HDHomeRun. Depends on MediaTek decoder, libmi and Mali parts of the firmware. Its tile also played from the Lane 4 launcher in a pre-v4.0 build; not tried on v4.0. The installer adds a Home tile and, if the TV has none, a small launcher service.",
+      "limitations": "Tested on one TV, 100U7SAU (MTK9655), with the Lane 3 native Home and a DVB-T HDHomeRun. Depends on MediaTek decoder, libmi and Mali parts of the firmware. Also played from the Lane 4 launcher (v4.0, and main with both picture modes). On v4.0, leaving it with Home ends the launcher when the TV's current input is HDMI4, fixed in main after v4.0 (#200). The installer adds a Home tile and, if the TV has none, a small launcher service.",
       "teardown": "Not removed by this tool: its own installer's --uninstall takes off what it installed."
     },
     {
