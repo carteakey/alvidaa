@@ -24,6 +24,7 @@
 | V0000.09.09O.P1015 (55A7KAU (internal 55U66GAVT), AU (AUS; GetCountryCode AUS, SSDP region 6)) | MTK9602 | working | untested | untested | untested | achieved | [@JacksonDCollins](https://github.com/JacksonDCollins) |
 | V0000.09.60I.Q0813 (UK) (75U8QTUK, UK (GBR; internal region EU_A)) | MTK9655 (aarch64 kernel; 32-bit ARM userland confirmed on-device: phoenix worker process.arch=arm, 2026-11-06) | open | open | untested | untested | achieved | [@kingpandacc](https://github.com/kingpandacc) |
 | V0000.09.60A.Q0707 (43A5LE (internal 43A60LEVS_0002), EU_A (ITA)) | MTK9603 | untested | gated | working | untested | untested | [@antmagl](https://github.com/antmagl) |
+| V0002.09.60A.Q0707 (43E7NQ, EU_A (ITA)) | ? | untested | working | untested | untested | untested | LO (unit owner) |
 | V0010.09.09A.P0930 (43A5FE, EU) | MTK9602 | open | open | closed | untested | achieved | [@gitgost-sa2](https://github.com/gitgost-sa2) |
 | V0000.09.09D.P1001 (UK) (55E7QTUK (internal 55E70QEVS_0002, serial type 55E7QE), UK (GBR; bridge region EU_A; SSDP blob region=0)) | MTK9603 | open | open | untested | n-a | achieved | [@damiennnnn](https://github.com/damiennnnn) |
 | V0000.09.01O.P0814 (32A35HUV, CAN) | MTK9602 | open | open | untested | untested | achieved | [@EmoFa](https://github.com/EmoFa) |
