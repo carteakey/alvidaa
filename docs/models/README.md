@@ -65,6 +65,7 @@ in the TV's system information and compare it character by character.
 New guides start from [_TEMPLATE.md](_TEMPLATE.md), which carries the
 fingerprint, the evidence labels and the required *What this guide includes
 and leaves out* section.
+| `50A6GV` | `V0015.09.01X.P0819` (VIDAA `U09.01`, US (MEX)) | MTK9602 | [root achieved](50A6GV/V0015.09.01X.P0819/README.md) — the [50A51HUV reference chain](50A51HUV/09.01O.P0813/README.md) replayed unchanged on a third MTK9602 board: bridge traversal open, `fileWrite` of `/var/local/otaTest.sh`, key-only dropbear on 2222 (busybox+dropbear cross-compiled from source with `zig cc`, three toolchain-side build fixes documented) | **verified** — `rc.local` → `otaTest.sh` boot hook proven after a real power cycle; hook removed and TV returned to stock root state after reporting | [README](50A6GV/V0015.09.01X.P0819/README.md) · [EVIDENCE](50A6GV/V0015.09.01X.P0819/EVIDENCE.md) · [MODDING](50A6GV/V0015.09.01X.P0819/MODDING.md) |
 
 This table is hand-maintained; the [tested-model matrix](../../README.md#tested-models)
 is generated from `inventory.json` and wins if the two disagree. `scripts/check.sh`

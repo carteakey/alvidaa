@@ -57,6 +57,7 @@
 | V0008.09.60U.Q0609 (32A4Q, EU_A) | NT72690 | untested | untested | untested | untested | untested | [@SiMo3373](https://github.com/SiMo3373) |
 | V0000.09.09C.P0930 (55M650ME) (55M650ME, ?) | MTK9602 (armv7l) | open | open | untested | untested | achieved | [@SGNight](https://github.com/SGNight) |
 | V0000.09.62Q.Q1012 (55M650ME, ?) | MTK9602 (armv7l) | untested | untested | untested | untested | achieved | [@SGNight](https://github.com/SGNight) |
+| V0015.09.01X.P0819 (50A6GV, US (MEX)) | MTK9602 | open | open | untested | untested | achieved | [@JavToscano](https://github.com/JavToscano) |
 <!-- INVENTORY:END -->
 
 **Read of the table:** the July EU_A reporter observed `fileWrite` rejected
