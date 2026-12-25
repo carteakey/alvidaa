@@ -7,6 +7,7 @@ base64 chunks so encoding survives the /bin/sh pipe.
 """
 import base64
 import hashlib
+import os
 import socket
 import sys
 
