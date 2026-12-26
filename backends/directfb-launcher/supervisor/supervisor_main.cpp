@@ -9,6 +9,7 @@
 #include "catalog.hpp"
 #include "hex_json.hpp"
 #include "launchers.hpp"
+#include "tvd_helper.hpp"
 #include "model_profile.hpp"
 #include "native_apps.hpp"
 #include "process_guard.hpp"
@@ -122,6 +123,7 @@ struct CliOptions {
     std::string apps_dir;
     std::string launchers_dir;
     std::string tvd_socket;
+    std::string tvd_helper;
     std::string pipe_presenter;
     std::string return_file;
     std::string test_input_event;
@@ -313,6 +315,7 @@ void print_usage() {
         "  --apps-dir <dir>             Sideloaded native apps directory (default <parent-of-installDir>/apps)\n"
         "  --launchers-dir <dir>        Executable launchers directory (default <parent-of-installDir>/launchers)\n"
         "  --tvd-socket <path>          Unix socket for TV runtime IPC (default <runtime-dir>/alvidaa-tvd.sock)\n"
+        "  --tvd-helper <path|none>     Headless UID-311 helper binary for external launchers (default: --ui; 'none' disables)\n"
         "  --pipe-presenter <path>      Optional FMTV2 presenter binary for renderer:\"fmtv-pipe\" launchers\n"
         "  --boot-state <dir>           Persistent boot/fallback state directory\n"
         "  --runtime-dir <dir>          Ephemeral tmpfs staging directory (default /dev/shm)\n"
@@ -405,6 +408,7 @@ bool parse_args(int argc, char** argv, CliOptions& opt) {
         else if (a == "--apps-dir") { if (!need_val(opt.apps_dir)) return false; }
         else if (a == "--launchers-dir") { if (!need_val(opt.launchers_dir)) return false; }
         else if (a == "--tvd-socket") { if (!need_val(opt.tvd_socket)) return false; }
+        else if (a == "--tvd-helper") { if (!need_val(opt.tvd_helper)) return false; }
         else if (a == "--pipe-presenter") { if (!need_val(opt.pipe_presenter)) return false; }
         else if (a == "--boot-state") { if (!need_val(opt.guard.boot_state_dir)) return false; }
         else if (a == "--runtime-dir") { if (!need_val(opt.guard.runtime_dir)) return false; }
@@ -650,6 +654,7 @@ int run_status(const CliOptions& opt) {
         ? (opt.guard.runtime_dir + "/alvidaa-tvd.sock")
         : opt.tvd_socket;
     o["tvdSocket"] = picojson::value(tvd_sock);
+    if (!opt.tvd_helper.empty()) o["tvdHelper"] = picojson::value(opt.tvd_helper);
     o["bootId"] = picojson::value(boot_id);
     o["stockRunning"] = picojson::value(!guis.empty());
     o["stockCount"] = picojson::value(double(guis.size()));
@@ -1350,6 +1355,14 @@ int run_supervisor(const CliOptions& opt) {
         const bool use_embedded_pipe = (!is_builtin_ui &&
                                         active_manifest.renderer == kRendererFmtvPipe &&
                                         opt.pipe_presenter.empty());
+        auto publish_launchers_snapshot = [&]() {
+            std::vector<LauncherManifest> llist = scan_launchers_dir(
+                opt.launchers_dir, opt.ui_binary, opt.guard.trusted_path_uid,
+                opt.catalog_paths.enforce_ownership);
+            write_launchers_snapshot(opt.state_dir, llist, active_manifest.id,
+                                     opt.guard.ui_uid, opt.catalog_paths.enforce_ownership);
+        };
+        publish_launchers_snapshot();
         {
             picojson::object lso;
             lso["stage"] = picojson::value(std::string("launcher-selected"));
@@ -1605,9 +1618,14 @@ int run_supervisor(const CliOptions& opt) {
         uint64_t next_heartbeat_ms = 0;
         uint64_t next_catalog_ms = spawn_ms + opt.guard.catalog_refresh_ms;
 
+        TvdHelperHost tvd_helper;
         NativeBroker::Callbacks bcb;
         bcb.send = [&](const std::string& line) {
-            if (fd6_w >= 0) write_all_best_effort(fd6_w, line);
+            if (is_builtin_ui) {
+                if (fd6_w >= 0) write_all_best_effort(fd6_w, line);
+            } else if (tvd_helper.is_running()) {
+                tvd_helper.send_broker_line(line);
+            }
         };
         // Logged once per change: a refused launch otherwise says only "qualified:false".
         std::string qualify_refusal;
@@ -1677,6 +1695,65 @@ int run_supervisor(const CliOptions& opt) {
         ncb.log_json = bcb.log_json;
         NativeAppRunner native_runner(ncb, ncfg);
 
+        // When a non-default executable launcher owns the screen, optionally
+        // spawn the headless UID-311 runtime helper (--tvd-helper, or auto-reuse
+        // --ui with --tvd-helper-mode) to execute real APM / Model-RPC actions
+        // behind alvidaa-tvd.sock without touching DirectFB/GLES3.
+        if (!is_builtin_ui && !is_failure) {
+            std::string helper_bin;
+            if (opt.tvd_helper.empty()) {
+                helper_bin = opt.ui_binary;
+            } else if (opt.tvd_helper != "none" && opt.tvd_helper != "off") {
+                helper_bin = opt.tvd_helper;
+            }
+            if (!helper_bin.empty()) {
+                TvdHelperCallbacks hcb;
+                hcb.on_event = [&](const std::string& ev_name, const picojson::object& ev_params) {
+                    if (ev_name == "input.changed") {
+                        std::string iid;
+                        if (json_string(ev_params, "inputId", iid) && !iid.empty()) {
+                            active_input_id = iid;
+                        }
+                    }
+                    tvd_server.broadcast_event(ev_name, ev_params);
+                    if (use_embedded_pipe) pipe_host.send_event(ev_name, ev_params);
+                };
+                hcb.on_broker_event = [&](const picojson::object& obj) {
+                    broker.handle(obj);
+                };
+                hcb.on_route_line = [&](const std::string& line) {
+                    broker.app_event_line(line);
+                };
+                hcb.on_output = [&](const char* data, size_t len) {
+                    keep_ui_output(data, len);
+                };
+                hcb.on_stock_settings_request = [&]() {
+                    if (!stock_settings_handoff) {
+                        stock_settings_handoff = true;
+                        emit_stage("stock-settings-handoff");
+                    }
+                };
+                hcb.on_log_json = [](const picojson::object& obj) {
+                    emit_json(obj);
+                };
+                tvd_helper.set_callbacks(hcb);
+                std::string herr;
+                if (!tvd_helper.start(helper_bin,
+                                      opt.app_paths.config_path("42"),
+                                      opt.app_paths.skip_firmware_pins,
+                                      opt.app_paths.plex_profile_sha256,
+                                      build_common_env(),
+                                      opt.guard,
+                                      herr)) {
+                    picojson::object hev;
+                    hev["stage"] = picojson::value(std::string("tvd-helper"));
+                    hev["available"] = picojson::value(false);
+                    hev["reason"] = picojson::value(herr);
+                    emit_json(hev);
+                }
+            }
+        }
+
         // Wire alvidaa-tvd.sock JSON-RPC callbacks for this launcher pass.
         alvidaa::tvd::TvdCallbacks tvd_cb;
         tvd_cb.on_hello = [&](const picojson::object& params) -> picojson::object {
@@ -1734,9 +1811,36 @@ int run_supervisor(const CliOptions& opt) {
         tvd_cb.on_settings_get = [&](const picojson::object& params, std::string&) -> picojson::object {
             picojson::object prefs = read_prefs_object(opt.state_dir, opt.guard.ui_uid,
                                                        opt.catalog_paths.enforce_ownership);
-            picojson::object res;
             std::string key;
-            if (json_string(params, "key", key) && !key.empty()) {
+            const bool has_key = json_string(params, "key", key) && !key.empty();
+            const bool is_launcher_pref = has_key && key.compare(0, 8, "alvidaa_") == 0;
+            if (!is_builtin_ui && !is_launcher_pref && tvd_helper.is_running() &&
+                tvd_helper.wait_until_ready(opt.guard, 1500)) {
+                picojson::object hres;
+                std::string herr;
+                if (tvd_helper.call("settings.get", params, hres, herr, opt.guard, 2000)) {
+                    picojson::object merged = prefs;
+                    picojson::object::const_iterator sit = hres.find("settings");
+                    if (sit != hres.end() && sit->second.is<picojson::object>()) {
+                        const picojson::object& hset = sit->second.get<picojson::object>();
+                        for (picojson::object::const_iterator it = hset.begin(); it != hset.end(); ++it) {
+                            merged[it->first] = it->second;
+                        }
+                    }
+                    hres["settings"] = picojson::value(merged);
+                    if (has_key) {
+                        hres["key"] = picojson::value(key);
+                        picojson::object::const_iterator vit = hres.find("value");
+                        if ((vit == hres.end() || vit->second.is<picojson::null>()) &&
+                            prefs.find(key) != prefs.end()) {
+                            hres["value"] = prefs[key];
+                        }
+                    }
+                    return hres;
+                }
+            }
+            picojson::object res;
+            if (has_key) {
                 res["key"] = picojson::value(key);
                 picojson::object::const_iterator it = prefs.find(key);
                 res["value"] = (it != prefs.end()) ? it->second : picojson::value();
@@ -1785,6 +1889,27 @@ int run_supervisor(const CliOptions& opt) {
             tvd_server.broadcast_event("session.suspend", sp);
             if (use_embedded_pipe) pipe_host.send_event("session.suspend", sp);
 
+            if (!is_builtin_ui && tvd_helper.is_running() &&
+                tvd_helper.wait_until_ready(opt.guard, 1500)) {
+                picojson::object hparams;
+                hparams["appId"] = picojson::value(app_id);
+                picojson::object hres;
+                std::string herr;
+                if (!tvd_helper.call("app.launch", hparams, hres, herr, opt.guard, 2500)) {
+                    picojson::object sr;
+                    sr["reason"] = picojson::value(std::string("app-launch-refused"));
+                    sr["appId"] = picojson::value(app_id);
+                    tvd_server.broadcast_event("session.resume", sr);
+                    if (use_embedded_pipe) pipe_host.send_event("session.resume", sr);
+                    err = herr;
+                    return picojson::object();
+                }
+                hres["ok"] = picojson::value(true);
+                hres["appId"] = picojson::value(app_id);
+                if (hres.find("via") == hres.end()) hres["via"] = picojson::value(std::string("tvd-helper"));
+                return hres;
+            }
+
             picojson::object res;
             res["ok"] = picojson::value(true);
             res["appId"] = picojson::value(app_id);
@@ -1798,6 +1923,36 @@ int run_supervisor(const CliOptions& opt) {
                 err = "missing or invalid inputId";
                 return picojson::object();
             }
+            if (!is_builtin_ui && tvd_helper.is_running() &&
+                tvd_helper.wait_until_ready(opt.guard, 1500)) {
+                picojson::object hparams;
+                hparams["inputId"] = picojson::value(input_id);
+                picojson::object hres;
+                std::string herr;
+                if (!tvd_helper.call("input.switch", hparams, hres, herr, opt.guard, 2500)) {
+                    err = herr;
+                    return picojson::object();
+                }
+                active_input_id = input_id;
+                picojson::object ev;
+                ev["stage"] = picojson::value(std::string("tvd-input-switch"));
+                ev["inputId"] = picojson::value(input_id);
+                ev["via"] = picojson::value(std::string("tvd-helper"));
+                emit_json(ev);
+                bool helper_emits = false;
+                if (!json_bool(hres, "emitsEvents", helper_emits) || !helper_emits) {
+                    picojson::object ic;
+                    ic["inputId"] = picojson::value(input_id);
+                    ic["connected"] = picojson::value(true);
+                    tvd_server.broadcast_event("input.changed", ic);
+                    if (use_embedded_pipe) pipe_host.send_event("input.changed", ic);
+                }
+                hres["ok"] = picojson::value(true);
+                hres["inputId"] = picojson::value(input_id);
+                if (hres.find("via") == hres.end()) hres["via"] = picojson::value(std::string("tvd-helper"));
+                return hres;
+            }
+
             active_input_id = input_id;
             picojson::object ev;
             ev["stage"] = picojson::value(std::string("tvd-input-switch"));
@@ -1826,6 +1981,20 @@ int run_supervisor(const CliOptions& opt) {
                 err = "use launcher.select to change active_launcher";
                 return picojson::object();
             }
+            const bool is_launcher_pref = key.compare(0, 8, "alvidaa_") == 0;
+            if (!is_launcher_pref && !is_builtin_ui && tvd_helper.is_running() &&
+                tvd_helper.wait_until_ready(opt.guard, 1500)) {
+                picojson::object hres;
+                std::string herr;
+                if (!tvd_helper.call("settings.set", params, hres, herr, opt.guard, 2500)) {
+                    err = herr;
+                    return picojson::object();
+                }
+                hres["ok"] = picojson::value(true);
+                hres["key"] = picojson::value(key);
+                if (hres.find("via") == hres.end()) hres["via"] = picojson::value(std::string("tvd-helper"));
+                return hres;
+            }
             if (!write_pref_entry(opt.state_dir, key, vit->second, opt.guard.ui_uid,
                                   opt.catalog_paths.enforce_ownership)) {
                 err = "failed to persist setting";
@@ -1839,15 +2008,28 @@ int run_supervisor(const CliOptions& opt) {
             return res;
         };
         tvd_cb.on_settings_open_stock = [&](std::string&) -> picojson::object {
-            stock_settings_handoff = true;
-            emit_stage("stock-settings-handoff");
             picojson::object sp;
             sp["reason"] = picojson::value(std::string("stock-settings"));
             tvd_server.broadcast_event("session.suspend", sp);
             if (use_embedded_pipe) pipe_host.send_event("session.suspend", sp);
+
             picojson::object res;
             res["ok"] = picojson::value(true);
             res["status"] = picojson::value(std::string("handoff-requested"));
+            if (!is_builtin_ui && tvd_helper.is_running() &&
+                tvd_helper.wait_until_ready(opt.guard, 1500)) {
+                picojson::object hres;
+                std::string herr;
+                if (tvd_helper.call("settings.open_stock", picojson::object(), hres, herr, opt.guard, 2000)) {
+                    res = hres;
+                    res["ok"] = picojson::value(true);
+                    if (res.find("via") == res.end()) res["via"] = picojson::value(std::string("tvd-helper"));
+                }
+            }
+            if (!stock_settings_handoff) {
+                stock_settings_handoff = true;
+                emit_stage("stock-settings-handoff");
+            }
             return res;
         };
         tvd_cb.on_launcher_select = [&](const picojson::object& params, std::string& err) -> picojson::object {
@@ -2019,9 +2201,49 @@ int run_supervisor(const CliOptions& opt) {
                             emit_stage("stock-settings-handoff");
                             break;
                         }
+                        if (line.size() <= 16384 && parse_json(line, ev) && ev.is<picojson::object>() &&
+                            json_string(ev.get<picojson::object>(), "stage", stg) &&
+                            stg == "launcher-swap-request" && ready && native_drawing) {
+                            std::string target_id;
+                            if (json_string(ev.get<picojson::object>(), "id", target_id) &&
+                                is_valid_launcher_id(target_id)) {
+                                bool valid_target = true;
+                                std::string lerr;
+                                if (target_id != kDefaultLauncherId) {
+                                    LauncherManifest check;
+                                    valid_target = load_launcher_manifest(
+                                        opt.launchers_dir, target_id, opt.guard.trusted_path_uid,
+                                        opt.catalog_paths.enforce_ownership, check, lerr, true);
+                                }
+                                if (valid_target) {
+                                    write_active_launcher(opt.state_dir, target_id, opt.guard.ui_uid,
+                                                          opt.catalog_paths.enforce_ownership);
+                                    swap_requested = true;
+                                    swap_target_id = target_id;
+                                    picojson::object sev;
+                                    sev["stage"] = picojson::value(std::string("launcher-swap-requested"));
+                                    sev["from"] = picojson::value(active_manifest.id);
+                                    sev["to"] = picojson::value(target_id);
+                                    emit_json(sev);
+                                } else {
+                                    write_launcher_fallback_record(opt.guard, boot_id, target_id, lerr);
+                                    write_active_launcher(opt.state_dir, kDefaultLauncherId,
+                                                          opt.guard.ui_uid, opt.catalog_paths.enforce_ownership);
+                                    picojson::object fbo;
+                                    fbo["stage"] = picojson::value(std::string("launcher-fallback"));
+                                    fbo["failedLauncher"] = picojson::value(target_id);
+                                    fbo["reason"] = picojson::value(lerr);
+                                    fbo["fallbackTo"] = picojson::value(std::string(kDefaultLauncherId));
+                                    emit_json(fbo);
+                                    swap_requested = true;
+                                    swap_target_id = kDefaultLauncherId;
+                                }
+                                break;
+                            }
+                        }
                     }
                 }
-                if (!stock_settings_handoff) {
+                if (!stock_settings_handoff && !swap_requested) {
                     is_failure = true;
                     if (WIFSIGNALED(status)) {
                         failure_reason = "ui-killed-by-signal-" + std::to_string(WTERMSIG(status));
@@ -2063,11 +2285,13 @@ int run_supervisor(const CliOptions& opt) {
 
             broker.tick(wall_ms());
             native_runner.tick(now);
+            tvd_helper.tick(now, opt.guard);
 
             if (first_frame && native_drawing && !broker.is_native() && !native_runner.is_active() &&
                 now >= next_catalog_ms) {
                 if (catalog.refresh()) {
                     ++catalog_revision;
+                    publish_launchers_snapshot();
                     picojson::object cat_obj = load_catalog_json();
                     picojson::object cu;
                     cu["appsCount"] = picojson::value(static_cast<double>(cat_obj["apps"].get<picojson::array>().size()));
@@ -2100,13 +2324,26 @@ int run_supervisor(const CliOptions& opt) {
             for (size_t i = 0; i < tvd_fds.size(); ++i) {
                 pfds.push_back({tvd_fds[i], POLLIN, 0});
             }
+            size_t tvd_end = pfds.size();
+            size_t helper_start = pfds.size();
+            std::vector<int> helper_fds;
+            tvd_helper.collect_fds(helper_fds);
+            for (size_t i = 0; i < helper_fds.size(); ++i) {
+                pfds.push_back({helper_fds[i], POLLIN, 0});
+            }
 
             int pr = pfds.empty() ? 0 : poll(&pfds[0], static_cast<nfds_t>(pfds.size()), 100);
             if (pr <= 0) continue;
 
-            for (size_t i = tvd_start; i < pfds.size(); ++i) {
+            for (size_t i = tvd_start; i < tvd_end; ++i) {
                 if (pfds[i].revents & (POLLIN | POLLHUP | POLLERR)) {
                     tvd_server.handle_readable(pfds[i].fd);
+                    tvd_helper.flush_queued_events();
+                }
+            }
+            for (size_t i = helper_start; i < pfds.size(); ++i) {
+                if (pfds[i].revents & (POLLIN | POLLHUP | POLLERR)) {
+                    tvd_helper.handle_readable(pfds[i].fd, opt.guard);
                 }
             }
             if (idx_pipe_out >= 0 && (pfds[static_cast<size_t>(idx_pipe_out)].revents & (POLLIN | POLLHUP))) {
@@ -2117,6 +2354,7 @@ int run_supervisor(const CliOptions& opt) {
                     }
                     break;
                 }
+                tvd_helper.flush_queued_events();
             }
             if (idx_pipe_err >= 0 && (pfds[static_cast<size_t>(idx_pipe_err)].revents & (POLLIN | POLLHUP))) {
                 pipe_host.drain_stderr(&ui_output_tail);
@@ -2187,6 +2425,47 @@ int run_supervisor(const CliOptions& opt) {
                             if (ready && native_drawing) {
                                 stock_settings_handoff = true;
                                 emit_stage("stock-settings-handoff");
+                                break;
+                            }
+                        } else if (stage == "launcher-swap-request") {
+                            std::string target_id;
+                            if (ready && native_drawing && json_string(obj, "id", target_id) &&
+                                is_valid_launcher_id(target_id)) {
+                                bool valid_target = true;
+                                std::string lerr;
+                                if (target_id != kDefaultLauncherId) {
+                                    LauncherManifest check;
+                                    valid_target = load_launcher_manifest(
+                                        opt.launchers_dir, target_id, opt.guard.trusted_path_uid,
+                                        opt.catalog_paths.enforce_ownership, check, lerr, true);
+                                }
+                                if (valid_target) {
+                                    write_active_launcher(opt.state_dir, target_id, opt.guard.ui_uid,
+                                                          opt.catalog_paths.enforce_ownership);
+                                    swap_requested = true;
+                                    swap_target_id = target_id;
+                                    picojson::object sev;
+                                    sev["stage"] = picojson::value(std::string("launcher-swap-requested"));
+                                    sev["from"] = picojson::value(active_manifest.id);
+                                    sev["to"] = picojson::value(target_id);
+                                    emit_json(sev);
+                                    picojson::object sp;
+                                    sp["reason"] = picojson::value(std::string("launcher-swap"));
+                                    sp["targetLauncher"] = picojson::value(target_id);
+                                    tvd_server.broadcast_event("session.suspend", sp);
+                                } else {
+                                    write_launcher_fallback_record(opt.guard, boot_id, target_id, lerr);
+                                    write_active_launcher(opt.state_dir, kDefaultLauncherId,
+                                                          opt.guard.ui_uid, opt.catalog_paths.enforce_ownership);
+                                    picojson::object fbo;
+                                    fbo["stage"] = picojson::value(std::string("launcher-fallback"));
+                                    fbo["failedLauncher"] = picojson::value(target_id);
+                                    fbo["reason"] = picojson::value(lerr);
+                                    fbo["fallbackTo"] = picojson::value(std::string(kDefaultLauncherId));
+                                    emit_json(fbo);
+                                    swap_requested = true;
+                                    swap_target_id = kDefaultLauncherId;
+                                }
                                 break;
                             }
                         } else if (stage == "native-app-remove") {
@@ -2273,7 +2552,7 @@ int run_supervisor(const CliOptions& opt) {
                         native_runner.handle(obj);
                         broker.handle(obj);
                     }
-                    if (is_failure || stock_settings_handoff) break;
+                    if (is_failure || stock_settings_handoff || swap_requested) break;
                 } else if (n == 0) {
                     close(fd3_r);
                     fd3_r = -1;
@@ -2307,6 +2586,7 @@ int run_supervisor(const CliOptions& opt) {
         native_runner.stop_active();
 
         auto stop_current_launcher_child = [&]() -> bool {
+            tvd_helper.stop(opt.guard);
             if (use_embedded_pipe) {
                 pipe_host.stop();
                 ui_pid = -1;
@@ -2378,6 +2658,7 @@ int run_supervisor(const CliOptions& opt) {
         // shortcut: in-place restart is unverified on reboot-restore profiles (MTK9655); enable after a hardware trial.
         if (!is_failure || !stop_cause.empty() || stock_settings_handoff || opt.guard.restore_reboot ||
             failure_reason == "competing-stock-gui") {
+            tvd_helper.stop(opt.guard);
             if (use_embedded_pipe) {
                 pipe_host.stop();
                 ui_pid = -1;

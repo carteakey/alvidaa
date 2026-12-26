@@ -4,6 +4,10 @@
 #include "native_hotkeys.hpp"
 #include "native_session_protocol.hpp"
 #include "model_record.hpp"
+#ifndef PICOJSON_USE_LOCALE
+#define PICOJSON_USE_LOCALE 0
+#endif
+#include "alvidaa/vendor/picojson.h"
 extern "C" {
 #include "launcher.h"
 #ifdef ALVIDAA_FMTV
@@ -660,6 +664,33 @@ static bool parse_native_return_status(const std::string& route,const std::strin
     return false;
 }
 
+static bool __attribute__((unused)) is_valid_launcher_swap_id(const char* id) {
+    if(!id||!*id)return false;
+    const size_t len=strnlen(id,49);
+    if(len==0||len>48)return false;
+    if(strcmp(id,"default")==0)return true;
+    if(strcmp(id,"builtin")==0)return false;
+    if(!((id[0]>='a'&&id[0]<='z')||(id[0]>='0'&&id[0]<='9')))return false;
+    for(size_t i=1;i<len;++i){
+        char c=id[i];
+        bool ok=(c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='_'||c=='-';
+        if(!ok)return false;
+    }
+    return true;
+}
+
+static std::string __attribute__((unused)) normalize_tvd_setting_key(const std::string& raw) {
+    std::string out;
+    out.reserve(raw.size());
+    for(size_t i=0;i<raw.size();++i){
+        char c=raw[i];
+        if(c>='A'&&c<='Z')out.push_back(char(c+32));
+        else if(c=='-'||c==' ')out.push_back('_');
+        else out.push_back(c);
+    }
+    return out;
+}
+
 #ifndef ALVIDAA_REPLACEMENT_TEST
 #include "native_model_service.hpp"
 #ifdef ALVIDAA_NATIVE_UI
@@ -804,6 +835,14 @@ static bool native_stock_settings_handoff(bool owned) {
     stopping=1;
     return true;
 }
+static bool native_launcher_swap_handoff(const char* id,bool owned) {
+    if(plex_trial||journey_trial||navigation_only||!native_gesture||!owned||!is_valid_launcher_swap_id(id))return false;
+    if(!native_settings_ownership()||!alvidaa_ui_suspend(native_ui))return false;
+    if(!ui_gate.select(session->generation(),native_gesture,now_ms(),owned)){alvidaa_ui_resume(native_ui);return false;}
+    if(dprintf(3,"{\"stage\":\"launcher-swap-request\",\"generation\":%u,\"id\":\"%s\"}\n",session->generation(),id)<0){stopping=1;return false;}
+    stopping=1;
+    return true;
+}
 static int native_action(void*,int kind,const char* id,int physical) {
     if(navigation_only)return 0;
     if(plex_trial&&(kind!=0||!id||trial_app!=id||!native_gesture||session->generation()!=1))return 0;
@@ -813,6 +852,7 @@ static int native_action(void*,int kind,const char* id,int physical) {
     if(!physical||!owned||!id)return 0;
     if(kind==1)return native_source_select(id,owned)?1:0;
     if(kind==2&&strcmp(id,"stock-settings")==0)return native_stock_settings_handoff(owned)?1:0;
+    if(kind==7)return native_launcher_swap_handoff(id,owned)?1:0;
     if(kind==5){
         if(plex_trial||journey_trial||!native_gesture||!is_native_app_route(id))return 0;
         const std::string app_id=std::string(id).substr(7);
@@ -1715,12 +1755,533 @@ static DFBResult create_graphics(IDirectFB** dfb) {
     return r==DFB_OK&&!*dfb?DFB_FAILURE:r;
 }
 #include "native_model_check.hpp"
+
+static bool tvd_write_fd3_json(const picojson::object& obj) {
+    std::string line = picojson::value(obj).serialize();
+    line.push_back('\n');
+    size_t off = 0;
+    int retries = 0;
+    while (off < line.size()) {
+        ssize_t n = write(3, line.data() + off, line.size() - off);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            if ((errno == EAGAIN || errno == EWOULDBLOCK) && retries++ < 50) {
+                usleep(1000);
+                continue;
+            }
+            return false;
+        }
+        off += size_t(n);
+    }
+    return true;
+}
+
+static void tvd_send_reply(uint64_t req_id, bool ok, const picojson::object& result, const std::string& err = std::string()) {
+    picojson::object msg;
+    msg["stage"] = picojson::value(std::string("tvd-helper-reply"));
+    msg["id"] = picojson::value(double(req_id));
+    msg["ok"] = picojson::value(ok);
+    if (ok) {
+        msg["result"] = picojson::value(result);
+    } else {
+        msg["error"] = picojson::value(err.empty() ? std::string("tvd-helper-error") : err);
+    }
+    if (!tvd_write_fd3_json(msg)) stopping = 1;
+}
+
+static void tvd_send_event(const std::string& event_name, const picojson::object& params) {
+    picojson::object msg;
+    msg["stage"] = picojson::value(std::string("tvd-helper-event"));
+    msg["event"] = picojson::value(event_name);
+    msg["params"] = picojson::value(params);
+    if (!tvd_write_fd3_json(msg)) stopping = 1;
+}
+
+static int tvd_find_legacy_control(const std::string& norm_key) {
+    for (unsigned i = 0; i < native_settings::count; ++i) {
+        if (normalize_tvd_setting_key(native_settings::controls[i].label) == norm_key ||
+            norm_key == native_settings::controls[i].key) {
+            return int(i);
+        }
+    }
+    return -1;
+}
+
+#ifdef ALVIDAA_NATIVE_UI
+static bool tvd_find_scalar_contract(const std::string& key, native_settings::Contract& out) {
+    const std::string norm = normalize_tvd_setting_key(key);
+    const auto& descs = native_settings::descriptors();
+    for (size_t i = 0; i < descs.size(); ++i) {
+        if (descs[i].kind != native_settings::Kind::Scalar) continue;
+        if (normalize_tvd_setting_key(descs[i].label) == norm || key == descs[i].key) {
+            out = descs[i].id;
+            return true;
+        }
+    }
+    return false;
+}
+#endif
+
+static void tvd_handle_helper_request(const std::string& line,
+#ifdef ALVIDAA_NATIVE_UI
+                                      NativeSettingsRpc* settings_rpc,
+#endif
+                                      std::string& active_app_id,
+                                      uint64_t& helper_gesture,
+                                      uint64_t& settings_seq) {
+    picojson::value root;
+    std::string perr = picojson::parse(root, line);
+    if (!perr.empty() || !root.is<picojson::object>()) return;
+    const picojson::object& req = root.get<picojson::object>();
+    picojson::object::const_iterator id_it = req.find("id");
+    picojson::object::const_iterator m_it = req.find("method");
+    if (id_it == req.end() || !id_it->second.is<double>() ||
+        m_it == req.end() || !m_it->second.is<std::string>()) return;
+    const uint64_t req_id = uint64_t(id_it->second.get<double>());
+    const std::string& method = m_it->second.get<std::string>();
+    picojson::object params;
+    picojson::object::const_iterator p_it = req.find("params");
+    if (p_it != req.end() && p_it->second.is<picojson::object>()) {
+        params = p_it->second.get<picojson::object>();
+    }
+
+    auto param_str = [&](const char* k, std::string& out) -> bool {
+        picojson::object::const_iterator it = params.find(k);
+        if (it == params.end() || !it->second.is<std::string>()) return false;
+        out = it->second.get<std::string>();
+        return true;
+    };
+
+    if (method == "ping") {
+        picojson::object res;
+        res["ok"] = picojson::value(true);
+        res["mode"] = picojson::value(std::string("tvd-helper"));
+        tvd_send_reply(req_id, true, res);
+        return;
+    }
+
+    if (method == "app.launch") {
+        std::string app_id;
+        if ((!param_str("appId", app_id) && !param_str("id", app_id)) ||
+            app_id.empty() || app_id.size() > 80) {
+            tvd_send_reply(req_id, false, picojson::object(), "missing or invalid appId");
+            return;
+        }
+        if (!session || !model_service || session->state() != NativeSession::Drawing ||
+            !application || !application->focused() || application->cancelled()) {
+            tvd_send_reply(req_id, false, picojson::object(), "launcher-not-drawing");
+            return;
+        }
+        const std::string route = model_service->ui_route(app_id);
+        const std::string resolved = !route.empty() ? route : (app_id == "42" ? std::string("42") : std::string());
+        if (resolved.empty()) {
+            tvd_send_reply(req_id, false, picojson::object(), "unsupported-app-route");
+            return;
+        }
+        const uint64_t g = ++helper_gesture;
+        bool admitted = false;
+        if (resolved != "42" || !model_service->callback_identity().empty()) {
+            admitted = model_service->select_owned(*session, resolved, session->generation(), g, true, now_ms());
+        } else {
+            session->select("42", now_ms());
+            admitted = (session->state() == NativeSession::Preparing || session->state() == NativeSession::Releasing);
+        }
+        if (!admitted) {
+            tvd_send_reply(req_id, false, picojson::object(), "app-launch-refused");
+            return;
+        }
+        active_app_id = app_id;
+        picojson::object res;
+        res["ok"] = picojson::value(true);
+        res["appId"] = picojson::value(app_id);
+        res["status"] = picojson::value(std::string("launching"));
+        res["via"] = picojson::value(std::string("tvd-helper"));
+        tvd_send_reply(req_id, true, res);
+        return;
+    }
+
+    if (method == "input.switch") {
+        std::string input_id;
+        if ((!param_str("inputId", input_id) && !param_str("id", input_id)) ||
+            input_id.empty() || input_id.size() > 32) {
+            tvd_send_reply(req_id, false, picojson::object(), "missing or invalid inputId");
+            return;
+        }
+#ifdef ALVIDAA_NATIVE_UI
+        if (!source_supervisor || !session || session->state() != NativeSession::Drawing ||
+            !application || !application->focused() || application->cancelled()) {
+            tvd_send_reply(req_id, false, picojson::object(), "source-authority-unavailable");
+            return;
+        }
+        const std::string selection = native_source::route(input_id.c_str());
+        if (native_source::source_id(selection).empty()) {
+            tvd_send_reply(req_id, false, picojson::object(), "invalid-source-id");
+            return;
+        }
+        bool selected = false;
+        { SourceDeadline bound; selected = source_supervisor->select(selection); }
+        if (dprintf(3, "{\"stage\":\"source-select\",\"generation\":%u,\"input\":\"%s\",\"admitted\":%s}\n",
+                    session->generation(), input_id.c_str(), selected ? "true" : "false") < 0) {
+            stopping = 1;
+        }
+        if (!selected) {
+            tvd_send_reply(req_id, false, picojson::object(), "source-select-refused");
+            return;
+        }
+        picojson::object res;
+        res["ok"] = picojson::value(true);
+        res["inputId"] = picojson::value(input_id);
+        res["via"] = picojson::value(std::string("tvd-helper"));
+        res["emitsEvents"] = picojson::value(true);
+        tvd_send_reply(req_id, true, res);
+        return;
+#else
+        tvd_send_reply(req_id, false, picojson::object(), "source-authority-not-compiled");
+        return;
+#endif
+    }
+
+    if (method == "settings.get") {
+        std::string key;
+        param_str("key", key);
+        picojson::object res;
+        res["via"] = picojson::value(std::string("tvd-helper"));
+        picojson::object settings_map;
+        if (!key.empty()) {
+            res["key"] = picojson::value(key);
+            bool found = false;
+            int val = 0, min_v = 0, max_v = 0;
+#ifdef ALVIDAA_NATIVE_UI
+            native_settings::Contract contract = native_settings::Contract::Volume;
+            if (settings_rpc && tvd_find_scalar_contract(key, contract)) {
+                native_settings::Snapshot snap;
+                alarm(5);
+                bool ok = settings_rpc->read(contract, snap);
+                alarm(0);
+                if (ok && snap.available) {
+                    val = snap.value;
+                    min_v = snap.minimum;
+                    max_v = snap.maximum;
+                    found = true;
+                }
+            }
+#endif
+            if (!found && model_service) {
+                int leg = tvd_find_legacy_control(normalize_tvd_setting_key(key));
+                if (leg >= 0) {
+                    alarm(5);
+                    found = model_service->setting(unsigned(leg), val, min_v, max_v);
+                    alarm(0);
+                }
+            }
+            if (found) {
+                res["value"] = picojson::value(double(val));
+                res["min"] = picojson::value(double(min_v));
+                res["max"] = picojson::value(double(max_v));
+                settings_map[key] = picojson::value(double(val));
+            } else {
+                res["value"] = picojson::value();
+            }
+        } else if (model_service) {
+            for (unsigned i = 0; i < native_settings::count; ++i) {
+                int val = 0, min_v = 0, max_v = 0;
+                alarm(5);
+                bool ok = model_service->setting(i, val, min_v, max_v);
+                alarm(0);
+                if (ok) {
+                    settings_map[normalize_tvd_setting_key(native_settings::controls[i].label)] =
+                        picojson::value(double(val));
+                }
+            }
+        }
+        res["settings"] = picojson::value(settings_map);
+        tvd_send_reply(req_id, true, res);
+        return;
+    }
+
+    if (method == "settings.set") {
+        std::string key;
+        picojson::object::const_iterator vit = params.find("value");
+        if (!param_str("key", key) || key.empty() || vit == params.end()) {
+            tvd_send_reply(req_id, false, picojson::object(), "settings.set requires key and value");
+            return;
+        }
+        int int_val = 0;
+        if (vit->second.is<double>()) {
+            int_val = int(vit->second.get<double>());
+        } else if (vit->second.is<bool>()) {
+            int_val = vit->second.get<bool>() ? 1 : 0;
+        } else {
+            tvd_send_reply(req_id, false, picojson::object(), "tv setting value must be numeric or boolean");
+            return;
+        }
+#ifdef ALVIDAA_NATIVE_UI
+        native_settings::Contract contract = native_settings::Contract::Volume;
+        if (!settings_rpc || !tvd_find_scalar_contract(key, contract)) {
+            tvd_send_reply(req_id, false, picojson::object(), "unsupported-tv-setting");
+            return;
+        }
+        native_settings::Snapshot snap;
+        alarm(5);
+        bool rd_ok = settings_rpc->read(contract, snap);
+        alarm(0);
+        if (!rd_ok || !snap.available) {
+            tvd_send_reply(req_id, false, picojson::object(), "setting-read-unavailable");
+            return;
+        }
+        const uint64_t now = now_ms();
+        snap.qualified = true;
+        snap.revision = ++settings_seq;
+        snap.expires = now + 5000;
+        native_settings::Request sreq;
+        sreq.id = contract;
+        sreq.generation = session ? session->generation() : 1;
+        sreq.sequence = settings_seq;
+        sreq.revision = snap.revision;
+        sreq.value = int_val;
+        NativeSettingsRpc::Tag tag;
+        tag.generation = sreq.generation;
+        tag.sequence = sreq.sequence;
+        tag.stage = 0;
+        int setter_status = -1;
+        alarm(5);
+        bool exec_ok = settings_rpc->execute(
+            sreq, snap, now, 0, tag,
+            [&]() { return !stopping && application && application->focused() && !application->cancelled(); },
+            &setter_status);
+        alarm(0);
+        if (!exec_ok) {
+            tvd_send_reply(req_id, false, picojson::object(), "setting-write-rejected");
+            return;
+        }
+        picojson::object res;
+        res["ok"] = picojson::value(true);
+        res["key"] = picojson::value(key);
+        res["value"] = picojson::value(double(int_val));
+        res["applied"] = picojson::value(true);
+        res["setterStatus"] = picojson::value(double(setter_status));
+        res["via"] = picojson::value(std::string("tvd-helper"));
+        tvd_send_reply(req_id, true, res);
+        return;
+#else
+        (void)int_val;
+        (void)settings_seq;
+        tvd_send_reply(req_id, false, picojson::object(), "settings-rpc-not-compiled");
+        return;
+#endif
+    }
+
+    if (method == "settings.open_stock") {
+        if (dprintf(3, "{\"stage\":\"stock-settings-request\",\"generation\":%u}\n",
+                    session ? session->generation() : 0u) < 0) {
+            stopping = 1;
+        }
+        picojson::object res;
+        res["ok"] = picojson::value(true);
+        res["status"] = picojson::value(std::string("handoff-requested"));
+        res["via"] = picojson::value(std::string("tvd-helper"));
+        tvd_send_reply(req_id, true, res);
+        stopping = 1;
+        return;
+    }
+
+    tvd_send_reply(req_id, false, picojson::object(), "unknown-tvd-helper-method");
+}
+
+static DFBResult run_tvd_helper_loop(void* client,
+                                     const std::string& name,
+                                     int (*request_focus)(void*, const std::string&)
+#ifdef ALVIDAA_NATIVE_UI
+                                     , NativeSettingsRpc* settings_rpc
+#endif
+                                     ) {
+    alarm(0);
+    if (!application || !session || !application->begin()) return DFB_FAILURE;
+
+    {
+        picojson::array caps;
+        caps.push_back(picojson::value(std::string("app.launch")));
+        caps.push_back(picojson::value(std::string("input.switch")));
+        caps.push_back(picojson::value(std::string("settings.get")));
+        caps.push_back(picojson::value(std::string("settings.set")));
+        caps.push_back(picojson::value(std::string("settings.open_stock")));
+        picojson::object ready_msg;
+        ready_msg["stage"] = picojson::value(std::string("tvd-helper-ready"));
+        ready_msg["capabilities"] = picojson::value(caps);
+        if (!tvd_write_fd3_json(ready_msg)) return DFB_FAILURE;
+    }
+
+    std::string active_app_id;
+    std::string last_inputs_json;
+    std::string line6;
+    uint64_t helper_gesture = 0;
+    uint64_t settings_seq = 0;
+    uint64_t next_inputs_poll = 0;
+    bool was_native = false;
+
+    while (!stopping && !session->terminal()) {
+        struct pollfd pfds[2] = {{4, POLLIN, 0}, {6, POLLIN, 0}};
+        poll(pfds, 2, 20);
+
+        // Drain FD 4 heartbeats.
+        char beats[64];
+        ssize_t bcount = read(4, beats, sizeof(beats));
+        if (bcount > 0) {
+            for (ssize_t i = 0; i < bcount; ++i) {
+                if (beats[i] != 'H') stopping = 1;
+            }
+            heartbeat = now_ms();
+        } else if (bcount == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
+            stopping = 1;
+            break;
+        }
+        uint64_t now = now_ms();
+        if (now < heartbeat || now - heartbeat > 5000) {
+            stopping = 1;
+            break;
+        }
+
+        // Drain FD 6: JSON lines are TVD helper requests; plain text lines are NativeBroker commands.
+        char bytes[4096];
+        ssize_t count = read(6, bytes, sizeof(bytes));
+        if (count == 0 || (count < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
+            session->fail("service-disconnected");
+            break;
+        }
+        for (ssize_t i = 0; i < count && !session->terminal() && !stopping; ++i) {
+            if (bytes[i] == '\n') {
+                if (!line6.empty() && line6[0] == '{') {
+                    tvd_handle_helper_request(line6,
+#ifdef ALVIDAA_NATIVE_UI
+                                              settings_rpc,
+#endif
+                                              active_app_id, helper_gesture, settings_seq);
+                } else if (model_service && line6.compare(0, 6, "model-") == 0) {
+                    alarm(5);
+                    bool ok = model_service->command(*session, line6);
+                    alarm(0);
+                    if (!ok) {
+                        session->fail("native-model-command-failed");
+                    }
+                } else if (!line6.empty()) {
+                    if (line6.compare(0, 8, "release ") == 0 ||
+                        (model_service && line6.compare(0, 7, "return ") == 0) ||
+                        !session_command(*session, line6, now_ms())) {
+                        session->fail("invalid-service-message");
+                    }
+                }
+                line6.clear();
+            } else if (line6.size() < 65536) {
+                line6 += bytes[i];
+            } else {
+                session->fail("oversized-service-message");
+                break;
+            }
+        }
+
+        if (model_service && !model_service->drain()) {
+            session->fail("native-model-unavailable");
+            break;
+        }
+        session->tick(now_ms());
+        native_app_refusal();
+
+        // In headless mode, graphics belong to the external launcher (already suspended
+        // via session.suspend over alvidaa-tvd.sock), so acknowledge Releasing immediately.
+        if (session->state() == NativeSession::Releasing) {
+            application->released();
+            session->released(session->generation(), true, now_ms());
+        }
+
+#ifdef ALVIDAA_NATIVE_UI
+        if (source_supervisor && source_rpc) {
+            std::deque<native_source::Rpc::Event> events;
+            bool drained = false;
+            { SourceDeadline bound; drained = source_rpc->drain(events); }
+            if (!drained) source_supervisor->invalidated();
+            for (size_t i = 0; i < events.size(); ++i) {
+                const auto& ev = events[i];
+                const bool ours = ev.request && ev.request == source_supervisor->model().submission().request;
+                if (ev.kind == native_source::Rpc::Event::Error && ours) {
+                    source_supervisor->action_error(ev.request);
+                }
+                if (ev.kind == native_source::Rpc::Event::State &&
+                    ev.key == "kilby.sl2.str.source.input.current") {
+                    picojson::object ic;
+                    ic["inputId"] = picojson::value(ev.value);
+                    ic["connected"] = picojson::value(true);
+                    tvd_send_event("input.changed", ic);
+                }
+            }
+            { SourceDeadline bound; source_supervisor->tick(); }
+        }
+#endif
+
+        const bool now_native = (session->state() == NativeSession::Native);
+        if (was_native && session->state() == NativeSession::Drawing) {
+            was_native = false;
+            if (!application->resume_owned()) {
+                session->fail("resume-refused");
+                break;
+            }
+            alarm(15);
+            int focus = request_focus(client, name);
+            alarm(0);
+            if (!application->accept_launcher_focus(focus)) {
+                stopping = 1;
+                break;
+            }
+            picojson::object sr;
+            sr["reason"] = picojson::value(std::string("app-return"));
+            if (!active_app_id.empty()) sr["appId"] = picojson::value(active_app_id);
+            active_app_id.clear();
+            tvd_send_event("session.resume", sr);
+        } else if (now_native) {
+            was_native = true;
+        }
+
+        // Poll vendor device inputs periodically while idle to emit catalog.updated on change.
+        if (!stopping && model_service && session->state() == NativeSession::Drawing && now >= next_inputs_poll) {
+            next_inputs_poll = now + 1000;
+            std::string inputs;
+            alarm(5);
+            bool avail = model_service->source_inputs(inputs);
+            alarm(0);
+            if (avail && !inputs.empty() && inputs != last_inputs_json) {
+                bool changed = !last_inputs_json.empty();
+                last_inputs_json = inputs;
+                if (changed) {
+                    picojson::object cu;
+                    cu["inputsChanged"] = picojson::value(true);
+                    tvd_send_event("catalog.updated", cu);
+                }
+            }
+        }
+
+        // Forward any APM hotkeys to the active external launcher as key.event.
+        int sym = 0;
+        while (application->next_hotkey(&sym)) {
+            const auto hk = native_hotkeys::lookup(sym);
+            if (hk.kind == native_hotkeys::Kind::None) continue;
+            picojson::object ke;
+            ke["key"] = picojson::value(std::string(native_hotkeys::kind_name(hk.kind)));
+            ke["action"] = picojson::value(std::string("tap"));
+            ke["code"] = picojson::value(double(sym));
+            tvd_send_event("key.event", ke);
+        }
+    }
+
+    if (stopping) session->cancel();
+    return session->state() == NativeSession::Blocked ? DFB_FAILURE : DFB_OK;
+}
+
 int main(int argc,char** argv) {
     bool model_check=argc==2&&!strcmp(argv[1],"--replacement-model-check");
     bool service_check=argc==2&&!strcmp(argv[1],"--replacement-service-check");
     bool check=model_check||service_check||(argc==2&&!strcmp(argv[1],"--replacement-check"));
     bool graphics_check=argc==2&&!strcmp(argv[1],"--replacement-graphics-check");
-    bool firmware_mode=argc==2&&!strcmp(argv[1],"--replacement-firmware-session");
+    bool tvd_helper_mode=argc==2&&!strcmp(argv[1],"--tvd-helper-mode");
+    bool firmware_mode=tvd_helper_mode||(argc==2&&!strcmp(argv[1],"--replacement-firmware-session"));
 #ifdef ALVIDAA_FMTV
 #ifdef ALVIDAA_NATIVE_UI
     settings_trial=argc==2&&!strcmp(argv[1],"--replacement-fmtv-settings-trial");
@@ -1754,8 +2315,9 @@ int main(int argc,char** argv) {
     pid_t parent=getppid();if(parent<=1||geteuid()!=0)return 125;
     struct rlimit core={0,0};if(setrlimit(RLIMIT_CORE,&core))return 125;
     // Keep the groups of the verified graphics nodes (graphics_nodes), never stock's admin caps.
+    // Headless --tvd-helper-mode never touches graphics nodes and drops to zero supplementary groups.
     gid_t groups[graphics_node_count]={};size_t group_count=0;
-    if(!check){
+    if(!check&&!tvd_helper_mode){
         const bool extra_nodes=getenv("ALVIDAA_EXTRA_GRAPHICS_NODES")&&!strcmp(getenv("ALVIDAA_EXTRA_GRAPHICS_NODES"),"1");
         struct stat node_stats[graphics_node_count]={},shm_dir_stat={};
         const struct stat* nodes[graphics_node_count]={};
@@ -1770,7 +2332,7 @@ int main(int argc,char** argv) {
     apm_arrow_keys=getenv("ALVIDAA_APM_ARROWS")&&!strcmp(getenv("ALVIDAA_APM_ARROWS"),"1");
     if(const char* resident=getenv("ALVIDAA_RESIDENT_IDLE"))
         if(strlen(resident)<=256)resident_idle_status=resident;
-    if(setgroups(check?0:group_count,check?nullptr:groups)||setgid(311)||setuid(311))return 125;
+    if(setgroups((check||tvd_helper_mode)?0:group_count,(check||tvd_helper_mode)?nullptr:groups)||setgid(311)||setuid(311))return 125;
     __user_cap_header_struct cap_header={_LINUX_CAPABILITY_VERSION_3,0};
     __user_cap_data_struct caps[2]={};
     if(syscall(SYS_capget,&cap_header,caps)||caps[0].effective||caps[1].effective)return 125;
@@ -1949,7 +2511,7 @@ int main(int argc,char** argv) {
     std::unique_ptr<native_source::Rpc> source_rpc_owner;
     std::unique_ptr<native_source::Model> source_model;
     std::unique_ptr<SourceSupervisor> source_owner;
-    if(native_source::switching_enabled&&fmtv_enabled&&!navigation_only&&!plex_trial&&model_service&&session){
+    if(native_source::switching_enabled&&(fmtv_enabled||tvd_helper_mode)&&!navigation_only&&!plex_trial&&model_service&&session){
         source_rpc_owner.reset(new native_source::Rpc(*model_service,[](std::string& evidence){
             // Memory floor (the existing app floor), not a vendor resource grant.
             unsigned long long availableKiB=0;char row[160];
@@ -1975,7 +2537,13 @@ int main(int argc,char** argv) {
     if(journey_trial&&!source_supervisor){report("journey-trial-authority-absent");stopping=1;}
 #endif
     DFBResult result=DFB_FAILURE;
-    do {
+    if(tvd_helper_mode){
+        result=run_tvd_helper_loop(client,name,request_focus
+#ifdef ALVIDAA_NATIVE_UI
+                                   ,settings_rpc.get()
+#endif
+                                   );
+    } else do {
         phase=GRAPHICS;report("graphics-starting");alarm(15);window_clean=false;
         IDirectFB* dfb=nullptr;
         if(!cancelled()) {

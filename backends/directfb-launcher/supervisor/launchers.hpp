@@ -179,7 +179,7 @@ inline LauncherManifest make_builtin_launcher(const std::string& ui_binary) {
     m.valid = !ui_binary.empty();
     m.builtin = true;
     m.id = kDefaultLauncherId;
-    m.name = "Alvidaa (Built-in)";
+    m.name = "Built-in (Alvidaa)";
     m.description = "Built-in DirectFB/GLES3 Lane 4 launcher (alvidaa-ui)";
     m.exec_abs = ui_binary;
     m.renderer = kRendererDirectFB;
@@ -568,6 +568,53 @@ inline bool write_pref_entry(const std::string& state_dir,
 
     const std::string target = state_dir + "/alvidaa-prefs.json";
     const std::string tmp = state_dir + "/.alvidaa-prefs.set." + std::to_string(static_cast<long>(getpid()));
+    int fd = open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+    if (fd < 0) return false;
+    bool ok = true;
+    size_t off = 0;
+    while (off < body.size()) {
+        ssize_t n = write(fd, body.data() + off, body.size() - off);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            ok = false;
+            break;
+        }
+        off += static_cast<size_t>(n);
+    }
+    if (ok && enforce_ownership && geteuid() == 0) {
+        if (fchown(fd, ui_uid, static_cast<gid_t>(ui_uid)) != 0) ok = false;
+    }
+    if (ok && fsync(fd) != 0) ok = false;
+    close(fd);
+    if (!ok || rename(tmp.c_str(), target.c_str()) != 0) {
+        unlink(tmp.c_str());
+        return false;
+    }
+    return true;
+}
+
+// Atomically publish a lightweight snapshot of validated installed launchers
+// into <state_dir>/launchers.json so built-in alvidaa-ui's Home Settings
+// Launcher Switcher can list and select them safely without scanning paths.
+inline bool write_launchers_snapshot(const std::string& state_dir,
+                                     const std::vector<LauncherManifest>& launchers,
+                                     const std::string& active_id,
+                                     uid_t ui_uid,
+                                     bool enforce_ownership) {
+    if (state_dir.empty()) return false;
+    picojson::array arr;
+    for (size_t i = 0; i < launchers.size(); ++i) {
+        arr.push_back(picojson::value(launchers[i].to_json(launchers[i].id == active_id)));
+    }
+    picojson::object root;
+    root["schema"] = picojson::value(1.0);
+    root["active"] = picojson::value(active_id.empty() ? std::string(kDefaultLauncherId) : active_id);
+    root["launchers"] = picojson::value(arr);
+    const std::string body = picojson::value(root).serialize() + "\n";
+    if (body.size() > 131072) return false;
+
+    const std::string target = state_dir + "/launchers.json";
+    const std::string tmp = state_dir + "/.launchers.sup." + std::to_string(static_cast<long>(getpid()));
     int fd = open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
     if (fd < 0) return false;
     bool ok = true;
