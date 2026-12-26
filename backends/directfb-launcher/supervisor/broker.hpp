@@ -1035,6 +1035,12 @@ private:
                               // P1015 boot Home: the shared status retains paused QDA while dmp is current.
                               (qda_idle_profile_ && cur_map["sourceName"] == "dmp" &&
                                st_id == "QDA" && st_st == "paused") ||
+                              // BRA (ISDB-Tb) MTK9602: resident Ginga DTV middleware holds the shared
+                              // app-status slot at ginga=started while Home is idle (70A6K P1124).
+                              // Require a resting source (None/dmp) so an active DTV screen still gates.
+                              (qda_idle_profile_ &&
+                               (cur_map["sourceName"] == "None" || cur_map["sourceName"] == "dmp") &&
+                               st_id == "ginga" && st_st == "started") ||
                               (st_st == "paused" && browser_apps_ != nullptr && is_native_family_status_id(st_id));
             }
             admitted_ = decoded_ok && policy && profile_provided && idle_apps_stopped &&
