@@ -321,7 +321,7 @@ def pair(host=None, pin_arg=None, brand=None, mac_case=None):
                     print(f"[{profile}] rejected (rc={p.rc}); next profile", flush=True)
                     p.stop()
                     continue
-            elif p.rc == 135 and active_mac_case == "auto" and ":" in active_mac and active_mac != active_mac.lower():
+            elif p.rc == 135 and active_mac_case == "auto" and ":" in active_mac and active_mac.lower() != active_mac.upper():
                 p.stop()
                 attempt_case = "lower"
                 print(f"[{profile}] rc=135 — retrying with lowercase colon MAC (--mac-case auto)", flush=True)
