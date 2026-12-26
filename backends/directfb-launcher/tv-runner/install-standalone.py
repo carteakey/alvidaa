@@ -7,10 +7,12 @@ and dry-run planning by default; live TV changes require --host ... --execute.
 """
 
 import argparse
+import base64
 import contextlib
 import fnmatch
 import gzip
 import hashlib
+import hmac
 import io
 import json
 import os
@@ -19,6 +21,7 @@ import re
 import secrets
 import shlex
 import shutil
+import socket
 import stat
 import subprocess
 import sys
@@ -63,6 +66,12 @@ PHOENIX_EARLY_ARM_END = '/* END ALVIDAA_PHOENIX_EARLY_ARM_V1 */'
 RE_SSHD_FAST_MARKER = '/* ALVIDAA_RE_SSHD_FAST_V1 */'
 DEFAULT_CURTAIN_SEC = 35
 DEFAULT_DROPBEAR_DIR = '/APPS/.re_sshd'
+DEFAULT_SU_BIN = 'vidaa-su'
+DEFAULT_SU_SHELL_PORT = 2323
+DEFAULT_SU_CMD_PORT = 2324
+DEFAULT_SU_WAKE_PORT = 2325
+SU_SHELL_CHUNK_BYTES = 24000
+SU_CONNECT_TIMEOUT_S = 5
 LAUNCHER_APP_JS_CANDIDATES = (
     '/APPS/channelA/operation-ui/apps/launcher/js/app.js',
     '/APPS/pkgs/tv.vidaa.app.operationui/CHA/apps/launcher/js/app.js',
@@ -1974,6 +1983,493 @@ class SshBackend:
         }
 
 
+_SU_NO_FALLBACK_MARKERS = (
+    'refused the token',
+    'no token file',
+    'cannot use the token file',
+    'refusing to read',
+    'refusing to write',
+    'never-touch',
+    'not a regular file',
+    'over the ',
+    'cannot read',
+    'cannot send',
+    'the command lane closed',
+    'bad reply',
+    'bad exit status',
+    'bad length',
+    'push failed',
+)
+
+_SU_PRE_SEND_MARKERS = (
+    'cannot connect to ',
+    'no address for ',
+    'the lane stayed asleep after the wake knock',
+    'wake knock failed:',
+    'the lane did not ask for a token',
+)
+
+
+def _is_su_transport_error(stderr_text: str) -> bool:
+    return stderr_text.lstrip().startswith('vidaa-su:')
+
+
+def _is_pre_send_cmd_failure(stderr_text: str) -> bool:
+    """True only when vidaa-su failed strictly before transmitting the request."""
+    if not _is_su_transport_error(stderr_text):
+        return False
+    low = stderr_text.lower()
+    if any(m in low for m in _SU_NO_FALLBACK_MARKERS):
+        return False
+    return any(m in low for m in _SU_PRE_SEND_MARKERS)
+
+
+def _sent_failure(detail: str) -> RuntimeError:
+    if 'after the request was sent' in detail:
+        return RuntimeError(detail)
+    return RuntimeError(
+        f'the command lane failed after the request was sent ({detail}) '
+        '- the TV may have acted on it already, so it is not repeated here'
+    )
+
+
+def _read_su_token(token_file: Path | None) -> bytes:
+    path = token_file or (Path.home() / '.config' / 'vidaa-su' / 'token')
+    try:
+        text = path.read_text(encoding='utf-8').strip()
+    except OSError as exc:
+        raise RuntimeError(
+            f'no token for the root lane ({path}): put one at ~/.config/vidaa-su/token'
+        ) from exc
+    if not re.fullmatch(r'[0-9a-fA-F]+', text) or len(text) < 32:
+        raise RuntimeError(f'invalid token format in {path}')
+    return bytes.fromhex(text)
+
+
+def _su_auth_answer(key: bytes, challenge: str, context: str = 'vidaa-su-v1') -> str:
+    return hmac.new(key, f'{context} {challenge}'.encode('utf-8'), hashlib.sha256).hexdigest()
+
+
+def _su_wake_knock(host: str, wake_port: int, key: bytes) -> bool:
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    except OSError:
+        return False
+    try:
+        sock.settimeout(5.0)
+        sock.sendto(b'WAKE-REQ\n', (host, wake_port))
+        data, _ = sock.recvfrom(1024)
+        text = data.decode('utf-8', 'replace').strip()
+        if not text.startswith('WAKE-NONCE '):
+            return False
+        nonce = text[len('WAKE-NONCE '):].strip()
+        mac = _su_auth_answer(key, nonce, context='vidaa-su-wake')
+        sock.sendto(f'WAKE {nonce} {mac}\n'.encode('utf-8'), (host, wake_port))
+        reply, _ = sock.recvfrom(1024)
+        return reply.decode('utf-8', 'replace').strip().startswith('WAKE-OK')
+    except OSError:
+        return False
+    finally:
+        with contextlib.suppress(OSError):
+            sock.close()
+
+
+def _su_authenticate_stream(sock: socket.socket, key: bytes) -> bytes:
+    """Complete CHALLENGE/AUTH/AUTHOK handshake matching root-channel.cjs and vidaa-su."""
+    buf = b''
+    stage = 0
+    sock.settimeout(15.0)
+    while True:
+        if b'\n' in buf:
+            line_bytes, buf = buf.split(b'\n', 1)
+            line = line_bytes.decode('utf-8', 'replace').strip()
+            if stage == 0:
+                if not line.startswith('CHALLENGE '):
+                    raise RuntimeError(f'the lane did not ask for a token: {line}')
+                nonce = line[len('CHALLENGE '):].strip()
+                answer = _su_auth_answer(key, nonce)
+                sock.sendall(f'AUTH {answer}\n'.encode('utf-8'))
+                stage = 1
+                continue
+            if line != 'AUTHOK':
+                raise RuntimeError(f'the lane refused the token: {line}')
+            return buf
+        chunk = sock.recv(4096)
+        if not chunk:
+            raise RuntimeError('the lane closed during the token handshake')
+        buf += chunk
+
+
+def _su_frame_command(command: str, tok: str, stdin_path: str | None = None) -> str:
+    """Frame command for the interactive shell lane with two-half markers (matches root-channel.cjs)."""
+    out_file = f'/tmp/alvidaa-rc-{tok}'  # noqa: S108
+    status_file = f'{out_file}-s'
+    begin = f"printf '%s%s\\n' '===BEGIN' '{tok}==='"
+    status_mark = f"printf '%s%s\\n' '===STATUS' '{tok}==='"
+    end = f"printf '%s%s\\n' '===END' '{tok}==='"
+    encoded = base64.b64encode(command.encode('utf-8')).decode('ascii')
+    run = f"eval \"$(printf '%s' '{encoded}' | base64 -d)\""
+    body = f'{{ base64 -d < {stdin_path} | {{ {run} ; }} ; }}' if stdin_path else f'{{ {run} ; }}'
+    cleanup = f'rm -f {out_file} {status_file}' + (f' {stdin_path}' if stdin_path else '')
+    return (
+        f'{body} > {out_file} 2>&1 ; echo $? > {status_file}'
+        f' ; {begin} ; cat {out_file}'
+        f' ; {status_mark} ; cat {status_file}'
+        f' ; {end} ; {cleanup}'
+    )
+
+
+def _su_parse_framed(buffer: str, begin: str, status_mark: str, end: str) -> tuple[int, str]:
+    idx_begin = buffer.find(begin)
+    idx_status = buffer.find(status_mark)
+    idx_end = buffer.find(end)
+    output = ''
+    if idx_begin >= 0:
+        stop = idx_status if idx_status > idx_begin else idx_end
+        output = buffer[idx_begin + len(begin):stop]
+        if output.startswith('\r\n'):
+            output = output[2:]
+        elif output.startswith('\n') or output.startswith('\r'):
+            output = output[1:]
+    status = 0
+    if idx_status >= 0:
+        rest = buffer[idx_status + len(status_mark):idx_end]
+        m = re.search(r'\d+', rest)
+        if m:
+            status = int(m.group(0))
+    return status, output
+
+
+class VidaaSuBackend(SshBackend):
+    """Executes checked commands on an SSH-free rooted TV over vidaa-su (only with --execute).
+
+    Prefers the adb-shaped command lane (vidaa-su --host <host> --cmd-port <port>).
+    Falls back to the interactive shell lane (TCP --su-shell-port) ONLY when the command
+    lane failed strictly before transmitting the request — never executing a command twice.
+    """
+
+    def __init__(
+        self,
+        host: str,
+        guard: NeverTouchGuard,
+        *,
+        su_bin: str = DEFAULT_SU_BIN,
+        cmd_port: int = DEFAULT_SU_CMD_PORT,
+        shell_port: int = DEFAULT_SU_SHELL_PORT,
+        wake_port: int = DEFAULT_SU_WAKE_PORT,
+        token_file: Path | None = None,
+    ) -> None:
+        self.host = host
+        self.guard = guard
+        self.su_bin = su_bin
+        self.cmd_port = int(cmd_port)
+        self.shell_port = int(shell_port)
+        self.wake_port = int(wake_port)
+        self.token_file = token_file
+        self.path_warnings: set[str] = set()
+        self.hook_warnings: set[str] = set()
+
+    def transport_info(self) -> dict:
+        return {
+            'transport': 'su',
+            'host': self.host,
+            'suBin': self.su_bin,
+            'cmdPort': self.cmd_port,
+            'shellPort': self.shell_port,
+        }
+
+    def _su_cmd_base(self) -> list[str]:
+        cmd = [self.su_bin, '--host', self.host, '--cmd-port', str(self.cmd_port)]
+        if self.token_file is not None:
+            cmd.extend(['--token-file', str(self.token_file)])
+        return cmd
+
+    def _run_su_cli(self, sub_args: list[str], *, timeout: int = 60) -> subprocess.CompletedProcess:
+        argv = self._su_cmd_base() + sub_args
+        return subprocess.run(argv, capture_output=True, timeout=timeout)
+
+    def _shell_run_once(self, command: str, timeout: int, stdin_path: str | None = None) -> tuple[int, str, bool]:
+        """Returns (rc, output, asleep_flag)."""
+        key = _read_su_token(self.token_file)
+        tok = secrets.token_hex(6)
+        begin = f'===BEGIN{tok}==='
+        status_mark = f'===STATUS{tok}==='
+        end = f'===END{tok}==='
+        try:
+            sock = socket.create_connection((self.host, self.shell_port), timeout=SU_CONNECT_TIMEOUT_S)
+        except OSError as exc:
+            raise ConnectionRefusedError(
+                f'the shell lane did not answer on {self.host}:{self.shell_port}: {exc}'
+            ) from exc
+        try:
+            leftover = _su_authenticate_stream(sock, key)
+            sock.settimeout(float(timeout))
+            sock.sendall((_su_frame_command(command, tok, stdin_path=stdin_path) + '\n').encode('utf-8'))
+            buf = leftover.decode('utf-8', 'replace')
+            while end not in buf:
+                chunk = sock.recv(8192)
+                if not chunk:
+                    if begin in buf:
+                        idx_b = buf.find(begin)
+                        idx_s = buf.find(status_mark)
+                        stop = idx_s if idx_s > idx_b else len(buf)
+                        out = buf[idx_b + len(begin):stop]
+                        if out.startswith('\r\n'):
+                            out = out[2:]
+                        elif out.startswith('\n') or out.startswith('\r'):
+                            out = out[1:]
+                        return 0, out, False
+                    raise RuntimeError('root channel closed before the command finished')
+                buf += chunk.decode('utf-8', 'replace')
+            rc, out = _su_parse_framed(buf, begin, status_mark, end)
+            return rc, out, False
+        finally:
+            with contextlib.suppress(OSError):
+                sock.close()
+
+    def _shell_run(self, command: str, timeout: int = 120, stdin_path: str | None = None) -> tuple[int, str]:
+        last_exc: Exception | None = None
+        for attempt in range(5):
+            try:
+                rc, out, _ = self._shell_run_once(command, timeout=timeout, stdin_path=stdin_path)
+                return rc, out
+            except ConnectionRefusedError as exc:
+                last_exc = exc
+                if attempt == 4:
+                    break
+                key = _read_su_token(self.token_file)
+                _su_wake_knock(self.host, self.wake_port, key)
+                time.sleep(1.5)
+        assert last_exc is not None
+        raise last_exc
+
+    def _shell_upload_b64_to(self, remote_b64: str, data: bytes, timeout: int = 120) -> None:
+        encoded = base64.b64encode(data).decode('ascii')
+        rc, out = self._shell_run(f'rm -f {shlex.quote(remote_b64)} && : > {shlex.quote(remote_b64)}', timeout=timeout)
+        if rc != 0:
+            raise RuntimeError(f'shell upload init failed (status {rc}): {out}')
+        for i in range(0, len(encoded), SU_SHELL_CHUNK_BYTES):
+            piece = encoded[i:i + SU_SHELL_CHUNK_BYTES]
+            rc, out = self._shell_run(
+                f"printf '%s' '{piece}' >> {shlex.quote(remote_b64)}",
+                timeout=timeout,
+            )
+            if rc != 0:
+                raise RuntimeError(f'shell upload chunk failed (status {rc}): {out}')
+
+    def _shell_write_file(self, norm: str, data: bytes, mode: int, owner: str | None = None,
+                          timeout: int = 120) -> None:
+        norm = self.guard.assert_allowed(norm)
+        parent = posixpath.dirname(norm)
+        self.guard.assert_allowed(parent)
+        tok = secrets.token_hex(6)
+        temp_base = f'/tmp/alvidaa-upload-{tok}'  # noqa: S108
+        temp_b64 = f'{temp_base}.b64'
+        self._shell_upload_b64_to(temp_b64, data, timeout=timeout)
+        chown = f'chown {owner} {shlex.quote(temp_base)} && ' if owner else ''
+        commit = (
+            remote_applet('stat')
+            + f'mkdir -p {shlex.quote(parent)}'
+            + f' && base64 -d {shlex.quote(temp_b64)} > {shlex.quote(temp_base)}'
+            + f' && rm -f {shlex.quote(temp_b64)}'
+            + f' && [ "$(tv_stat -c %s {shlex.quote(temp_base)})" = {len(data)} ]'
+            + f' && chmod {mode:o} {shlex.quote(temp_base)}'
+            + f' && {chown}[ ! -d {shlex.quote(norm)} ]'
+            + f' && mv -f {shlex.quote(temp_base)} {shlex.quote(norm)}'
+        )
+        rc, out = self._shell_run(commit, timeout=timeout)
+        if rc != 0:
+            raise RuntimeError(f'shell upload commit failed (status {rc}): {out}')
+
+    def _run(self, cmd: str, stdin_bytes: bytes | None = None, check: bool = True,
+             timeout: int = 60) -> subprocess.CompletedProcess:
+        tmp_stdin: Path | None = None
+        try:
+            if stdin_bytes is not None:
+                fd, tmp_name = tempfile.mkstemp(prefix='alvidaa-su-in-')
+                tmp_stdin = Path(tmp_name)
+                with os.fdopen(fd, 'wb') as f:
+                    f.write(stdin_bytes)
+                sub_args = ['execin', str(tmp_stdin), cmd]
+            else:
+                sub_args = ['exec', cmd]
+            argv = self._su_cmd_base() + sub_args
+            try:
+                proc = self._run_su_cli(sub_args, timeout=timeout)
+            except OSError:
+                # vidaa-su binary could not be executed: nothing left this host.
+                stdin_path = None
+                if stdin_bytes is not None:
+                    stdin_path = f'/tmp/alvidaa-in-{secrets.token_hex(6)}.b64'  # noqa: S108
+                    self._shell_upload_b64_to(stdin_path, stdin_bytes, timeout=max(timeout, 60))
+                rc, out_text = self._shell_run(cmd, timeout=timeout, stdin_path=stdin_path)
+                proc = subprocess.CompletedProcess(
+                    ['vidaa-su-shell', self.host, cmd], rc, out_text.encode('utf-8'), b''
+                )
+            except subprocess.TimeoutExpired as exc:
+                raise _sent_failure(f'timed out after {timeout}s') from exc
+            else:
+                stderr_text = proc.stderr.decode('utf-8', 'replace')
+                if proc.returncode != 0 and _is_pre_send_cmd_failure(stderr_text):
+                    # Command lane failed strictly before sending: shell lane takes over.
+                    stdin_path = None
+                    if stdin_bytes is not None:
+                        stdin_path = f'/tmp/alvidaa-in-{secrets.token_hex(6)}.b64'  # noqa: S108
+                        self._shell_upload_b64_to(stdin_path, stdin_bytes, timeout=max(timeout, 60))
+                    rc, out_text = self._shell_run(cmd, timeout=timeout, stdin_path=stdin_path)
+                    proc = subprocess.CompletedProcess(
+                        ['vidaa-su-shell', self.host, cmd], rc, out_text.encode('utf-8'), b''
+                    )
+                elif proc.returncode != 0 and _is_su_transport_error(stderr_text):
+                    # Post-send failure (or auth/refusal): NEVER fall back to shell lane.
+                    raise _sent_failure(stderr_text.strip().splitlines()[-1])
+        finally:
+            if tmp_stdin is not None:
+                tmp_stdin.unlink(missing_ok=True)
+        if check and proc.returncode != 0:
+            raise subprocess.CalledProcessError(proc.returncode, argv, output=proc.stdout, stderr=proc.stderr)
+        return proc
+
+    def status(self, timeout: int = 30) -> str:
+        argv = self._su_cmd_base() + ['status']
+        try:
+            proc = self._run_su_cli(['status'], timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            raise _sent_failure(f'status timed out after {timeout}s') from exc
+        if proc.returncode != 0:
+            err = proc.stderr.decode('utf-8', 'replace').strip()
+            raise RuntimeError(err or f'vidaa-su status failed with exit code {proc.returncode}')
+        return proc.stdout.decode('utf-8', 'replace')
+
+    def read_bytes(self, tv_path: str) -> bytes:
+        norm = self.guard.normalize_tv_path(tv_path)
+        with tempfile.TemporaryDirectory(prefix='alvidaa-su-pull-') as td:
+            local_dst = Path(td) / 'pulled'
+            sub_args = ['pull', norm, str(local_dst)]
+            try:
+                proc = self._run_su_cli(sub_args, timeout=120)
+            except OSError:
+                return self._shell_read_bytes(norm)
+            except subprocess.TimeoutExpired as exc:
+                raise _sent_failure(f'PULL {norm} timed out') from exc
+            stderr_text = proc.stderr.decode('utf-8', 'replace')
+            if proc.returncode == 0:
+                if not local_dst.is_file():
+                    raise RuntimeError(f'vidaa-su pull succeeded but did not write {local_dst}')
+                return local_dst.read_bytes()
+            if _is_pre_send_cmd_failure(stderr_text):
+                return self._shell_read_bytes(norm)
+            # Post-send failure (including daemon never-touch refusal): NEVER bypass via shell lane.
+            detail = stderr_text.strip().splitlines()[-1] if stderr_text.strip() else f'exit {proc.returncode}'
+            raise _sent_failure(detail)
+
+    def _shell_read_bytes(self, norm: str) -> bytes:
+        norm = self.guard.normalize_tv_path(norm)
+        rc, out = self._shell_run(
+            remote_applet('base64') + f'tv_base64 < {shlex.quote(norm)}',
+            timeout=120,
+        )
+        if rc != 0:
+            raise RuntimeError(f'cannot read {norm} over the root channel (status {rc})')
+        return base64.b64decode(''.join(out.split()))
+
+    def read_prefs(self, path: str) -> bytes | None:
+        state = posixpath.dirname(self.guard.normalize_tv_path(path))
+        install = posixpath.dirname(state)
+        args = [f'{install}/bin/alvidaa-supervisor', '--read-prefs', '--state', state] + _profile_args(install, self)
+        tok = secrets.token_hex(6)
+        tmp_out = f'/tmp/.alvidaa-rp-{tok}'  # noqa: S108
+        cmd = (
+            remote_applet('base64')
+            + f'{shlex.join(args)} > {shlex.quote(tmp_out)} 2>/dev/null; rc=$?; '
+            + f'if [ "$rc" = 0 ]; then tv_base64 < {shlex.quote(tmp_out)}; fi; '
+            + f'rm -f {shlex.quote(tmp_out)}; exit "$rc"'
+        )
+        r = self._run(cmd, check=False)
+        if r.returncode == 3:
+            return None
+        if r.returncode != 0:
+            raise RuntimeError('Cannot safely read preferences; files retained for manual recovery')
+        return base64.b64decode(''.join(r.stdout.decode('ascii', 'replace').split()))
+
+    def write_bytes(self, tv_path: str, data: bytes, mode: int, owner: str | None = None) -> None:
+        norm = self.guard.assert_allowed(tv_path)
+        parent = posixpath.dirname(norm)
+        self.guard.assert_allowed(parent)
+        if owner is not None and not re.fullmatch(r'\d+:\d+', owner):
+            raise RuntimeError(f'Invalid owner {owner!r}')
+        if owner is not None:
+            # Delegate ownership-changing writes to SshBackend's atomic private-staging-dir path
+            # (uses execin on command lane; shell lane fallback only on pre-send failure).
+            super().write_bytes(norm, data, mode, owner=owner)
+            return
+        self._run(f'mkdir -p {shlex.quote(parent)}', check=True)
+        with tempfile.TemporaryDirectory(prefix='alvidaa-su-push-') as td:
+            local_src = Path(td) / 'payload'
+            local_src.write_bytes(data)
+            sub_args = ['push', str(local_src), norm, f'mode={mode:o}']
+            try:
+                proc = self._run_su_cli(sub_args, timeout=180)
+            except OSError:
+                self._shell_write_file(norm, data, mode, owner=None, timeout=180)
+                return
+            except subprocess.TimeoutExpired as exc:
+                raise _sent_failure(f'PUSH {norm} timed out') from exc
+            if proc.returncode == 0:
+                return
+            stderr_text = proc.stderr.decode('utf-8', 'replace')
+            if _is_pre_send_cmd_failure(stderr_text):
+                self._shell_write_file(norm, data, mode, owner=None, timeout=180)
+                return
+            # Post-send failure (including daemon refusal): NEVER push a second time.
+            detail = stderr_text.strip().splitlines()[-1] if stderr_text.strip() else f'exit {proc.returncode}'
+            raise _sent_failure(detail)
+
+    def run_supervisor_cmd(self, supervisor_tv_path: str, args: list[str]) -> dict:
+        norm = self.guard.normalize_tv_path(supervisor_tv_path)
+        tok = secrets.token_hex(6)
+        err_file = f'/tmp/.alvidaa-sup-{tok}.err'  # noqa: S108
+        marker = f'__ALVIDAA_ERR_{tok}__'
+        quoted = shlex.join([norm] + args)
+        cmd = (
+            f'{quoted} 2>{shlex.quote(err_file)}; rc=$?; '
+            f'if [ -s {shlex.quote(err_file)} ]; then printf "\\n%s\\n" {shlex.quote(marker)}; cat {shlex.quote(err_file)}; fi; '
+            f'rm -f {shlex.quote(err_file)}; exit "$rc"'
+        )
+        r = self._run(cmd, check=False)
+        raw = r.stdout.decode('utf-8', errors='replace')
+        if marker in raw:
+            out_part, err_part = raw.split(marker, 1)
+            out = out_part.strip()
+            err = err_part.strip()
+        else:
+            out = raw.strip()
+            err = r.stderr.decode('utf-8', errors='replace').strip()
+        try:
+            return {'rc': r.returncode, 'json': json.loads(out.splitlines()[-1]) if out else None}
+        except json.JSONDecodeError:
+            return {'rc': r.returncode, 'stdout': out, 'stderr': err}
+
+    def run_ephemeral_trial(self, trial_dir: str, duration_s: int, first_frame_timeout_ms: int,
+                            allow_reboot: bool = False) -> dict:
+        try:
+            return super().run_ephemeral_trial(
+                trial_dir, duration_s, first_frame_timeout_ms, allow_reboot=allow_reboot
+            )
+        except RuntimeError as exc:
+            if allow_reboot and 'after the request was sent' in str(exc):
+                return {
+                    'supervisorRc': None,
+                    'suDisconnected': True,
+                    'firstFrame': False,
+                    'events': [],
+                    'rawLogLines': [],
+                    'postRestoreStatus': None,
+                    'stderr': str(exc),
+                }
+            raise
+
+
 # --- Core operations ---
 
 def build_install_plan(install_dir: str, ui_dir: Path, supervisor_dir: Path, assets_dir: Path,
@@ -2738,7 +3234,8 @@ def default_trial_dir(profile: dict) -> str:
 
 
 def do_doctor(install_dir: str, ui_dir: Path, supervisor_dir: Path, assets_dir: Path,
-              profile: dict, guard: NeverTouchGuard) -> dict:
+              profile: dict, guard: NeverTouchGuard,
+              transport_info: dict | None = None, backend=None) -> dict:
     checks = []
     ok = True
 
@@ -2747,6 +3244,18 @@ def do_doctor(install_dir: str, ui_dir: Path, supervisor_dir: Path, assets_dir: 
         if not passed:
             ok = False
         checks.append({'check': name, 'ok': passed, 'detail': detail})
+
+    # 0. Transport metadata (and live vidaa-su status probe when executing over su).
+    if transport_info is not None:
+        t_detail = dict(transport_info)
+        t_ok = True
+        if backend is not None and isinstance(backend, VidaaSuBackend):
+            try:
+                t_detail['status'] = backend.status().strip()
+            except Exception as exc:
+                t_ok = False
+                t_detail['error'] = str(exc)
+        record('transport', t_ok, t_detail)
 
     # 1. Never-touch guard (already self-tested in NeverTouchGuard.__init__).
     try:
@@ -2830,7 +3339,7 @@ def do_doctor(install_dir: str, ui_dir: Path, supervisor_dir: Path, assets_dir: 
 
     total_bytes = ui_bytes + sup_bytes + assets_bytes
     recommended_free = total_bytes + 32 * 1024 * 1024
-    return {
+    res = {
         'action': 'doctor',
         'ok': ok,
         'footprint': {
@@ -2841,6 +3350,9 @@ def do_doctor(install_dir: str, ui_dir: Path, supervisor_dir: Path, assets_dir: 
         },
         'checks': checks,
     }
+    if transport_info is not None and transport_info.get('transport'):
+        res['transport'] = transport_info['transport']
+    return res
 
 
 def do_trial(trial_dir: str, ui_dir: Path, supervisor_dir: Path, assets_dir: Path,
@@ -3137,10 +3649,18 @@ def make_backend(args, guard: NeverTouchGuard):
     if args.host:
         if not args.execute:
             raise SystemExit('Live TV operations require --execute (use `plan`, `doctor`, or `--local-root` for offline dry-run)')
+        if getattr(args, 'transport', 'ssh') == 'su':
+            return VidaaSuBackend(
+                args.host,
+                guard,
+                su_bin=getattr(args, 'su_bin', DEFAULT_SU_BIN),
+                cmd_port=getattr(args, 'su_cmd_port', DEFAULT_SU_CMD_PORT),
+                shell_port=getattr(args, 'su_shell_port', DEFAULT_SU_SHELL_PORT),
+            )
         if not args.key or not args.known_hosts:
             raise SystemExit('Live TV operations require --key and --known-hosts')
         return SshBackend(args.host, args.port, args.key, args.known_hosts, guard)
-    raise SystemExit('Specify either --local-root <dir> (offline) or --host <ip> --key <k> --known-hosts <kh> --execute')
+    raise SystemExit('Specify either --local-root <dir> (offline) or --host <ip> --key <k> --known-hosts <kh> --execute (or --transport su)')
 
 
 def note_path_warnings(res: dict, backend) -> None:
@@ -3222,11 +3742,19 @@ def main(argv: list[str] | None = None) -> int:
                         help='Clear the per-boot fallback marker and the reboot-restore cooldown marker on enable')
     parser.add_argument('--keep-prefs', action='store_true', help='Backup alvidaa-prefs.json before uninstall')
     parser.add_argument('--local-root', type=Path, default=None, help='Offline local root directory representing TV /')
-    parser.add_argument('--host', default=None, help='TV LAN IP for live SSH deployment')
+    parser.add_argument('--transport', choices=['ssh', 'su'], default='ssh',
+                        help='Live TV transport backend: ssh (default) or su (vidaa-su for TVs without Dropbear)')
+    parser.add_argument('--su-bin', default=os.environ.get('VIDAA_SU_BIN') or DEFAULT_SU_BIN,
+                        help='Path to vidaa-su client binary for --transport su (default: $VIDAA_SU_BIN or vidaa-su)')
+    parser.add_argument('--su-cmd-port', type=int, default=DEFAULT_SU_CMD_PORT,
+                        help=f'vidaa-su command lane TCP port (default: {DEFAULT_SU_CMD_PORT})')
+    parser.add_argument('--su-shell-port', type=int, default=DEFAULT_SU_SHELL_PORT,
+                        help=f'vidaa-su shell lane TCP port for pre-send fallback (default: {DEFAULT_SU_SHELL_PORT})')
+    parser.add_argument('--host', default=None, help='TV LAN IP for live SSH or vidaa-su deployment')
     parser.add_argument('--port', type=int, default=8008, help='TV SSH port (default 8008)')
     parser.add_argument('--key', type=Path, default=None, help='SSH private key path')
     parser.add_argument('--known-hosts', type=Path, default=None, help='SSH known_hosts path')
-    parser.add_argument('--execute', action='store_true', help='Required to execute live SSH changes on a TV')
+    parser.add_argument('--execute', action='store_true', help='Required to execute live SSH or vidaa-su changes on a TV')
     args = parser.parse_args(argv)
 
     with contextlib.ExitStack() as stack:
@@ -3264,7 +3792,26 @@ def main(argv: list[str] | None = None) -> int:
         install_dir = guard.assert_allowed(args.install_dir or profile['installDir'])
 
         if args.action == 'doctor':
-            res = do_doctor(install_dir, args.ui_dir, args.supervisor_dir, args.assets_dir, profile, guard)
+            if backend is not None and isinstance(backend, VidaaSuBackend):
+                transport_info = backend.transport_info()
+            elif args.transport == 'su':
+                transport_info = {
+                    'transport': 'su',
+                    'host': args.host,
+                    'suBin': args.su_bin,
+                    'cmdPort': args.su_cmd_port,
+                    'shellPort': args.su_shell_port,
+                }
+            else:
+                transport_info = {
+                    'transport': 'ssh',
+                    'host': args.host,
+                    'port': args.port,
+                }
+            res = do_doctor(
+                install_dir, args.ui_dir, args.supervisor_dir, args.assets_dir, profile, guard,
+                transport_info=transport_info, backend=backend,
+            )
             print(json.dumps(res, indent=2))
             return 0 if res['ok'] else 1
 

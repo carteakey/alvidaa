@@ -2081,5 +2081,454 @@ esac''')
             self.backend.check_rollback_paths([str(sym)], vendor_tree_file=str(sym))
 
 
+class VidaaSuBackendTests(unittest.TestCase):
+    """Tests for VidaaSuBackend (--transport su): command lane, shell-lane fallback, and no double-exec."""
+
+    def setUp(self) -> None:
+        self.mod = load_installer()
+        self.guard = self.mod.NeverTouchGuard()
+        self.td = tempfile.TemporaryDirectory(prefix='alvidaa-su-test-')
+        self.root = Path(self.td.name)
+        self.tv_root = self.root / 'tv'
+        self.tv_root.mkdir()
+        self.log_path = self.root / 'calls.jsonl'
+        self.shell_log_path = self.root / 'shell_calls.jsonl'
+        self.token_hex = 'ab' * 32
+        self.token_file = self.root / 'token'
+        self.token_file.write_text(self.token_hex + '\n', encoding='utf-8')
+        self.token_file.chmod(0o600)
+
+        self.ui_dir = self.root / 'ui_build'
+        self.sup_dir = self.root / 'sup_build'
+        self.assets_dir = self.root / 'assets'
+        make_candidate_dir(self.ui_dir, 'native-replacement-fmtv', b'\x7fELF-mock-ui')
+        make_candidate_dir(self.sup_dir, 'alvidaa-supervisor', b'\x7fELF-mock-sup', role='alvidaa-supervisor')
+        self.assets_dir.mkdir()
+        (self.assets_dir / 'Inter.ttf').write_bytes(b'ttf')
+        (self.assets_dir / 'fonts.list').write_text('Inter.ttf\n', encoding='utf-8')
+        (self.assets_dir / 'wallpaper.rgba').write_bytes(b'\x00' * 16)
+
+        self.fake_su = self.root / 'fake-vidaa-su'
+        self.fake_su.write_text(
+            '''#!/usr/bin/env python3
+import json, os, shutil, subprocess, sys, time
+from pathlib import Path
+
+log_file = Path(os.environ['FAKE_SU_LOG'])
+mode = os.environ.get('FAKE_SU_MODE', 'ok')
+argv = sys.argv[1:]
+
+def record(entry):
+    with log_file.open('a', encoding='utf-8') as f:
+        f.write(json.dumps(entry) + '\\n')
+
+host = None
+cmd_port = None
+token_file = None
+i = 0
+while i < len(argv):
+    if argv[i] == '--host':
+        host = argv[i + 1]; i += 2
+    elif argv[i] == '--cmd-port':
+        cmd_port = int(argv[i + 1]); i += 2
+    elif argv[i] == '--token-file':
+        token_file = argv[i + 1]; i += 2
+    else:
+        break
+verb = argv[i] if i < len(argv) else ''
+rest = argv[i + 1:]
+
+record({'host': host, 'cmdPort': cmd_port, 'tokenFile': token_file, 'verb': verb, 'args': rest, 'mode': mode})
+
+if mode == 'pre_send_fail':
+    sys.stderr.write(f'vidaa-su: cannot connect to {host}:{cmd_port}: Connection refused\\n')
+    sys.exit(1)
+if mode == 'auth_refused':
+    sys.stderr.write('vidaa-su: the lane refused the token: ERR no token\\n')
+    sys.exit(1)
+if mode == 'refused_read' and verb == 'pull':
+    sys.stderr.write(f'vidaa-su: refusing to read {rest[0]} (never-touch rule /OAD)\\n')
+    sys.exit(1)
+if mode == 'timeout':
+    time.sleep(5)
+    sys.exit(1)
+
+if verb == 'status':
+    print('pid: 1234\\nshell lane: awake\\ncommand lane: awake')
+    sys.exit(0)
+if verb == 'exec':
+    cmd = ' '.join(rest)
+    if mode == 'post_send_fail':
+        marker = os.environ.get('FAKE_SU_RAN_MARKER')
+        if marker:
+            with open(marker, 'a', encoding='utf-8') as mf:
+                mf.write('ran\\n')
+        sys.stderr.write('vidaa-su: the command lane closed\\n')
+        sys.exit(1)
+    r = subprocess.run(['sh', '-c', cmd], capture_output=True)
+    # Emulate vidaa-su: merged stdout+stderr with lossy UTF-8 text output.
+    merged = (r.stdout + r.stderr).decode('utf-8', 'replace')
+    sys.stdout.write(merged)
+    sys.exit(r.returncode)
+if verb == 'execin':
+    data = Path(rest[0]).read_bytes()
+    cmd = ' '.join(rest[1:])
+    if mode == 'post_send_fail':
+        sys.stderr.write('vidaa-su: cannot read: Connection reset by peer\\n')
+        sys.exit(1)
+    r = subprocess.run(['sh', '-c', cmd], input=data, capture_output=True)
+    merged = (r.stdout + r.stderr).decode('utf-8', 'replace')
+    sys.stdout.write(merged)
+    sys.exit(r.returncode)
+if verb == 'pull':
+    remote, local = rest[0], rest[1]
+    if mode == 'post_send_fail':
+        sys.stderr.write('vidaa-su: cannot read: Connection reset by peer\\n')
+        sys.exit(1)
+    data = Path(remote).read_bytes()
+    Path(local).write_bytes(data)
+    print(f'{remote} -> {local} ({len(data)} bytes)')
+    sys.exit(0)
+if verb == 'push':
+    local, remote = rest[0], rest[1]
+    mode_arg = rest[2] if len(rest) > 2 else None
+    if mode == 'post_send_fail':
+        sys.stderr.write('vidaa-su: push failed: disk error\\n')
+        sys.exit(1)
+    data = Path(local).read_bytes()
+    dst = Path(remote)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    dst.write_bytes(data)
+    if mode_arg and mode_arg.startswith('mode='):
+        os.chmod(dst, int(mode_arg.split('=', 1)[1], 8))
+    print(f'{local} -> {remote} (wrote {len(data)} bytes)')
+    sys.exit(0)
+
+sys.stderr.write(f'vidaa-su: unknown command: {verb}\\n')
+sys.exit(2)
+''',
+            encoding='utf-8',
+        )
+        self.fake_su.chmod(0o755)
+        self._env_patch = patch.dict(os.environ, {'FAKE_SU_LOG': str(self.log_path), 'FAKE_SU_MODE': 'ok'})
+        self._env_patch.start()
+
+    def tearDown(self) -> None:
+        self._env_patch.stop()
+        self.td.cleanup()
+
+    def _read_calls(self) -> list[dict]:
+        if not self.log_path.exists():
+            return []
+        return [json.loads(line) for line in self.log_path.read_text(encoding='utf-8').splitlines() if line.strip()]
+
+    def _start_shell_server(self):
+        """Start a minimal authenticated TCP shell-lane server matching root-channel.cjs."""
+        import hashlib
+        import hmac
+        import socket
+        import threading
+
+        key = bytes.fromhex(self.token_hex)
+        log_path = self.shell_log_path
+        srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        srv.bind(('127.0.0.1', 0))
+        srv.listen(8)
+        port = srv.getsockname()[1]
+        stop = threading.Event()
+
+        def handle(conn):
+            try:
+                nonce = 'deadbeef1234'
+                conn.sendall(f'CHALLENGE {nonce}\n'.encode('utf-8'))
+                buf = b''
+                while b'\n' not in buf:
+                    chunk = conn.recv(4096)
+                    if not chunk:
+                        return
+                    buf += chunk
+                auth_line, buf = buf.split(b'\n', 1)
+                expected = hmac.new(key, f'vidaa-su-v1 {nonce}'.encode('utf-8'), hashlib.sha256).hexdigest()
+                if auth_line.decode('utf-8').strip() != f'AUTH {expected}':
+                    conn.sendall(b'ERR no token\n')
+                    return
+                conn.sendall(b'AUTHOK\n')
+                while b'\n' not in buf:
+                    chunk = conn.recv(65536)
+                    if not chunk:
+                        return
+                    buf += chunk
+                cmd_line = buf.split(b'\n', 1)[0].decode('utf-8')
+                with log_path.open('a', encoding='utf-8') as f:
+                    f.write(json.dumps({'line': cmd_line}) + '\n')
+                # Echo the line like a real interactive shell (tests two-half marker separation).
+                conn.sendall((cmd_line + '\n').encode('utf-8'))
+                r = subprocess.run(['sh', '-c', cmd_line], capture_output=True)
+                conn.sendall(r.stdout + r.stderr)
+            finally:
+                conn.close()
+
+        def serve():
+            srv.settimeout(0.2)
+            while not stop.is_set():
+                try:
+                    conn, _ = srv.accept()
+                except socket.timeout:
+                    continue
+                except OSError:
+                    break
+                t = threading.Thread(target=handle, args=(conn,), daemon=True)
+                t.start()
+
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+
+        def close():
+            stop.set()
+            srv.close()
+            thread.join(timeout=2)
+
+        return port, close
+
+    def _read_shell_calls(self) -> list[dict]:
+        if not self.shell_log_path.exists():
+            return []
+        return [json.loads(line) for line in self.shell_log_path.read_text(encoding='utf-8').splitlines() if line.strip()]
+
+    def test_vidaa_su_run_read_write_status_and_never_touch(self) -> None:
+        backend = self.mod.VidaaSuBackend(
+            '127.0.0.1',
+            self.guard,
+            su_bin=str(self.fake_su),
+            cmd_port=2424,
+            shell_port=2423,
+            token_file=self.token_file,
+        )
+        self.assertEqual(backend.transport_info(), {
+            'transport': 'su',
+            'host': '127.0.0.1',
+            'suBin': str(self.fake_su),
+            'cmdPort': 2424,
+            'shellPort': 2423,
+        })
+        st = backend.status()
+        self.assertIn('command lane: awake', st)
+
+        # Binary write via push (owner=None) + binary read via pull.
+        blob = bytes(range(256)) + b'\x00\xff\xfe\x80'
+        target = self.tv_root / 'sub/bin.dat'
+        backend.write_bytes(str(target), blob, 0o751)
+        self.assertEqual(target.read_bytes(), blob)
+        self.assertEqual(target.stat().st_mode & 0o777, 0o751)
+        self.assertEqual(backend.read_bytes(str(target)), blob)
+        calls = self._read_calls()
+        self.assertTrue(any(c['verb'] == 'push' and c['cmdPort'] == 2424 for c in calls))
+        self.assertTrue(any(c['verb'] == 'pull' and c['cmdPort'] == 2424 for c in calls))
+
+        # _run with exec and execin (binary stdin preserved).
+        r_echo = backend._run('printf "hello-su\\n"')
+        self.assertEqual(r_echo.stdout, b'hello-su\n')
+        in_dest = self.tv_root / 'in.bin'
+        backend._run(f'cat > {in_dest}', stdin_bytes=b'\x00\x01\x02raw-stdin')
+        self.assertEqual(in_dest.read_bytes(), b'\x00\x01\x02raw-stdin')
+
+        # Non-zero exit from a normal command is returned (not treated as transport failure).
+        r_miss = backend._run(f'test -e {self.tv_root}/nope', check=False)
+        self.assertEqual(r_miss.returncode, 1)
+
+        # run_supervisor_cmd separates stderr warnings from JSON stdout.
+        sup = self.tv_root / 'fake-sup'
+        sup.write_text('#!/bin/sh\necho \'{"ok":true}\'\necho "noisy-warning" >&2\n', encoding='utf-8')
+        sup.chmod(0o755)
+        sup_res = backend.run_supervisor_cmd(str(sup), ['--status'])
+        self.assertEqual(sup_res['rc'], 0)
+        self.assertEqual(sup_res['json'], {'ok': True})
+
+        # read_prefs preserves binary bytes and maps rc=3 to None.
+        inst = self.tv_root / 'inst'
+        (inst / 'bin').mkdir(parents=True)
+        (inst / 'state').mkdir(parents=True)
+        fake_rp = inst / 'bin/alvidaa-supervisor'
+        fake_rp.write_text(
+            '#!/bin/sh\n'
+            'if [ -e "' + str(inst / 'state/prefs.bin') + '" ]; then cat "' + str(inst / 'state/prefs.bin') + '"; exit 0; fi\n'
+            'exit 3\n',
+            encoding='utf-8',
+        )
+        fake_rp.chmod(0o755)
+        self.assertIsNone(backend.read_prefs(str(inst / 'state/prefs.bin')))
+        (inst / 'state/prefs.bin').write_bytes(blob)
+        self.assertEqual(backend.read_prefs(str(inst / 'state/prefs.bin')), blob)
+
+        # NeverTouchGuard blocks forbidden writes and traversal before invoking vidaa-su.
+        before = len(self._read_calls())
+        for bad in ('/OAD/evil.ipk', '/opt/hisenseUI/startgui.sh', '/var/local/../../../OAD/x'):
+            with self.assertRaises(self.mod.NeverTouchError):
+                backend.write_bytes(bad, b'bad', 0o644)
+        self.assertEqual(len(self._read_calls()), before)
+
+    def test_pre_send_failure_falls_back_to_shell_lane(self) -> None:
+        shell_port, close = self._start_shell_server()
+        try:
+            backend = self.mod.VidaaSuBackend(
+                '127.0.0.1',
+                self.guard,
+                su_bin=str(self.fake_su),
+                cmd_port=2424,
+                shell_port=shell_port,
+                token_file=self.token_file,
+            )
+            with patch.dict(os.environ, {'FAKE_SU_MODE': 'pre_send_fail'}):
+                # 1) exec fallback (including exact newline handling & echo separation).
+                r = backend._run('printf "line1\\nline2\\n"')
+                self.assertEqual(r.stdout, b'line1\nline2\n')
+
+                # 2) write_bytes fallback (atomic chunked base64 upload via pre-send fallback).
+                dest = self.tv_root / 'fallback/payload.bin'
+                payload = bytes(range(256)) * 2
+                backend.write_bytes(str(dest), payload, 0o640)
+                self.assertEqual(dest.read_bytes(), payload)
+                self.assertEqual(dest.stat().st_mode & 0o777, 0o640)
+
+                # 3) read_bytes fallback (base64 round-trip preserves raw bytes).
+                self.assertEqual(backend.read_bytes(str(dest)), payload)
+
+                # 4) execin fallback (uploads stdin over shell lane and runs command).
+                stdin_dest = self.tv_root / 'fallback/stdin.bin'
+                backend._run(f'cat > {stdin_dest}', stdin_bytes=b'\x00\xffstdin-ok')
+                self.assertEqual(stdin_dest.read_bytes(), b'\x00\xffstdin-ok')
+
+            self.assertGreaterEqual(len(self._read_shell_calls()), 4)
+        finally:
+            close()
+
+    def test_post_send_failure_and_refusals_never_run_twice(self) -> None:
+        shell_port, close = self._start_shell_server()
+        ran_marker = self.root / 'ran.marker'
+        try:
+            backend = self.mod.VidaaSuBackend(
+                '127.0.0.1',
+                self.guard,
+                su_bin=str(self.fake_su),
+                cmd_port=2424,
+                shell_port=shell_port,
+                token_file=self.token_file,
+            )
+            # 1) Command lane accepted exec and closed -> must NOT fall back to shell lane!
+            with patch.dict(os.environ, {'FAKE_SU_MODE': 'post_send_fail', 'FAKE_SU_RAN_MARKER': str(ran_marker)}):
+                with self.assertRaisesRegex(RuntimeError, 'after the request was sent'):
+                    backend._run('echo once')
+                self.assertEqual(ran_marker.read_text(encoding='utf-8').splitlines(), ['ran'])
+                self.assertEqual(self._read_shell_calls(), [])
+
+                # 2) execin post-send drop -> must NOT fall back!
+                with self.assertRaisesRegex(RuntimeError, 'after the request was sent'):
+                    backend._run('cat > /dev/null', stdin_bytes=b'abc')
+                self.assertEqual(self._read_shell_calls(), [])
+
+                # 3) pull post-send drop -> must NOT fall back!
+                with self.assertRaisesRegex(RuntimeError, 'after the request was sent'):
+                    backend.read_bytes(str(self.tv_root / 'any'))
+                self.assertEqual(self._read_shell_calls(), [])
+
+                # 4) push post-send error -> must NOT fall back!
+                with patch.object(backend, '_run', return_value=subprocess.CompletedProcess([], 0, b'', b'')), \
+                        self.assertRaisesRegex(RuntimeError, 'after the request was sent'):
+                    backend.write_bytes(str(self.tv_root / 'once.bin'), b'data', 0o644)
+                self.assertEqual(self._read_shell_calls(), [])
+
+            # 5) Timeout -> post-send, must NOT fall back!
+            with patch.dict(os.environ, {'FAKE_SU_MODE': 'timeout'}), \
+                    self.assertRaisesRegex(RuntimeError, 'after the request was sent'):
+                backend._run('echo slow', timeout=1)
+            self.assertEqual(self._read_shell_calls(), [])
+
+            # 6) Daemon never-touch refusal on pull -> must NOT bypass via shell lane!
+            with patch.dict(os.environ, {'FAKE_SU_MODE': 'refused_read'}), \
+                    self.assertRaisesRegex(RuntimeError, 'refusing to read'):
+                backend.read_bytes('/OAD/foo')
+            self.assertEqual(self._read_shell_calls(), [])
+
+            # 7) Token refusal -> must NOT fall back or knock!
+            with patch.dict(os.environ, {'FAKE_SU_MODE': 'auth_refused'}), \
+                    self.assertRaisesRegex(RuntimeError, 'refused the token'):
+                backend._run('echo hi')
+            self.assertEqual(self._read_shell_calls(), [])
+        finally:
+            close()
+
+    def test_cli_transport_flags_doctor_and_plan_end_to_end(self) -> None:
+        # Default --transport ssh still requires --key and --known-hosts.
+        r_ssh = subprocess.run(
+            ['python3', str(INSTALLER_PATH), 'plan', '--host', '192.0.2.1', '--execute',
+             '--ui-dir', str(self.ui_dir), '--supervisor-dir', str(self.sup_dir), '--assets-dir', str(self.assets_dir)],
+            capture_output=True, text=True,
+        )
+        self.assertNotEqual(r_ssh.returncode, 0)
+        self.assertIn('--key', r_ssh.stderr)
+
+        # --transport su --host requires --execute just like ssh.
+        r_no_exec = subprocess.run(
+            ['python3', str(INSTALLER_PATH), 'install', '--transport', 'su', '--host', '127.0.0.1',
+             '--ui-dir', str(self.ui_dir), '--supervisor-dir', str(self.sup_dir), '--assets-dir', str(self.assets_dir)],
+            capture_output=True, text=True,
+        )
+        self.assertNotEqual(r_no_exec.returncode, 0)
+        self.assertIn('--execute', r_no_exec.stderr)
+
+        # Offline doctor --transport su reports transport metadata cleanly.
+        r_doc_off = subprocess.run(
+            ['python3', str(INSTALLER_PATH), 'doctor', '--transport', 'su',
+             '--su-bin', str(self.fake_su), '--su-cmd-port', '2524', '--su-shell-port', '2523',
+             '--ui-dir', str(self.ui_dir), '--supervisor-dir', str(self.sup_dir), '--assets-dir', str(self.assets_dir)],
+            check=True, capture_output=True, text=True,
+        )
+        doc_off = json.loads(r_doc_off.stdout)
+        self.assertTrue(doc_off['ok'])
+        self.assertEqual(doc_off['transport'], 'su')
+        t_check = next(c for c in doc_off['checks'] if c['check'] == 'transport')
+        self.assertEqual(t_check['detail']['suBin'], str(self.fake_su))
+        self.assertEqual(t_check['detail']['cmdPort'], 2524)
+        self.assertEqual(t_check['detail']['shellPort'], 2523)
+
+        # VIDAA_SU_BIN env var is honored when --su-bin is omitted.
+        env_su = {**os.environ, 'VIDAA_SU_BIN': str(self.fake_su)}
+        r_doc_env = subprocess.run(
+            ['python3', str(INSTALLER_PATH), 'doctor', '--transport', 'su',
+             '--ui-dir', str(self.ui_dir), '--supervisor-dir', str(self.sup_dir), '--assets-dir', str(self.assets_dir)],
+            check=True, capture_output=True, text=True, env=env_su,
+        )
+        doc_env = json.loads(r_doc_env.stdout)
+        t_env = next(c for c in doc_env['checks'] if c['check'] == 'transport')
+        self.assertEqual(t_env['detail']['suBin'], str(self.fake_su))
+
+        # Live doctor --transport su --host 127.0.0.1 --execute invokes vidaa-su status & probes cleanly.
+        r_doc_live = subprocess.run(
+            ['python3', str(INSTALLER_PATH), 'doctor', '--transport', 'su',
+             '--model-profile', 'mtk9602-hisenseui',
+             '--host', '127.0.0.1', '--execute',
+             '--su-bin', str(self.fake_su), '--su-cmd-port', '2624', '--su-shell-port', '2623',
+             '--ui-dir', str(self.ui_dir), '--supervisor-dir', str(self.sup_dir), '--assets-dir', str(self.assets_dir)],
+            check=True, capture_output=True, text=True,
+        )
+        doc_live = json.loads(r_doc_live.stdout)
+        self.assertTrue(doc_live['ok'])
+        self.assertEqual(doc_live['transport'], 'su')
+        t_live = next(c for c in doc_live['checks'] if c['check'] == 'transport')
+        self.assertIn('command lane: awake', t_live['detail']['status'])
+        self.assertTrue(any(c['verb'] == 'status' and c['cmdPort'] == 2624 for c in self._read_calls()))
+
+        # plan --transport su works end-to-end.
+        r_plan = subprocess.run(
+            ['python3', str(INSTALLER_PATH), 'plan', '--transport', 'su',
+             '--su-bin', str(self.fake_su),
+             '--ui-dir', str(self.ui_dir), '--supervisor-dir', str(self.sup_dir), '--assets-dir', str(self.assets_dir)],
+            check=True, capture_output=True, text=True,
+        )
+        plan = json.loads(r_plan.stdout)
+        self.assertTrue(plan['neverTouchVerified'])
+
+
 if __name__ == '__main__':
     unittest.main()
