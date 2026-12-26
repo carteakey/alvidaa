@@ -74,7 +74,8 @@ mkdir -p "$D" 2>/dev/null
   # so /bin/sh must always be whitelisted. If bash exists, whitelist it too
   # and log it for the record.
   if [ -x /bin/bash ]; then
-      echo "bash present"      printf '/bin/bash\n' >> /APPS/shell
+      echo "bash present"
+      printf '/bin/bash\n' >> /APPS/shell
   else
       echo "no /bin/bash on this build"
   fi

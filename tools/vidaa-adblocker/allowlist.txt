@@ -150,3 +150,31 @@ params-msg-eu.vidaahub.com
 static-ui.vidaahub.com
 sttc-iot.vidaahub.com
 hub-v2-msg.vidaahub.com
+
+# the -la (Latin America) mirrors — measured on the 70A6K (BRA,
+# V0000.09.09K.P1124, DomainArea "la"): its domain map carries these as
+# the TV's own function (auth, geo/time, voice, messaging, store, UI
+# configuration, DRM/streaming). Same rule as the -sa/-eu mirrors: the
+# service hosts stay resolvable; the ad/telemetry -la hosts are blocked
+# by policy/adguard-blocklist.txt instead (evt-la, *-jrnl-la,
+# recommend-ui-la, home-ui-la, layout-ui-la, topic-ui-la).
+bas-la.vidaahub.com
+geo-bas-la.vidaahub.com
+time-bas-la.vidaahub.com
+vidaa-base-auth-la.vidaahub.com
+oauth-auth-la.vidaahub.com
+voice-la.vidaahub.com
+vidaa-voice-la.vidaahub.com
+tts-voice-la.vidaahub.com
+iot-voice-la.vidaahub.com
+prmandroid-msg-la.vidaahub.com
+params-msg-la.vidaahub.com
+archive-mmb-la.vidaahub.com
+upgrade-plc-tv-la.vidaahub.com
+param-ui-la.vidaahub.com
+member-ui-la.vidaahub.com
+search-ui-la.vidaahub.com
+detail-ui-la.vidaahub.com
+category-ui-la.vidaahub.com
+traffic-ui.vidaahub.com
+traffic-ui-la.vidaahub.com

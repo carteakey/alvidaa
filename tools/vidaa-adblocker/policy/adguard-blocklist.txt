@@ -41,6 +41,16 @@
 |policy-jrnl.vidaahub.com^
 |evt.vidaahub.com^
 #
+# The -la (Latin America) mirrors of the telemetry sinks — measured on the
+# 70A6K (BRA, V0000.09.09K.P1124, DomainArea "la", ReleaseDate 2026-12-10):
+# its domain map carries evt-la / ter-jrnl-la / exc-jrnl-la / policy-jrnl-la,
+# while the live log-service policy XML uses the SAME suffix-less hosts as
+# the 55M650ME (ter-jrnl / exc-jrnl above). Both sets must be blocked.
+|evt-la.vidaahub.com^
+|ter-jrnl-la.vidaahub.com^
+|exc-jrnl-la.vidaahub.com^
+|policy-jrnl-la.vidaahub.com^
+#
 # TIER 2 — vendor ads and the recommendation feed (block; safe with alvidaa as home)
 |rsc-ads.vidaahub.com^
 |recommend-ui.vidaahub.com^
@@ -51,6 +61,11 @@
 |abtest-tv.vidaahub.com^
 |sport-vidaa.vidaahub.com^
 |ads.vidaahub.com^
+# -la mirrors of the ad/recommendation feed (70A6K domain map, 2026-12-22)
+|recommend-ui-la.vidaahub.com^
+|home-ui-la.vidaahub.com^
+|layout-ui-la.vidaahub.com^
+|topic-ui-la.vidaahub.com^
 #
 # TIER 3 — DoH evasion countermeasures (the TV resolves vidaahub.com
 # via dns.google/dns-query by design — block the bootstrap so it
