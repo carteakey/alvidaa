@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "id": "deskbox-exec",
+  "name": "Deskbox Console (Native)",
+  "description": "Standalone C++11 Deskbox 1768px console launcher with 11-app favorites row, 4-card input dock, and All Apps library overlay",
+  "exec": "bin/deskbox-exec",
+  "renderer": "fmtv-pipe",
+  "minProtocol": 1,
+  "args": []
+}

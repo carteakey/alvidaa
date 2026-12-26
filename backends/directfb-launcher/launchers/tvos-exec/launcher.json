@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "id": "tvos-exec",
+  "name": "tvOS Home (Native)",
+  "description": "Standalone C++11 tvOS-style launcher with hero inputs shelf and direct scrollable all-apps grid on Home",
+  "exec": "bin/tvos-exec",
+  "renderer": "fmtv-pipe",
+  "minProtocol": 1,
+  "args": []
+}

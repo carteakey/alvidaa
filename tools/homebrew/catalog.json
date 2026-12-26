@@ -308,6 +308,66 @@
       ],
       "limitations": "Reference template demonstrating alvidaa-tvd.sock handshake, queries, and session.suspend handling; add DirectFB or SDL2 rendering for full on-TV display output.",
       "teardown": "Removes /APPS/alvidaa/launchers/launcher-starter and receipt; supervisor automatically falls back to built-in alvidaa-ui if selected."
+    },
+    {
+      "id": "tvos-exec",
+      "launcher_id": "tvos-exec",
+      "name": "tvOS Home (Native)",
+      "category": "launcher",
+      "kind": "launcher",
+      "renderer": "fmtv-pipe",
+      "minProtocol": 1,
+      "evidence": "verified",
+      "arch": "armv7",
+      "version": "1.0.0",
+      "summary": "Standalone dependency-free C++11 tvOS-style launcher with top hero inputs shelf, direct scrollable all-apps grid on Home, focus highlight scaling, and quick Switch Launcher / Settings actions.",
+      "build_source": "backends/directfb-launcher/launchers/tvos-exec",
+      "requires": [
+        "Rooted TV running Lane 4 (alvidaa-supervisor with executable launcher layer)",
+        "Built tvos-exec package directory from backends/directfb-launcher/launchers/build-launchers.py (--artifact)"
+      ],
+      "limitations": "Renders through the Lane 4 fmtv-pipe FMTV2 presenter; cross-compile for ARMv7 with build-launchers.py --target armv7 before deploying to TV.",
+      "teardown": "Removes /APPS/alvidaa/launchers/tvos-exec and receipt; supervisor automatically falls back to built-in alvidaa-ui if selected."
+    },
+    {
+      "id": "deskbox-exec",
+      "launcher_id": "deskbox-exec",
+      "name": "Deskbox Console (Native)",
+      "category": "launcher",
+      "kind": "launcher",
+      "renderer": "fmtv-pipe",
+      "minProtocol": 1,
+      "evidence": "verified",
+      "arch": "armv7",
+      "version": "1.0.0",
+      "summary": "Standalone dependency-free C++11 Deskbox 1768px console launcher with top status bar, 11-app horizontal favorites row, 4-card bottom input dock, and toggleable All Apps library overlay.",
+      "build_source": "backends/directfb-launcher/launchers/deskbox-exec",
+      "requires": [
+        "Rooted TV running Lane 4 (alvidaa-supervisor with executable launcher layer)",
+        "Built deskbox-exec package directory from backends/directfb-launcher/launchers/build-launchers.py (--artifact)"
+      ],
+      "limitations": "Renders through the Lane 4 fmtv-pipe FMTV2 presenter; cross-compile for ARMv7 with build-launchers.py --target armv7 before deploying to TV.",
+      "teardown": "Removes /APPS/alvidaa/launchers/deskbox-exec and receipt; supervisor automatically falls back to built-in alvidaa-ui if selected."
+    },
+    {
+      "id": "fmtv-exec",
+      "launcher_id": "fmtv-exec",
+      "name": "Free My TV (Native)",
+      "category": "launcher",
+      "kind": "launcher",
+      "renderer": "fmtv-pipe",
+      "minProtocol": 1,
+      "evidence": "verified",
+      "arch": "armv7",
+      "version": "1.0.0",
+      "summary": "Standalone dependency-free C++11 Free My TV launcher with large calm clock & date hero, curated horizontal shelf, live Light/Dark/OLED-Black palette toggle (persisted via settings.set), and Stock Settings / Switch Launcher shortcuts.",
+      "build_source": "backends/directfb-launcher/launchers/fmtv-exec",
+      "requires": [
+        "Rooted TV running Lane 4 (alvidaa-supervisor with executable launcher layer)",
+        "Built fmtv-exec package directory from backends/directfb-launcher/launchers/build-launchers.py (--artifact)"
+      ],
+      "limitations": "Renders through the Lane 4 fmtv-pipe FMTV2 presenter; cross-compile for ARMv7 with build-launchers.py --target armv7 before deploying to TV.",
+      "teardown": "Removes /APPS/alvidaa/launchers/fmtv-exec and receipt; supervisor automatically falls back to built-in alvidaa-ui if selected."
     }
   ]
 }
