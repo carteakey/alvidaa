@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "id": "minimal-exec",
+  "name": "Minimal Exec Launcher",
+  "description": "Lightweight standalone executable launcher rendered via the fmtv-pipe JSON scene bridge",
+  "exec": "bin/minimal-exec",
+  "renderer": "fmtv-pipe",
+  "minProtocol": 1,
+  "args": []
+}

@@ -1,0 +1,317 @@
+#!/usr/bin/env python3
+"""Minimal standalone executable launcher using the Lane 4 fmtv-pipe protocol.
+
+Reads newline-delimited JSON init/state/key/event/shutdown messages on stdin and
+writes FMTV2 scene frame commands and runtime action requests on stdout.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+
+
+class MinimalExecLauncher:
+    def __init__(self) -> None:
+        self.launcher_id = "minimal-exec"
+        self.apps: list[dict] = []
+        self.inputs: list[dict] = []
+        self.tab = "apps"  # "apps" | "inputs"
+        self.index = 0
+        self.revision = 0
+        self.status_line = "Ready"
+        self.suspended = False
+
+    def _active_items(self) -> list[dict]:
+        return self.apps if self.tab == "apps" else self.inputs
+
+    def _clamp_index(self) -> None:
+        items = self._active_items()
+        if not items:
+            self.index = 0
+        else:
+            self.index = max(0, min(self.index, len(items) - 1))
+
+    def _emit(self, payload: dict) -> None:
+        sys.stdout.write(json.dumps(payload, separators=(",", ":")) + "\n")
+        sys.stdout.flush()
+
+    def emit_frame(self) -> None:
+        if self.suspended:
+            return
+        self.revision += 1
+        self._clamp_index()
+        items = self._active_items()
+
+        cmds: list[dict] = [
+            # Full-screen dark slate vertical gradient backdrop.
+            {
+                "op": "gradient",
+                "x": 0,
+                "y": 0,
+                "w": 1920,
+                "h": 1080,
+                "top": "#ff0f172a",
+                "bottom": "#ff020617",
+                "r": 0,
+            },
+            # Top header bar.
+            {
+                "op": "rect",
+                "x": 96,
+                "y": 72,
+                "w": 1728,
+                "h": 88,
+                "color": "#cc1e293b",
+                "r": 18,
+            },
+            {
+                "op": "text",
+                "text": "ALVIDAA // MINIMAL EXEC",
+                "x": 132,
+                "y": 94,
+                "w": 720,
+                "size": 34,
+                "weight": 700,
+                "color": "#fff8fafc",
+                "align": "left",
+            },
+            # Tab pills: Apps | Inputs.
+            {
+                "op": "rect",
+                "x": 1340,
+                "y": 88,
+                "w": 210,
+                "h": 56,
+                "color": "#ff38bdf8" if self.tab == "apps" else "#66334155",
+                "r": 12,
+            },
+            {
+                "op": "text",
+                "text": f"Apps ({len(self.apps)})",
+                "x": 1340,
+                "y": 98,
+                "w": 210,
+                "size": 24,
+                "weight": 600,
+                "color": "#ff020617" if self.tab == "apps" else "#ffcbd5e1",
+                "align": "center",
+            },
+            {
+                "op": "rect",
+                "x": 1572,
+                "y": 88,
+                "w": 210,
+                "h": 56,
+                "color": "#ff38bdf8" if self.tab == "inputs" else "#66334155",
+                "r": 12,
+            },
+            {
+                "op": "text",
+                "text": f"Inputs ({len(self.inputs)})",
+                "x": 1572,
+                "y": 98,
+                "w": 210,
+                "size": 24,
+                "weight": 600,
+                "color": "#ff020617" if self.tab == "inputs" else "#ffcbd5e1",
+                "align": "center",
+            },
+        ]
+
+        # Vertical item list (up to 7 visible rows).
+        visible = 7
+        start = max(0, self.index - visible + 1)
+        if not items:
+            cmds.append({
+                "op": "text",
+                "text": "No items available",
+                "x": 132,
+                "y": 240,
+                "w": 900,
+                "size": 30,
+                "weight": 500,
+                "color": "#ff94a3b8",
+                "align": "left",
+            })
+        else:
+            for row_i, item in enumerate(items[start:start + visible]):
+                abs_i = start + row_i
+                y = 204 + row_i * 102
+                focused = abs_i == self.index
+                cmds.append({
+                    "op": "rect",
+                    "x": 96,
+                    "y": y,
+                    "w": 1728,
+                    "h": 84,
+                    "color": "#ff1e3a5f" if focused else "#99111827",
+                    "r": 14,
+                })
+                if focused:
+                    cmds.append({
+                        "op": "rect",
+                        "x": 96,
+                        "y": y + 14,
+                        "w": 8,
+                        "h": 56,
+                        "color": "#ff38bdf8",
+                        "r": 4,
+                    })
+                label = str(item.get("name") or item.get("id") or "Unknown")[:48]
+                cmds.append({
+                    "op": "text",
+                    "text": label,
+                    "x": 132,
+                    "y": y + 22,
+                    "w": 1100,
+                    "size": 30,
+                    "weight": 600 if focused else 400,
+                    "color": "#fff8fafc" if focused else "#ffcbd5e1",
+                    "align": "left",
+                })
+                meta = str(item.get("id") or "")
+                if self.tab == "inputs" and item.get("connected"):
+                    meta = f"{meta} • connected"
+                cmds.append({
+                    "op": "text",
+                    "text": meta[:40],
+                    "x": 1260,
+                    "y": y + 26,
+                    "w": 520,
+                    "size": 22,
+                    "weight": 400,
+                    "color": "#ff94a3b8",
+                    "align": "right",
+                })
+
+        # Footer hint + live status.
+        cmds.extend([
+            {
+                "op": "rect",
+                "x": 96,
+                "y": 952,
+                "w": 1728,
+                "h": 64,
+                "color": "#990f172a",
+                "r": 12,
+            },
+            {
+                "op": "text",
+                "text": "UP/DOWN Navigate   LEFT/RIGHT Apps & Inputs   OK Launch/Switch   BACK Default UI",
+                "x": 128,
+                "y": 968,
+                "w": 1260,
+                "size": 22,
+                "weight": 400,
+                "color": "#ff94a3b8",
+                "align": "left",
+            },
+            {
+                "op": "text",
+                "text": self.status_line[:40],
+                "x": 1410,
+                "y": 968,
+                "w": 384,
+                "size": 22,
+                "weight": 500,
+                "color": "#ff38bdf8",
+                "align": "right",
+            },
+        ])
+
+        self._emit({
+            "type": "frame",
+            "revision": self.revision,
+            "commands": cmds,
+        })
+
+    def apply_state(self, msg: dict) -> None:
+        cat = msg.get("catalog")
+        if isinstance(cat, dict) and isinstance(cat.get("apps"), list):
+            self.apps = [a for a in cat["apps"] if isinstance(a, dict)]
+        if isinstance(msg.get("inputs"), list):
+            self.inputs = [i for i in msg["inputs"] if isinstance(i, dict)]
+        elif isinstance(cat, dict) and isinstance(cat.get("inputs"), list):
+            self.inputs = [i for i in cat["inputs"] if isinstance(i, dict)]
+        if isinstance(msg.get("launcherId"), str) and msg["launcherId"]:
+            self.launcher_id = msg["launcherId"]
+        self._clamp_index()
+
+    def handle_key(self, key: str, action: str) -> None:
+        if action == "release":
+            return
+        items = self._active_items()
+        if key == "down" and items:
+            self.index = (self.index + 1) % len(items)
+            self.emit_frame()
+        elif key == "up" and items:
+            self.index = (self.index - 1) % len(items)
+            self.emit_frame()
+        elif key in ("left", "right"):
+            self.tab = "inputs" if self.tab == "apps" else "apps"
+            self.index = 0
+            self.emit_frame()
+        elif key == "select" and items:
+            chosen = items[self.index]
+            cid = str(chosen.get("id") or "")
+            if not cid:
+                return
+            if self.tab == "apps":
+                self.status_line = f"Launching {chosen.get('name', cid)}"
+                self.emit_frame()
+                self._emit({"type": "action", "method": "app.launch", "params": {"appId": cid}})
+            else:
+                self.status_line = f"Switching to {chosen.get('name', cid)}"
+                self.emit_frame()
+                self._emit({"type": "action", "method": "input.switch", "params": {"inputId": cid}})
+        elif key == "back":
+            self.status_line = "Returning to built-in UI"
+            self.emit_frame()
+            self._emit({"type": "action", "method": "launcher.select", "params": {"id": "default"}})
+
+    def run(self) -> int:
+        for raw in sys.stdin:
+            line = raw.strip()
+            if not line:
+                continue
+            try:
+                msg = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(msg, dict):
+                continue
+            mtype = msg.get("type")
+            if mtype == "init":
+                self.apply_state(msg)
+                self.emit_frame()
+            elif mtype == "state":
+                self.apply_state(msg)
+                self.emit_frame()
+            elif mtype == "key":
+                self.handle_key(str(msg.get("key", "")), str(msg.get("action", "tap")))
+            elif mtype == "event":
+                ev = str(msg.get("event", ""))
+                params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
+                if ev == "session.suspend":
+                    self.suspended = True
+                    reason = str(params.get("reason", ""))
+                    if reason in ("launcher-swap", "stock-settings", "shutdown"):
+                        return 0
+                elif ev == "session.resume":
+                    self.suspended = False
+                    self.status_line = "Resumed"
+                    self.emit_frame()
+                elif ev == "input.changed":
+                    self.status_line = f"Input: {params.get('inputId', '')}"
+                    self.emit_frame()
+                elif ev == "catalog.updated":
+                    self.status_line = f"Catalog ({params.get('appsCount', len(self.apps))} apps)"
+                    self.emit_frame()
+            elif mtype == "shutdown":
+                return 0
+        return 0
+
+
+if __name__ == "__main__":
+    sys.exit(MinimalExecLauncher().run())

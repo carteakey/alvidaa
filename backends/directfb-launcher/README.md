@@ -89,7 +89,15 @@ The cross-build and supervised TV trial scripts live in `tv-runner/`:
 - `native_session.hpp`, `native_session_protocol.hpp`: shared C++ handoff
   controller and bounded service protocol, used by both the host emulator and
   the ARM native entry.
-- `supervisor/`: C++ watchdog, restore logic, app broker and catalogue publisher.
+- `supervisor/`: C++ watchdog, restore logic, app broker, catalogue publisher,
+  and executable launcher registry (`launchers.hpp`).
+- `launcher_protocol.hpp`, `sdk/alvidaa_tvd_client.hpp`, `fmtv_pipe_host.hpp`,
+  `fmtv_pipe_presenter.cpp`: versioned TV runtime IPC (`alvidaa-tvd.sock`),
+  zero-dependency C++11 client SDK, and `fmtv-pipe` JSON scene-pipe presenter
+  for standalone executable launchers (see [the executable launcher layer guide](../../docs/launcher/EXECUTABLE-LAUNCHER-LAYER.md)).
+- `examples/launcher-starter/` and `launchers/minimal-exec/`: reference
+  standalone `directfb`/`sdl2` launcher starter and working `fmtv-pipe`
+  executable launcher variant.
 - `model.c`, `draw.c`, `window.c`, `process_gate.c`: shared DirectFB window
   loop, seccomp fork/exec gate, and the minimal 6-tile fallback used by
   `emulator/demo.cjs` and `--legacy`.
@@ -153,6 +161,7 @@ node --test backends/directfb-launcher/emulator/emulator.test.cjs \
   backends/directfb-launcher/fmtv_upload.test.cjs
 python3 -m unittest -v backends/directfb-launcher/test_fmtv_gl_raster.py
 python3 -m unittest discover -s backends/directfb-launcher -p 'test_native_*.py'
+python3 -m unittest -v backends/directfb-launcher/test_executable_launcher.py
 python3 -m unittest discover -s backends/directfb-launcher/tv-runner -p 'test_*.py'
 python3 backends/directfb-launcher/runtime_compat/test_runtime_compat.py
 ```

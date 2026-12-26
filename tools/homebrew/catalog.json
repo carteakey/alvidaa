@@ -6,6 +6,7 @@
   "selinux_base_dir": "/APPS/alvidaa/homebrew",
   "apps_dir": "/APPS/alvidaa/apps",
   "app_data_dir": "/APPS/alvidaa/app-data",
+  "launchers_dir": "/APPS/alvidaa/launchers",
   "appinfo_path": "/APPS/websdk/Appinfo.json",
   "packages": [
     {
@@ -267,6 +268,46 @@
       ],
       "limitations": "DRM-protected streaming apps (Netflix, Disney+, Crunchyroll) enforce Secure Video Path (SVP) and produce no capture frames; YouTube and unencrypted HDMI are capturable. HDR sources output raw PQ and require tone-mapping/LUT in HyperHDR. /dev/fb0 has no readback (ENODEV), so the daemon must use libHui/libcapture-screen rather than fbdev.",
       "teardown": "Stops the alvidaa-ambilight daemon and removes the package directory, runtime PID file, and receipt."
+    },
+    {
+      "id": "minimal-exec",
+      "launcher_id": "minimal-exec",
+      "name": "Minimal Exec Launcher",
+      "category": "launcher",
+      "kind": "launcher",
+      "renderer": "fmtv-pipe",
+      "minProtocol": 1,
+      "evidence": "verified",
+      "arch": "any",
+      "version": "1.0.0",
+      "summary": "Reference standalone Lane 4 executable launcher using the fmtv-pipe thin scene-pipe protocol.",
+      "build_source": "backends/directfb-launcher/launchers/minimal-exec",
+      "requires": [
+        "Rooted TV running Lane 4 (alvidaa-supervisor with executable launcher layer)",
+        "Staged launcher package directory from backends/directfb-launcher/launchers/minimal-exec (--artifact)"
+      ],
+      "limitations": "Reference variant demonstrates fmtv-pipe scene rendering and app/input/launcher actions; on TVs without Python3, compile a native binary or use a compiled fmtv-pipe executable.",
+      "teardown": "Removes /APPS/alvidaa/launchers/minimal-exec and receipt; supervisor automatically falls back to built-in alvidaa-ui if selected."
+    },
+    {
+      "id": "launcher-starter",
+      "launcher_id": "launcher-starter",
+      "name": "Launcher Starter (SDK Example)",
+      "category": "launcher",
+      "kind": "launcher",
+      "renderer": "directfb",
+      "minProtocol": 1,
+      "evidence": "verified",
+      "arch": "armv7",
+      "version": "1.0.0",
+      "summary": "Reference standalone DirectFB/SDL2 executable launcher demonstrating the zero-dependency alvidaa-tvd.sock v1 C++11 SDK.",
+      "build_source": "backends/directfb-launcher/examples/launcher-starter",
+      "requires": [
+        "Rooted TV running Lane 4 (alvidaa-supervisor with executable launcher layer)",
+        "Built launcher-starter package directory from examples/launcher-starter/build.py (--artifact)"
+      ],
+      "limitations": "Reference template demonstrating alvidaa-tvd.sock handshake, queries, and session.suspend handling; add DirectFB or SDL2 rendering for full on-TV display output.",
+      "teardown": "Removes /APPS/alvidaa/launchers/launcher-starter and receipt; supervisor automatically falls back to built-in alvidaa-ui if selected."
     }
   ]
 }

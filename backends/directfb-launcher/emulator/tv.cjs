@@ -8,13 +8,14 @@ const {createInterface} = require('node:readline');
 const {EventEmitter, once} = require('node:events');
 const {runNativeSession} = require('./native-session.cjs');
 const {build} = require('./build.cjs');
+const {TvdSocketServer, scanLaunchersDir} = require('./tvd-socket.cjs');
 
 const NATIVE_APP_RE=/^native_[a-z0-9_-]{1,32}$/;
 const NATIVE_SLUG_RE=/^[a-z0-9_-]{1,32}$/;
 
 // Behavioral P1015 contract simulator, NOT an ARM/firmware emulator.
 class TVEmulator extends EventEmitter {
-  constructor({binary, fault='none', launchTimeoutMs=1500, alvidaa=false, assets, stateDirectory, apps, catalog, artRoot}={}) {
+  constructor({binary, fault='none', launchTimeoutMs=1500, alvidaa=false, assets, stateDirectory, apps, catalog, artRoot, tvdSocket, launchersDir}={}) {
     super();
     assert.ok(['none','parental','consent','resources','timeshift','create','release',
       'reject','admission-timeout','activation-timeout','stale-state','wrong-app','wrong-generation',
@@ -33,6 +34,11 @@ class TVEmulator extends EventEmitter {
     this.alvidaa=alvidaa;
     this.catalogData=null;
     this.nativeLogs=new Map();
+    this.launchersDir=launchersDir||null;
+    this.activeLauncher='default';
+    this.tvdSocketPath=tvdSocket||null;
+    this.tvdServer=null;
+    this.tvdSettings={};
     if(alvidaa){
       try{
         assert.ok(!artRoot||(!assets&&catalog),'--art-root requires a catalog and generated assets');
@@ -200,10 +206,64 @@ class TVEmulator extends EventEmitter {
     this.record({event:'owned-exit-request',appId:this.activeAppId||'42',generation:this.generation});
     this.app.send({command:'exit'});
   }
+  async startTvdSocket(socketPath=this.tvdSocketPath||path.join(this.directory,'alvidaa-tvd.sock')) {
+    if(this.tvdServer)return this.tvdSocketPath;
+    this.tvdSocketPath=socketPath;
+    this.tvdServer=new TvdSocketServer({
+      socketPath,
+      handlers:{
+        hello:()=>({activeLauncher:this.activeLauncher}),
+        'frame.ready':()=>({ok:true}),
+        'catalog.list':()=>({apps:(this.catalogData?.apps)||[],revision:this.revision}),
+        'inputs.list':()=>({inputs:(this.catalogData?.inputs)||[],activeInput:this.source.sourceId||'idle'}),
+        'settings.get':({key}={})=>key?{key,value:this.tvdSettings[key],settings:this.tvdSettings}:{settings:this.tvdSettings},
+        'launchers.list':()=>{
+          const list=scanLaunchersDir(this.launchersDir).map(l=>({...l,active:l.id===this.activeLauncher}));
+          return {active:this.activeLauncher,launchers:list};
+        },
+        'app.launch':({appId,id}={})=>{
+          const target=appId||id;
+          if(!target)throw new Error('missing appId');
+          this.record({event:'tvd-app-launch',appId:target});
+          this.tvdServer.broadcast('session.suspend',{reason:'app-launch',appId:target});
+          return {ok:true,appId:target,status:'accepted'};
+        },
+        'input.switch':({inputId,id}={})=>{
+          const target=inputId||id;
+          if(!target)throw new Error('missing inputId');
+          this.source={kind:'source',sourceId:target};
+          this.record({event:'tvd-input-switch',inputId:target});
+          this.tvdServer.broadcast('input.changed',{inputId:target,connected:true});
+          return {ok:true,inputId:target};
+        },
+        'settings.set':({key,value}={})=>{
+          if(!key)throw new Error('missing key');
+          this.tvdSettings[key]=value;
+          return {ok:true,key,settings:this.tvdSettings};
+        },
+        'settings.open_stock':()=>{
+          this.tvdServer.broadcast('session.suspend',{reason:'stock-settings'});
+          return {ok:true,status:'handoff-requested'};
+        },
+        'launcher.select':({id,launcherId}={})=>{
+          const target=id||launcherId;
+          const valid=scanLaunchersDir(this.launchersDir).some(l=>l.id===target);
+          if(!valid)throw new Error(`unknown or invalid launcher: ${target}`);
+          const swapPending=target!==this.activeLauncher;
+          this.activeLauncher=target;
+          if(swapPending)this.tvdServer.broadcast('session.suspend',{reason:'launcher-swap',targetLauncher:target});
+          return {ok:true,active:target,swapPending};
+        },
+      },
+    });
+    await this.tvdServer.start();
+    return socketPath;
+  }
   async close() {
     if(this.closing)return this.closing;
     this.closing=(async()=>{
       this.abort.abort();
+      if(this.tvdServer){await this.tvdServer.close();this.tvdServer=null;}
       await Promise.all([this.display,this.app].filter(Boolean).map(child=>new Promise(resolve=>{
         const timer=setTimeout(()=>child.kill('SIGKILL'),2000);
         child.once('close',()=>{clearTimeout(timer);resolve();});child.kill('SIGTERM');

@@ -38,8 +38,8 @@ from tools.homebrew import native_app_pkg  # noqa: E402
 CATALOG_PATH = HERE / "catalog.json"
 NEVER_TOUCH_PATH = REPO_ROOT / "tools" / "launcher-host" / "never-touch.json"
 
-VALID_CATEGORIES = {"utility", "media", "gaming", "ambilight", "daemon"}
-VALID_KINDS = {"tile", "binary", "daemon", "native-app"}
+VALID_CATEGORIES = {"utility", "media", "gaming", "ambilight", "daemon", "launcher"}
+VALID_KINDS = {"tile", "binary", "daemon", "native-app", "launcher"}
 VALID_EVIDENCE = {"verified", "community-reported", "experimental", "hypothesis", "untested"}
 VALID_ARCH = {"any", "armv7", "aarch64"}
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,47}$")
@@ -143,7 +143,8 @@ def validate_catalog(catalog: dict, guard: NeverTouchGuard) -> list[str]:
 
     apps_dir = catalog.get("apps_dir", native_app_pkg.CANONICAL_APPS_DIR)
     app_data_dir = catalog.get("app_data_dir", native_app_pkg.CANONICAL_APP_DATA_DIR)
-    for key, val in (("apps_dir", apps_dir), ("app_data_dir", app_data_dir)):
+    launchers_dir = catalog.get("launchers_dir", native_app_pkg.CANONICAL_LAUNCHERS_DIR)
+    for key, val in (("apps_dir", apps_dir), ("app_data_dir", app_data_dir), ("launchers_dir", launchers_dir)):
         try:
             guard.assert_allowed(val)
         except SafetyRefusal as exc:
@@ -209,6 +210,25 @@ def validate_catalog(catalog: dict, guard: NeverTouchGuard) -> list[str]:
                     guard.assert_allowed(posixpath.join(app_data_dir, app_id))
                 except SafetyRefusal as exc:
                     errors.append(f"{pid} (native-app): {exc}")
+        elif kind == "launcher":
+            launcher_id = pkg.get("launcher_id", pid)
+            if (
+                not isinstance(launcher_id, str)
+                or not native_app_pkg.NATIVE_APP_ID_RE.fullmatch(launcher_id)
+                or launcher_id in ("default", "builtin")
+            ):
+                errors.append(f"{pid}: invalid launcher_id {launcher_id!r}")
+            renderer = pkg.get("renderer")
+            if renderer not in native_app_pkg.VALID_LAUNCHER_RENDERERS:
+                errors.append(f"{pid}: invalid launcher renderer {renderer!r}")
+            min_proto = pkg.get("minProtocol", 1)
+            if not isinstance(min_proto, int) or isinstance(min_proto, bool) or min_proto < 1:
+                errors.append(f"{pid}: invalid minProtocol {min_proto!r}")
+            if isinstance(launchers_dir, str) and launchers_dir.startswith("/") and isinstance(launcher_id, str):
+                try:
+                    guard.assert_allowed(posixpath.join(launchers_dir, launcher_id))
+                except SafetyRefusal as exc:
+                    errors.append(f"{pid} (launcher): {exc}")
         else:
             bname = pkg.get("binary_name", "")
             if not isinstance(bname, str) or not SAFE_FILENAME_RE.match(bname):
@@ -244,6 +264,10 @@ def resolve_apps_dir(catalog: dict, guard: NeverTouchGuard) -> str:
 
 def resolve_app_data_dir(catalog: dict, guard: NeverTouchGuard) -> str:
     return guard.assert_allowed(catalog.get("app_data_dir") or native_app_pkg.CANONICAL_APP_DATA_DIR)
+
+
+def resolve_launchers_dir(catalog: dict, guard: NeverTouchGuard) -> str:
+    return guard.assert_allowed(catalog.get("launchers_dir") or native_app_pkg.CANONICAL_LAUNCHERS_DIR)
 
 
 def build_tile_entry(pkg: dict, tile_url: str, icon_url: str) -> dict:
@@ -299,6 +323,13 @@ def render_teardown_script(pkg: dict, install_dir: str, receipt_path: str) -> st
         lines.append(f"elif [ -e {d} ] || [ -L {d} ]; then")
         lines.append(f'  echo "refusing to remove {d}: not a native app directory" >&2; exit 1')
         lines.append("fi")
+    elif pkg["kind"] == "launcher":
+        d = shlex.quote(install_dir)
+        lines.append(f'if [ -d {d} ] && [ ! -L {d} ] && [ -f {d}/launcher.json ] && [ ! -L {d}/launcher.json ]; then')
+        lines.append(f"  rm -rf {d}")
+        lines.append(f"elif [ -e {d} ] || [ -L {d} ]; then")
+        lines.append(f'  echo "refusing to remove {d}: not a launcher directory" >&2; exit 1')
+        lines.append("fi")
     lines.append(f"rm -f {shlex.quote(receipt_path)}")
     return "\n".join(lines) + "\n"
 
@@ -308,7 +339,7 @@ BUSYBOX_PATHS = ("/usr/local/bin/busybox", "/var/local/tvtools/busybox")
 BROAD_DELETE_REFUSED = frozenset({
     "/", "/APPS", "/var", "/var/local", "/var/local/alvidaa",
     native_app_pkg.CANONICAL_BASE_DIR, native_app_pkg.CANONICAL_DIRECTFB_DIR, native_app_pkg.CANONICAL_APPS_DIR,
-    native_app_pkg.CANONICAL_APP_DATA_DIR, native_app_pkg.CANONICAL_HOMEBREW_DIR,
+    native_app_pkg.CANONICAL_APP_DATA_DIR, native_app_pkg.CANONICAL_LAUNCHERS_DIR, native_app_pkg.CANONICAL_HOMEBREW_DIR,
 })
 
 
@@ -401,6 +432,12 @@ class LocalTarget:
         clean = self.guard.assert_allowed(tv_dir)
         host = self.root / clean.lstrip("/")
         manifest = host / "app.json"
+        return host.is_dir() and not host.is_symlink() and manifest.is_file() and not manifest.is_symlink()
+
+    def is_launcher_dir(self, tv_dir: str) -> bool:
+        clean = self.guard.assert_allowed(tv_dir)
+        host = self.root / clean.lstrip("/")
+        manifest = host / "launcher.json"
         return host.is_dir() and not host.is_symlink() and manifest.is_file() and not manifest.is_symlink()
 
     def write_app_tree(self, tv_app_dir: str, files: list[dict]):
@@ -560,6 +597,11 @@ class SshTarget:
         res = self._run(f"[ -d {d} ] && [ ! -L {d} ] && [ -f {d}/app.json ] && [ ! -L {d}/app.json ]")
         return res.returncode == 0
 
+    def is_launcher_dir(self, tv_dir: str) -> bool:
+        d = shlex.quote(self.guard.assert_allowed(tv_dir))
+        res = self._run(f"[ -d {d} ] && [ ! -L {d} ] && [ -f {d}/launcher.json ] && [ ! -L {d}/launcher.json ]")
+        return res.returncode == 0
+
     def write_app_tree(self, tv_app_dir: str, files: list[dict]):
         clean_dir = self.guard.assert_allowed(tv_app_dir)
         parent = posixpath.dirname(clean_dir)
@@ -711,6 +753,25 @@ def make_plan(
                 "expected_sha256": eff_sha,
             }
         )
+    elif pkg["kind"] == "launcher":
+        launchers_dir = resolve_launchers_dir(catalog, guard)
+        launcher_id = pkg.get("launcher_id", pkg["id"])
+        install_dir = guard.assert_allowed(posixpath.join(launchers_dir, launcher_id))
+        teardown_script = guard.assert_allowed(posixpath.join(base_dir, "teardown", f"{pkg['id']}.sh"))
+        eff_sha = expected_sha256.lower() if expected_sha256 else (
+            pkg["sha256"].lower() if isinstance(pkg.get("sha256"), str) else None
+        )
+        plan.update(
+            {
+                "launcher_id": launcher_id,
+                "launchers_dir": launchers_dir,
+                "install_dir": install_dir,
+                "renderer": pkg["renderer"],
+                "teardown_script": teardown_script,
+                "artifact": str(artifact) if artifact else None,
+                "expected_sha256": eff_sha,
+            }
+        )
     else:
         install_dir = guard.assert_allowed(posixpath.join(base_dir, pkg["id"]))
         binary_dst = guard.assert_allowed(posixpath.join(install_dir, pkg["binary_name"]))
@@ -755,6 +816,8 @@ def install_package(
     shared = [plan["base_dir"]]
     if pkg["kind"] == "native-app":
         shared += [plan["apps_dir"], posixpath.dirname(plan["app_data_dir"])]
+    elif pkg["kind"] == "launcher":
+        shared += [plan["launchers_dir"]]
     target.ensure_shared_dirs(shared)
 
     if pkg["kind"] == "tile":
@@ -890,6 +953,50 @@ def install_package(
         target.write_text(plan["receipt_path"], json.dumps(receipt, indent=2) + "\n", mode=0o644)
         return {"ok": True, "installed": pkg["id"], "receipt": receipt}
 
+    if pkg["kind"] == "launcher":
+        if artifact is None or not artifact.is_dir():
+            raise ValueError(
+                f"Package {pkg['id']!r} (launcher) requires --artifact <launcher-package-dir>"
+            )
+        summary, files = native_app_pkg.validate_launcher_dir(
+            artifact,
+            allow_any_arch=allow_any_arch,
+        )
+        if summary["id"] != plan["launcher_id"]:
+            raise ValueError(
+                f"Package launcher.json id {summary['id']!r} does not match catalog launcher_id {plan['launcher_id']!r}"
+            )
+        target.write_app_tree(plan["install_dir"], files)
+        exec_tv_path = guard.assert_allowed(posixpath.join(plan["install_dir"], summary["exec"]))
+        remote_exec_sha = target.sha256(exec_tv_path)
+        if remote_exec_sha != summary["execSha256"]:
+            target.remove_tree(plan["install_dir"])
+            raise RuntimeError(
+                f"Post-copy launcher executable SHA-256 mismatch: expected {summary['execSha256']}, got {remote_exec_sha}"
+            )
+        teardown_body = render_teardown_script(pkg, plan["install_dir"], plan["receipt_path"])
+        target.write_text(plan["teardown_script"], teardown_body, mode=0o755)
+        receipt = {
+            "schema": 1,
+            "id": pkg["id"],
+            "launcher_id": summary["id"],
+            "name": summary["name"],
+            "kind": "launcher",
+            "renderer": summary["renderer"],
+            "min_protocol": summary["minProtocol"],
+            "arch": pkg["arch"],
+            "version": pkg["version"],
+            "installed_at": now,
+            "install_dir": plan["install_dir"],
+            "exec_path": exec_tv_path,
+            "exec_sha256": summary["execSha256"],
+            "file_count": summary["fileCount"],
+            "total_bytes": summary["totalBytes"],
+            "teardown_script": plan["teardown_script"],
+        }
+        target.write_text(plan["receipt_path"], json.dumps(receipt, indent=2) + "\n", mode=0o644)
+        return {"ok": True, "installed": pkg["id"], "receipt": receipt}
+
     # Binary / daemon install requires explicit local artifact + SHA-256 verification.
     if artifact is None or not artifact.is_file():
         raise ValueError(
@@ -976,6 +1083,17 @@ def uninstall_package(
         if purge_data and app_data_dir:
             target.remove_tree(guard.assert_allowed(app_data_dir))
             data_purged = True
+    elif receipt.get("kind") == "launcher":
+        install_dir = guard.assert_allowed(receipt["install_dir"])
+        if target.exists(install_dir):
+            if not target.is_launcher_dir(install_dir):
+                raise SafetyRefusal(
+                    f"{install_dir} is not a launcher directory (no launcher.json, or a link); nothing removed"
+                )
+            target.remove_tree(install_dir)
+        teardown_script = receipt.get("teardown_script")
+        if teardown_script:
+            target.remove_file(guard.assert_allowed(teardown_script))
     else:
         install_dir = guard.assert_allowed(receipt["install_dir"])
         target.remove_tree(install_dir)
@@ -1028,6 +1146,24 @@ def check_status(target, catalog: dict, guard: NeverTouchGuard, selinux: bool = 
                     )
                 except (ValueError, OSError):
                     drift.append("app.json invalid")
+            epath = receipt.get("exec_path", "")
+            if not epath or not target.exists(epath):
+                drift.append("executable missing")
+            elif target.sha256(epath) != receipt.get("exec_sha256"):
+                drift.append("executable sha256 mismatch")
+        elif receipt.get("kind") == "launcher":
+            install_dir = receipt.get("install_dir", "")
+            manifest_path = posixpath.join(install_dir, "launcher.json") if install_dir else ""
+            if not manifest_path or not target.exists(manifest_path):
+                drift.append("launcher.json missing")
+            else:
+                try:
+                    native_app_pkg.parse_launcher_manifest_bytes(
+                        target.read_bytes(manifest_path),
+                        expected_id=receipt.get("launcher_id"),
+                    )
+                except (ValueError, OSError):
+                    drift.append("launcher.json invalid")
             epath = receipt.get("exec_path", "")
             if not epath or not target.exists(epath):
                 drift.append("executable missing")

@@ -381,6 +381,40 @@ class HomebrewLifecycleTests(unittest.TestCase):
         with self.assertRaises(homebrew.SafetyRefusal):
             self.target.remove_tree("/APPS/alvidaa/apps")
 
+    def test_launcher_install_status_drift_and_clean_uninstall(self):
+        pkg = homebrew.find_package(self.catalog, "minimal-exec")
+        launcher_src = REPO_ROOT / "backends" / "directfb-launcher" / "launchers" / "minimal-exec"
+
+        res = homebrew.install_package(
+            self.target,
+            self.catalog,
+            pkg,
+            self.guard,
+            artifact=launcher_src,
+            allow_any_arch=True,
+        )
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["installed"], "minimal-exec")
+        self.assertEqual(res["receipt"]["kind"], "launcher")
+        self.assertEqual(res["receipt"]["install_dir"], "/APPS/alvidaa/launchers/minimal-exec")
+
+        st = homebrew.check_status(self.target, self.catalog, self.guard)
+        entry = next(x for x in st["installed"] if x["id"] == "minimal-exec")
+        self.assertTrue(entry["intact"])
+        self.assertEqual(entry["drift"], [])
+
+        # Tampering with the executable triggers SHA-256 drift.
+        self.target.write_text(res["receipt"]["exec_path"], "#!/bin/sh\necho tampered\n", mode=0o755)
+        st2 = homebrew.check_status(self.target, self.catalog, self.guard)
+        entry2 = next(x for x in st2["installed"] if x["id"] == "minimal-exec")
+        self.assertFalse(entry2["intact"])
+        self.assertIn("executable sha256 mismatch", entry2["drift"])
+
+        # Clean uninstall removes launcher directory and receipt.
+        un = homebrew.uninstall_package(self.target, self.catalog, "minimal-exec", self.guard)
+        self.assertTrue(un["ok"])
+        self.assertFalse(self.target.exists(res["receipt"]["install_dir"]))
+
     def test_shared_dirs_script_unlocks_and_relocks_an_immutable_base(self):
         # Stub lsattr/chattr/mkdir: "immutable" is a marker file, and mkdir fails while it exists.
         work = self.root / "lock"
