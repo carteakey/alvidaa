@@ -184,6 +184,8 @@ def main(argv: list[str] | None = None) -> int:
                         help='Target TV libstdc++.so.6 to verify C++ ABI against (for non-55A7KAU models)')
     parser.add_argument('--tv-libstdcxx-sha256',
                         help='Optional expected SHA-256 hex digest for --tv-libstdcxx')
+    parser.add_argument('--min-mem-mib', type=int, default=4096,
+                        help='Minimum available host RAM in MiB before compiling (default: 4096)')
     args = parser.parse_args(argv)
     if not str(args.arm_runtime):
         raise SystemExit('Specify --arm-runtime or set ALVIDAA_ARM_RUNTIME to your ARMv7 sysroot/toolchain directory')
@@ -212,7 +214,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if shutil.disk_usage(HERE).free < 8 * 1024**3:
         raise SystemExit('Host disk reserve not met')
-    if host_available_mem_kib() < 4 * 1024**2:
+    if args.min_mem_mib > 0 and host_available_mem_kib() < args.min_mem_mib * 1024:
         raise SystemExit('Host memory reserve not met')
 
     build_dir.mkdir(parents=True, exist_ok=True)
