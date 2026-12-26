@@ -1,0 +1,218 @@
+{
+  "schema": 1,
+  "id": "70A6K",
+  "retailModel": "70A6K",
+  "modelName": "70A51HSV",
+  "friendlyName": "70A6K Virtual TV (BRA)",
+  "brand": "his",
+  "region": "BRA",
+  "countryCode": "BRA",
+  "soc": "MTK9602",
+  "arch": "armv7l",
+  "kernelVersion": "4.19.79",
+  "kernelClass": "4.19",
+  "osVersion": "U09.09",
+  "firmware": "V0000.09.09K.P1124",
+  "panelResolution": "3840x2160",
+  "browserUA": "Mozilla/5.0 (Linux; armv7l) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/111.0.0.0 Safari/537.36 odin",
+  "uiStack": {
+    "procName": "hisenseUI",
+    "modelProfileId": "mtk9602-hisenseui",
+    "ipcQueue": "lmq",
+    "modelRpc": "lomodelrpc",
+    "restoreStrategy": "in-place",
+    "apmArrowKeys": false,
+    "runtimeDir": "/dev/shm",
+    "installDir": "/APPS/alvidaa/directfb",
+    "launcherBundlePath": "/APPS/channelA/operation-ui/apps/launcher/js/app.js",
+    "operationUiDir": "/APPS/channelA/operation-ui",
+    "hotkeyConfigPath": "/usr/local/etc/apm/application-config-na-sa.ini",
+    "extraGraphicsNodes": [
+      "/dev/fusion0",
+      "/dev/fb0"
+    ],
+    "extraEnv": []
+  },
+  "security": {
+    "selinuxMode": "permissive",
+    "varLocalNoexec": true,
+    "resolvConfMode": "0644"
+  },
+  "transport": {
+    "type": "ssh",
+    "sshPort": 8008,
+    "hasDropbear": true,
+    "hasRcLocalHook": true,
+    "hookPath": "/var/local/otaTest.sh"
+  },
+  "abi": {
+    "libstdcxxCeiling": "GLIBCXX_3.4.25",
+    "glibcCeiling": "GLIBC_2.28"
+  },
+  "busybox": {
+    "path": "/usr/local/bin/busybox",
+    "applets": [
+      "ash",
+      "awk",
+      "cat",
+      "chmod",
+      "chown",
+      "cp",
+      "cut",
+      "date",
+      "dd",
+      "df",
+      "dirname",
+      "echo",
+      "env",
+      "find",
+      "grep",
+      "head",
+      "kill",
+      "ln",
+      "ls",
+      "md5sum",
+      "mkdir",
+      "mount",
+      "mv",
+      "printf",
+      "ps",
+      "pwd",
+      "readlink",
+      "rm",
+      "rmdir",
+      "sed",
+      "sh",
+      "sha256sum",
+      "sleep",
+      "sort",
+      "stat",
+      "tail",
+      "tar",
+      "test",
+      "touch",
+      "tr",
+      "true",
+      "false",
+      "umount",
+      "uname",
+      "uniq",
+      "wc"
+    ],
+    "missingKnown": [
+      "cmp",
+      "nc",
+      "id",
+      "mktemp"
+    ]
+  },
+  "phoenix": {
+    "port": 9009,
+    "wsPort": 9888,
+    "sdkVersion": "1.3.0",
+    "fileWriteGate": "open",
+    "httpStatus": 200,
+    "cors": "*",
+    "gateMessage": ""
+  },
+  "ssdp": {
+    "port": 3366,
+    "transportProtocol": "mqtt",
+    "deviceType": "urn:schemas-upnp-org:device:MediaRenderer:1"
+  },
+  "appService": {
+    "generation": "09.09",
+    "listMethod": "getCurrentShowApps",
+    "infoMethod": "getAppInfoByAppId",
+    "removeMethod": "removeOneAppByLauncher",
+    "startMethod": "REMOTECONTROL",
+    "supportedMethods": [
+      "getCurrentShowApps",
+      "getAppInfoByAppId",
+      "removeOneAppByLauncher"
+    ],
+    "unsupportedMethods": [
+      "getAppList",
+      "removeApp"
+    ],
+    "apps": [
+      {
+        "appId": "netflix",
+        "name": "Netflix",
+        "url": "netflix://",
+        "type": "native"
+      },
+      {
+        "appId": "youtube",
+        "name": "YouTube",
+        "url": "https://www.youtube.com/tv",
+        "type": "cobalt"
+      },
+      {
+        "appId": "globoplay",
+        "name": "Globoplay",
+        "url": "https://globoplay.globo.com/tv",
+        "type": "browser"
+      }
+    ]
+  },
+  "apm": {
+    "residentIdleStatus": [
+      "browser:background",
+      "AirPlayBridge:background"
+    ],
+    "initialAppStatus": {
+      "appId": "ginga",
+      "status": "started",
+      "appType": "nativeType",
+      "receiveFocus": true,
+      "coexistSet": [
+        "hbbtvBR",
+        "HisFactory",
+        "opapp",
+        "ginga"
+      ]
+    },
+    "initialAppStatuses": {
+      "ginga": "started",
+      "browser": "background",
+      "AirPlayBridge": "background",
+      "AirPlayDaemon": "stopped",
+      "42": "stopped"
+    },
+    "initialSourceName": "None",
+    "iniSections": [
+      {
+        "name": "ginga",
+        "app_type": "nativeType",
+        "receive_focus": true,
+        "coexist_set": "hbbtvBR,HisFactory,opapp,ginga"
+      },
+      {
+        "name": "browser",
+        "app_type": "bgAppType",
+        "receive_focus": false
+      },
+      {
+        "name": "AirPlayBridge",
+        "app_type": "bgAppType",
+        "receive_focus": false
+      }
+    ]
+  },
+  "modelRpc": {
+    "kilby.sl2.i32.system.gui.loop.started": 1,
+    "kilby.sl2.i32.system.gui.loop.finished": 1,
+    "kilby.sl2.i32.browser.devtool.switch": 0,
+    "kilby.sl2.vstr.source.input.name": "None",
+    "kilby.sl2.i32.video.brightness": 50,
+    "kilby.sl2.i32.basic.settings.tvset.location": 8,
+    "kilby.sl2.str.system.firmware.version": "V0000.09.09K.P1124",
+    "kilby.sl2.str.system.model.name": "70A51HSV"
+  },
+  "quirks": [
+    "PR #210 BRA Ginga DTV middleware holds shared app-status slot as ginga=started (nativeType); default idle whitelist rejects vendor-app launches until ginga:started is admitted",
+    "Missing cmp, nc, id, and mktemp busybox applets (busybox resides at /usr/local/bin/busybox)",
+    "Uses /usr/local/etc/apm/application-config-na-sa.ini"
+  ]
+}
