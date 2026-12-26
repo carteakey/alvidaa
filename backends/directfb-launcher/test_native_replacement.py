@@ -273,6 +273,18 @@ int main(){
   navigation_only=false;
  }
  stopping=0;{TrialApplication app;stop_signal(SIGTERM);assert(app.cancelled());assert(!app.begin());}stopping=0;
+ // Launcher swap ID and TVD setting key normalization guards.
+ assert(is_valid_launcher_swap_id("default"));
+ assert(is_valid_launcher_swap_id("minimal-exec"));
+ assert(is_valid_launcher_swap_id("tvos_exec2"));
+ assert(!is_valid_launcher_swap_id(nullptr));
+ assert(!is_valid_launcher_swap_id(""));
+ assert(!is_valid_launcher_swap_id("builtin"));
+ assert(!is_valid_launcher_swap_id("../escape"));
+ assert(!is_valid_launcher_swap_id("BadUpper"));
+ assert(normalize_tvd_setting_key("Volume") == "volume");
+ assert(normalize_tvd_setting_key("Lip sync") == "lip_sync");
+ assert(normalize_tvd_setting_key("Picture-Mode") == "picture_mode");
 }
 '''
 

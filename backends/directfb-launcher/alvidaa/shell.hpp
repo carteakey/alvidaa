@@ -8,7 +8,7 @@
 #include "../native_settings_contracts.hpp"
 namespace alvidaa {
 enum Key { Up, Down, Left, Right, Select, Back, Home, Digit0, Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7, Digit8, Digit9, KeyCount };
-enum Action { Launch, Input, Settings, ReturnToTV, AdjustSetting, RemoveNativeApp, ViewNativeAppLog };
+enum Action { Launch, Input, Settings, ReturnToTV, AdjustSetting, RemoveNativeApp, ViewNativeAppLog, SelectLauncher };
 struct Hooks {
     bool navigationOnly=false;
     bool plexTrial=false;
@@ -30,6 +30,8 @@ public:
     ~Shell();
     Shell(const Shell&)=delete;Shell& operator=(const Shell&)=delete;
     bool catalog(const std::string &json);
+    // Installed executable launchers snapshot (launchers.json); optional.
+    bool launchers(const std::string &json);
     // Native model input overlay. Null expires freshness, retaining saved labels.
     bool deviceInputs(const char *json);
     // Fixed-contract, bounded callbacks; unresolved requests prevent adapter replacement.

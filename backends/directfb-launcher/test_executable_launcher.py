@@ -54,6 +54,7 @@ MOCK_BUILTIN_UI_C = r'''
 #include <poll.h>
 #include <signal.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -84,12 +85,279 @@ int main(int argc, char** argv) {
     if (memcmp(grant, "OWN_LAUNCHER\n", 13) != 0) return 103;
     write_str(3, "{\"stage\":\"registration-returned\",\"result\":0}\n");
     write_str(3, "{\"stage\":\"first-frame\"}\n");
+    const char* state_dir = getenv("ALVIDAA_STATE_DIR");
+    char trig_path[512] = {0};
+    if (state_dir && state_dir[0]) {
+        snprintf(trig_path, sizeof(trig_path), "%s/swap-trigger.txt", state_dir);
+    }
     while (!stop) {
+        if (trig_path[0]) {
+            FILE* tf = fopen(trig_path, "r");
+            if (tf) {
+                char target[128] = {0};
+                if (fgets(target, sizeof(target), tf)) {
+                    size_t len = strlen(target);
+                    while (len > 0 && (target[len - 1] == '\n' || target[len - 1] == '\r')) target[--len] = 0;
+                    fclose(tf);
+                    unlink(trig_path);
+                    if (len > 0) {
+                        char msg[256];
+                        snprintf(msg, sizeof(msg),
+                                 "{\"stage\":\"launcher-swap-request\",\"generation\":1,\"id\":\"%s\"}\n",
+                                 target);
+                        write_str(3, msg);
+                        return 0;
+                    }
+                } else {
+                    fclose(tf);
+                }
+            }
+        }
         struct pollfd p = {4, POLLIN, 0};
-        int pr = poll(&p, 1, 100);
+        int pr = poll(&p, 1, 50);
         if (pr > 0) {
             char b[64];
             if (read(4, b, sizeof(b)) <= 0) break;
+        }
+    }
+    return 0;
+}
+'''
+
+# Mock headless UID-311 TVD runtime helper speaking the FD 3/4/6 protocol.
+MOCK_TVD_HELPER_C = r'''
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+static volatile sig_atomic_t stop = 0;
+static void on_term(int s) { (void)s; stop = 1; }
+
+static void write_str(int fd, const char* s) {
+    size_t n = strlen(s), off = 0;
+    while (off < n) {
+        ssize_t w = write(fd, s + off, n - off);
+        if (w < 0 && errno == EINTR) continue;
+        if (w <= 0) break;
+        off += (size_t)w;
+    }
+}
+
+static long long mono_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long)ts.tv_sec * 1000LL + ts.tv_nsec / 1000000LL;
+}
+
+static void log_action(const char* log_path, const char* line) {
+    if (!log_path || !log_path[0]) return;
+    FILE* f = fopen(log_path, "a");
+    if (!f) return;
+    fprintf(f, "%s\n", line);
+    fclose(f);
+}
+
+static int extract_str(const char* src, const char* key, char* out, size_t out_sz) {
+    char pat[64];
+    snprintf(pat, sizeof(pat), "\"%s\":\"", key);
+    const char* p = strstr(src, pat);
+    if (!p) return 0;
+    p += strlen(pat);
+    size_t i = 0;
+    while (p[i] && p[i] != '"' && i + 1 < out_sz) {
+        out[i] = p[i];
+        ++i;
+    }
+    out[i] = '\0';
+    return i > 0;
+}
+
+static int extract_int(const char* src, const char* key, int* out) {
+    char pat[64];
+    snprintf(pat, sizeof(pat), "\"%s\":", key);
+    const char* p = strstr(src, pat);
+    if (!p) return 0;
+    p += strlen(pat);
+    char* end = NULL;
+    long v = strtol(p, &end, 10);
+    if (end == p) return 0;
+    *out = (int)v;
+    return 1;
+}
+
+int main(int argc, char** argv) {
+    signal(SIGTERM, on_term);
+    signal(SIGINT, on_term);
+    if (argc != 2 || strcmp(argv[1], "--tvd-helper-mode") != 0) return 91;
+
+    const char* state_dir = getenv("ALVIDAA_STATE_DIR");
+    char log_path[512] = {0};
+    char pid_path[512] = {0};
+    if (state_dir && state_dir[0]) {
+        snprintf(log_path, sizeof(log_path), "%s/mock-helper.log", state_dir);
+        snprintf(pid_path, sizeof(pid_path), "%s/mock-helper.pid", state_dir);
+    }
+    if (pid_path[0]) {
+        FILE* pf = fopen(pid_path, "w");
+        if (pf) { fprintf(pf, "%ld\n", (long)getpid()); fclose(pf); }
+    }
+
+    write_str(3, "{\"stage\":\"replacement-ready\"}\n");
+    char grant[16] = {0};
+    size_t got = 0;
+    while (got < 13) {
+        struct pollfd p = {4, POLLIN, 0};
+        if (poll(&p, 1, 3000) <= 0) return 101;
+        ssize_t n = read(4, grant + got, 13 - got);
+        if (n <= 0) return 102;
+        got += (size_t)n;
+    }
+    if (memcmp(grant, "OWN_LAUNCHER\n", 13) != 0) return 103;
+
+    write_str(3, "{\"stage\":\"tvd-helper-ready\",\"capabilities\":[\"app.launch\",\"input.switch\",\"settings.get\",\"settings.set\",\"settings.open_stock\"]}\n");
+
+    int fl6 = fcntl(6, F_GETFL);
+    fcntl(6, F_SETFL, fl6 | O_NONBLOCK);
+    int fl4 = fcntl(4, F_GETFL);
+    fcntl(4, F_SETFL, fl4 | O_NONBLOCK);
+
+    int volume = 42;
+    long long resume_at = 0;
+    char resume_app[64] = {0};
+    char rx[8192];
+    size_t rx_len = 0;
+
+    while (!stop) {
+        if (resume_at > 0 && mono_ms() >= resume_at) {
+            char ev[256];
+            snprintf(ev, sizeof(ev),
+                     "{\"stage\":\"tvd-helper-event\",\"event\":\"session.resume\",\"params\":{\"reason\":\"app-return\",\"appId\":\"%s\"}}\n",
+                     resume_app);
+            write_str(3, ev);
+            write_str(3, "{\"stage\":\"tvd-helper-event\",\"event\":\"catalog.updated\",\"params\":{\"inputsChanged\":true}}\n");
+            resume_at = 0;
+            resume_app[0] = '\0';
+        }
+
+        struct pollfd pfds[2] = {{4, POLLIN, 0}, {6, POLLIN, 0}};
+        int pr = poll(pfds, 2, 25);
+        if (pr <= 0) continue;
+
+        if (pfds[0].revents & (POLLIN | POLLHUP)) {
+            char b[64];
+            ssize_t n = read(4, b, sizeof(b));
+            if (n == 0) break;
+        }
+        if (pfds[1].revents & (POLLIN | POLLHUP)) {
+            char b[1024];
+            ssize_t n = read(6, b, sizeof(b));
+            if (n == 0) break;
+            if (n > 0 && rx_len + (size_t)n < sizeof(rx)) {
+                memcpy(rx + rx_len, b, (size_t)n);
+                rx_len += (size_t)n;
+                rx[rx_len] = '\0';
+                char* nl = NULL;
+                while ((nl = strchr(rx, '\n')) != NULL) {
+                    *nl = '\0';
+                    int id = 0;
+                    char method[64] = {0};
+                    if (extract_int(rx, "id", &id) && extract_str(rx, "method", method, sizeof(method))) {
+                        char resp[512];
+                        if (strcmp(method, "settings.get") == 0) {
+                            char key[64] = {0};
+                            log_action(log_path, "settings.get");
+                            if (extract_str(rx, "key", key, sizeof(key))) {
+                                if (strcmp(key, "volume") == 0) {
+                                    snprintf(resp, sizeof(resp),
+                                             "{\"stage\":\"tvd-helper-reply\",\"id\":%d,\"ok\":true,\"result\":{\"key\":\"volume\",\"value\":%d,\"min\":0,\"max\":100,\"via\":\"tvd-helper\",\"settings\":{\"volume\":%d}}}\n",
+                                             id, volume, volume);
+                                } else {
+                                    snprintf(resp, sizeof(resp),
+                                             "{\"stage\":\"tvd-helper-reply\",\"id\":%d,\"ok\":true,\"result\":{\"key\":\"%s\",\"value\":null,\"via\":\"tvd-helper\",\"settings\":{\"volume\":%d}}}\n",
+                                             id, key, volume);
+                                }
+                            } else {
+                                snprintf(resp, sizeof(resp),
+                                         "{\"stage\":\"tvd-helper-reply\",\"id\":%d,\"ok\":true,\"result\":{\"via\":\"tvd-helper\",\"settings\":{\"volume\":%d}}}\n",
+                                         id, volume);
+                            }
+                            write_str(3, resp);
+                        } else if (strcmp(method, "settings.set") == 0) {
+                            char key[64] = {0};
+                            int val = 0;
+                            log_action(log_path, "settings.set");
+                            if (extract_str(rx, "key", key, sizeof(key)) && strcmp(key, "volume") == 0 &&
+                                extract_int(rx, "value", &val) && val >= 0 && val <= 100) {
+                                volume = val;
+                                snprintf(resp, sizeof(resp),
+                                         "{\"stage\":\"tvd-helper-reply\",\"id\":%d,\"ok\":true,\"result\":{\"ok\":true,\"key\":\"volume\",\"value\":%d,\"applied\":true,\"via\":\"tvd-helper\"}}\n",
+                                         id, volume);
+                            } else {
+                                snprintf(resp, sizeof(resp),
+                                         "{\"stage\":\"tvd-helper-reply\",\"id\":%d,\"ok\":false,\"error\":\"setting-write-rejected\"}\n",
+                                         id);
+                            }
+                            write_str(3, resp);
+                        } else if (strcmp(method, "input.switch") == 0) {
+                            char iid[64] = {0};
+                            log_action(log_path, "input.switch");
+                            if (extract_str(rx, "inputId", iid, sizeof(iid))) {
+                                snprintf(resp, sizeof(resp),
+                                         "{\"stage\":\"tvd-helper-reply\",\"id\":%d,\"ok\":true,\"result\":{\"ok\":true,\"inputId\":\"%s\",\"via\":\"tvd-helper\",\"emitsEvents\":true}}\n",
+                                         id, iid);
+                                write_str(3, resp);
+                                snprintf(resp, sizeof(resp),
+                                         "{\"stage\":\"tvd-helper-event\",\"event\":\"input.changed\",\"params\":{\"inputId\":\"%s\",\"connected\":true}}\n",
+                                         iid);
+                                write_str(3, resp);
+                            } else {
+                                snprintf(resp, sizeof(resp),
+                                         "{\"stage\":\"tvd-helper-reply\",\"id\":%d,\"ok\":false,\"error\":\"invalid-input\"}\n",
+                                         id);
+                                write_str(3, resp);
+                            }
+                        } else if (strcmp(method, "app.launch") == 0) {
+                            char aid[64] = {0};
+                            log_action(log_path, "app.launch");
+                            if (extract_str(rx, "appId", aid, sizeof(aid)) && strcmp(aid, "999") != 0) {
+                                snprintf(resp, sizeof(resp),
+                                         "{\"stage\":\"tvd-helper-reply\",\"id\":%d,\"ok\":true,\"result\":{\"ok\":true,\"appId\":\"%s\",\"status\":\"launching\",\"via\":\"tvd-helper\"}}\n",
+                                         id, aid);
+                                write_str(3, resp);
+                                strncpy(resume_app, aid, sizeof(resume_app) - 1);
+                                resume_at = mono_ms() + 150;
+                            } else {
+                                snprintf(resp, sizeof(resp),
+                                         "{\"stage\":\"tvd-helper-reply\",\"id\":%d,\"ok\":false,\"error\":\"app-launch-refused\"}\n",
+                                         id);
+                                write_str(3, resp);
+                            }
+                        } else if (strcmp(method, "settings.open_stock") == 0) {
+                            log_action(log_path, "settings.open_stock");
+                            snprintf(resp, sizeof(resp),
+                                     "{\"stage\":\"tvd-helper-reply\",\"id\":%d,\"ok\":true,\"result\":{\"ok\":true,\"status\":\"handoff-requested\",\"via\":\"tvd-helper\"}}\n",
+                                     id);
+                            write_str(3, resp);
+                            stop = 1;
+                        } else {
+                            snprintf(resp, sizeof(resp),
+                                     "{\"stage\":\"tvd-helper-reply\",\"id\":%d,\"ok\":false,\"error\":\"unknown-method\"}\n",
+                                     id);
+                            write_str(3, resp);
+                        }
+                    }
+                    size_t rest = rx_len - (size_t)(nl - rx + 1);
+                    memmove(rx, nl + 1, rest);
+                    rx_len = rest;
+                    rx[rx_len] = '\0';
+                }
+            }
         }
     }
     return 0;
@@ -402,7 +670,7 @@ class SupervisorHarness:
         self.sup_proc: subprocess.Popen | None = None
         self._reader: threading.Thread | None = None
 
-    def start(self, first_frame_timeout_ms: int = 4000) -> None:
+    def start(self, first_frame_timeout_ms: int = 4000, tvd_helper: Path | str | None = None) -> None:
         self.stock_proc = subprocess.Popen([str(self.stock_bin)])
         cmd = [
             str(self.sup_bin),
@@ -429,6 +697,8 @@ class SupervisorHarness:
             "--test-app-root", str(self.app_root),
             "--test-relaxed",
         ]
+        if tvd_helper is not None:
+            cmd.extend(["--tvd-helper", str(tvd_helper)])
         self.sup_proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
         def read_loop():
@@ -490,6 +760,7 @@ class ExecutableLauncherLayerTests(unittest.TestCase):
         cls.sup_bin = cls.build_tmp / "alvidaa-supervisor"
         cls.stock_bin = cls.build_tmp / "fake_stock"
         cls.ui_bin = cls.build_tmp / "mock_builtin_ui"
+        cls.helper_bin = cls.build_tmp / "mock_tvd_helper"
         cls.unit_bin = cls.build_tmp / "cpp_unit_harness"
         cls.starter_pkg = cls.build_tmp / "starter-pkg"
 
@@ -509,6 +780,10 @@ class ExecutableLauncherLayerTests(unittest.TestCase):
         ui_c = cls.build_tmp / "mock_builtin_ui.c"
         ui_c.write_text(MOCK_BUILTIN_UI_C, encoding="utf-8")
         subprocess.run([cc, "-O1", str(ui_c), "-o", str(cls.ui_bin)], check=True)
+
+        helper_c = cls.build_tmp / "mock_tvd_helper.c"
+        helper_c.write_text(MOCK_TVD_HELPER_C, encoding="utf-8")
+        subprocess.run([cc, "-O1", "-Wall", "-Wextra", "-Werror", str(helper_c), "-o", str(cls.helper_bin)], check=True)
 
         unit_cpp = cls.build_tmp / "unit.cpp"
         unit_cpp.write_text(CPP_UNIT_HARNESS, encoding="utf-8")
@@ -796,6 +1071,180 @@ const minimalExec = process.argv[3];
             check=True,
         )
         self.assertIn("EMU_TVD_PARITY_OK", res.stdout)
+
+    def test_tvd_helper_forwarding_events_and_stock_handoff(self) -> None:
+        """Verify alvidaa-tvd.sock forwards actions through headless UID-311 helper and pushes real events back."""
+        with tempfile.TemporaryDirectory(prefix="alvidaa-tvd-helper-") as td:
+            td_path = Path(td)
+            h = SupervisorHarness(td_path, self.sup_bin, self.stock_bin, self.ui_bin)
+            helper_log = h.state / "mock-helper.log"
+            helper_pid_file = h.state / "mock-helper.pid"
+            self._stage_starter(h.launchers)
+            self._stage_minimal_exec(h.launchers)
+            # Start directly on external launcher-starter so the headless helper spawns immediately.
+            (h.state / "alvidaa-prefs.json").write_text(
+                json.dumps({"active_launcher": "launcher-starter", "alvidaa_clock_12h": False}),
+                encoding="utf-8",
+            )
+            os.chmod(h.state / "alvidaa-prefs.json", 0o600)
+            try:
+                h.start(tvd_helper=self.helper_bin)
+                h.wait_stage("tvd-socket", lambda e: e.get("available") is True)
+                h.wait_stage("launcher-selected", lambda e: e.get("id") == "launcher-starter")
+                h.wait_stage("tvd-helper", lambda e: e.get("available") is True)
+                h.wait_stage("first-frame")
+
+                first_helper_pid = int(helper_pid_file.read_text(encoding="utf-8").strip())
+                client = TvdSocketClient(h.tvd_sock)
+                try:
+                    # 1. settings.get forwards TV hardware settings to helper and merges launcher prefs.
+                    sg = client.call("settings.get", {"key": "volume"})
+                    self.assertEqual(sg["result"]["value"], 42)
+                    self.assertEqual(sg["result"]["via"], "tvd-helper")
+                    self.assertEqual(sg["result"]["min"], 0)
+                    self.assertEqual(sg["result"]["max"], 100)
+
+                    # 2. settings.set forwards TV settings to helper and enforces rejection on invalid values.
+                    ss = client.call("settings.set", {"key": "volume", "value": 55})
+                    self.assertTrue(ss["result"]["ok"])
+                    self.assertTrue(ss["result"]["applied"])
+                    self.assertEqual(ss["result"]["via"], "tvd-helper")
+
+                    sg2 = client.call("settings.get", {"key": "volume"})
+                    self.assertEqual(sg2["result"]["value"], 55)
+
+                    bad_ss = client.call("settings.set", {"key": "volume", "value": 999})
+                    self.assertIn("error", bad_ss)
+
+                    # Launcher preference (alvidaa_*) persists locally and merges into settings.get({}).
+                    ps = client.call("settings.set", {"key": "alvidaa_clock_12h", "value": True})
+                    self.assertTrue(ps["result"]["ok"])
+                    all_s = client.call("settings.get")
+                    self.assertIs(all_s["result"]["settings"]["alvidaa_clock_12h"], True)
+                    self.assertEqual(all_s["result"]["settings"]["volume"], 55)
+
+                    # 3. input.switch forwards to helper and pushes real input.changed back.
+                    isw = client.call("input.switch", {"inputId": "hdmi2"})
+                    self.assertTrue(isw["result"]["ok"])
+                    self.assertEqual(isw["result"]["via"], "tvd-helper")
+                    ic = client.wait_event("input.changed")
+                    self.assertEqual(ic["params"]["inputId"], "hdmi2")
+                    self.assertIs(ic["params"]["connected"], True)
+
+                    # 4. app.launch refusal broadcasts session.resume(app-launch-refused) and returns error.
+                    ref = client.call("app.launch", {"appId": "999"})
+                    self.assertIn("error", ref)
+                    _ = client.wait_event("session.suspend")
+                    ref_res = client.wait_event("session.resume")
+                    self.assertEqual(ref_res["params"]["reason"], "app-launch-refused")
+                    self.assertEqual(ref_res["params"]["appId"], "999")
+
+                    # 5. app.launch success forwards to helper, suspends launcher, and receives
+                    #    real async session.resume + catalog.updated when vendor app exits!
+                    al = client.call("app.launch", {"appId": "42"})
+                    self.assertTrue(al["result"]["ok"])
+                    self.assertEqual(al["result"]["via"], "tvd-helper")
+                    self.assertEqual(al["result"]["status"], "launching")
+                    susp = client.wait_event("session.suspend")
+                    self.assertEqual(susp["params"]["reason"], "app-launch")
+                    self.assertEqual(susp["params"]["appId"], "42")
+                    res = client.wait_event("session.resume", timeout=3.0)
+                    self.assertEqual(res["params"]["reason"], "app-return")
+                    self.assertEqual(res["params"]["appId"], "42")
+                    cat_ev = client.wait_event("catalog.updated", timeout=3.0)
+                    self.assertIs(cat_ev["params"]["inputsChanged"], True)
+
+                    # 6. Swapping back to default built-in stops the headless helper cleanly.
+                    sel_def = client.call("launcher.select", {"id": "default"})
+                    self.assertTrue(sel_def["result"]["ok"])
+                    h.wait_stage("launcher-swapped", lambda e: e.get("to") == "default")
+                    h.wait_stage("launcher-selected", lambda e: e.get("id") == "default")
+                    deadline = time.monotonic() + 3.0
+                    helper_gone = False
+                    while time.monotonic() < deadline:
+                        try:
+                            os.kill(first_helper_pid, 0)
+                        except ProcessLookupError:
+                            helper_gone = True
+                            break
+                        time.sleep(0.05)
+                    self.assertTrue(helper_gone, "headless tvd helper should be stopped when returning to default UI")
+
+                    # 7. Swap back to launcher-starter and verify settings.open_stock forwards to helper.
+                    sel_ext = client.call("launcher.select", {"id": "launcher-starter"})
+                    self.assertTrue(sel_ext["result"]["ok"])
+                    h.wait_stage("launcher-swapped", lambda e: e.get("to") == "launcher-starter")
+                    h.wait_stage("launcher-selected", lambda e: e.get("id") == "launcher-starter")
+
+                    # Wait briefly for new helper instance readiness, then invoke settings.open_stock.
+                    st_res = client.call("settings.open_stock")
+                    self.assertTrue(st_res["result"]["ok"])
+                    self.assertEqual(st_res["result"]["via"], "tvd-helper")
+                    h.wait_stage("stock-settings-handoff")
+
+                    actions_seen = helper_log.read_text(encoding="utf-8").splitlines()
+                    for expected in ("settings.get", "settings.set", "input.switch", "app.launch", "settings.open_stock"):
+                        self.assertIn(expected, actions_seen)
+                finally:
+                    client.close()
+            finally:
+                h.stop()
+
+    def test_builtin_ui_home_settings_launcher_swap_request_and_fallback(self) -> None:
+        """Verify launchers.json snapshot + FD 3 launcher-swap-request from built-in UI (and fallback on bad target)."""
+        with tempfile.TemporaryDirectory(prefix="alvidaa-ui-swap-") as td:
+            h = SupervisorHarness(Path(td), self.sup_bin, self.stock_bin, self.ui_bin)
+            self._stage_starter(h.launchers)
+            self._stage_minimal_exec(h.launchers)
+            try:
+                h.start(tvd_helper="none")
+                h.wait_stage("tvd-socket", lambda e: e.get("available") is True)
+                h.wait_stage("first-frame")
+
+                # Supervisor must publish state/launchers.json for built-in alvidaa-ui Home settings.
+                snap_path = h.state / "launchers.json"
+                self.assertTrue(snap_path.is_file())
+                snap = json.loads(snap_path.read_text(encoding="utf-8"))
+                self.assertEqual(snap["active"], "default")
+                ids = {item["id"] for item in snap["launchers"]}
+                self.assertEqual(ids, {"default", "launcher-starter", "minimal-exec"})
+                default_item = [item for item in snap["launchers"] if item["id"] == "default"][0]
+                self.assertEqual(default_item["name"], "Built-in (Alvidaa)")
+
+                # Built-in UI emits launcher-swap-request("minimal-exec") on FD 3 -> live swap!
+                (h.state / "swap-trigger.txt").write_text("minimal-exec\n", encoding="utf-8")
+                h.wait_stage("launcher-swapped", lambda e: e.get("to") == "minimal-exec")
+                h.wait_stage("fmtv-pipe-frame", lambda e: e.get("launcherId") == "minimal-exec")
+                prefs = json.loads((h.state / "alvidaa-prefs.json").read_text(encoding="utf-8"))
+                self.assertEqual(prefs["active_launcher"], "minimal-exec")
+
+                # Swap back to built-in default via tvd socket.
+                client = TvdSocketClient(h.tvd_sock)
+                try:
+                    self.assertTrue(client.call("launcher.select", {"id": "default"})["result"]["ok"])
+                finally:
+                    client.close()
+                h.wait_stage("launcher-swapped", lambda e: e.get("to") == "default")
+                # Wait until built-in UI finishes startup on the new pass before triggering fallback.
+                deadline = time.monotonic() + 5.0
+                while time.monotonic() < deadline:
+                    snap2 = json.loads(snap_path.read_text(encoding="utf-8"))
+                    if snap2["active"] == "default":
+                        break
+                    time.sleep(0.05)
+                time.sleep(0.3)
+
+                # Built-in UI requests swap to a nonexistent/invalid launcher -> supervisor falls back to default!
+                (h.state / "swap-trigger.txt").write_text("nonexistent-exec\n", encoding="utf-8")
+                fb = h.wait_stage("launcher-fallback", lambda e: e.get("failedLauncher") == "nonexistent-exec")
+                self.assertEqual(fb["fallbackTo"], "default")
+                rec = json.loads((h.boot_state / "launcher-fallback.json").read_text(encoding="utf-8"))
+                self.assertEqual(rec["failedLauncher"], "nonexistent-exec")
+                self.assertEqual(rec["fallbackTo"], "default")
+                prefs2 = json.loads((h.state / "alvidaa-prefs.json").read_text(encoding="utf-8"))
+                self.assertEqual(prefs2["active_launcher"], "default")
+            finally:
+                h.stop()
 
 
 if __name__ == "__main__":

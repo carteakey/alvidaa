@@ -1449,6 +1449,126 @@ int main(int argc, char** argv) {
         close(afd); close(sfd);
     }
 
+    // 14. Home settings -> Launcher switcher (reads launchers.json, lists Built-in + installed,
+    //     persists active_launcher, emits SelectLauncher swap action, rolls back on refusal,
+    //     reloads launchers.json dynamically, ignores malformed snapshot).
+    {
+        struct SwapCtx {
+            std::string spoken;
+            Action last_action = Launch;
+            std::string last_id;
+            bool last_physical = false;
+            int calls = 0;
+            bool allow_swap = true;
+        };
+        const std::string catalog = R"({"apps":[{"id":"42","name":"Plex","launchable":true}],"inputs":[{"id":"9","name":"HDMI 3","connected":true}]})";
+        uint64_t now = 60000;
+        const int64_t wall = 1796216700000LL;
+
+        // 14a. Without launchers.json, row 11 shows Built-in (Alvidaa) and stays safe.
+        {
+            const std::string sdir = state_root + "/launcher-none";
+            assert(mkdir(sdir.c_str(), 0700) == 0);
+            int afd = open(assets_dir.c_str(), O_RDONLY | O_DIRECTORY);
+            int sfd = open(sdir.c_str(), O_RDONLY | O_DIRECTORY);
+            SwapCtx ctx;
+            Hooks hooks;
+            hooks.context = &ctx;
+            hooks.announce = [](void* p, const std::string& t) { static_cast<SwapCtx*>(p)->spoken = t; };
+            hooks.action = [](void* p, Action what, const std::string& id, bool phys) {
+                auto* c = static_cast<SwapCtx*>(p);
+                c->calls++; c->last_action = what; c->last_id = id; c->last_physical = phys;
+                return c->allow_swap;
+            };
+            Shell ui(afd, sfd, hooks);
+            ui.resume(now, wall);
+            assert(ui.catalog(catalog));
+            assert(ui.status().find("\"launcher\":\"default\"") != std::string::npos);
+
+            // Home settings -> row 11 (right after Native TV settings).
+            tap(ui, Down, now); tap(ui, Right, now); tap(ui, Right, now); tap(ui, Select, now);
+            for (int i = 0; i < 11; ++i) tap(ui, Down, now);
+            assert(ctx.spoken == "Launcher Built-in (Alvidaa)");
+            tap(ui, Select, now);
+            assert(ctx.spoken == "No additional executable launchers installed");
+            assert(ctx.calls == 0);
+
+            // Dynamically write launchers.json and tick -> list reloads cleanly.
+            std::ofstream(sdir + "/launchers.json") << R"JSON({
+                "schema": 1,
+                "active": "default",
+                "launchers": [
+                    {"id":"default","name":"Built-in (Alvidaa)","renderer":"directfb","builtin":true,"active":true},
+                    {"id":"minimal-exec","name":"Minimal Exec","renderer":"fmtv-pipe","description":"Minimal pipe launcher","builtin":false,"active":false},
+                    {"id":"tvos-exec","name":"tvOS Exec","renderer":"directfb","description":"Standalone tvOS shell","builtin":false,"active":false}
+                ]
+            })JSON";
+            assert(chmod((sdir + "/launchers.json").c_str(), 0600) == 0);
+            now += 1500;
+            ui.tick(now, wall);
+
+            // Press Select on Launcher row -> opens SettingsLaunchers subpage listing all 3 launchers.
+            tap(ui, Select, now);
+            assert(ui.render());
+            assert(has_text("Launcher"));
+            assert(has_text("Built-in (Alvidaa)"));
+            assert(has_text("Minimal Exec"));
+            assert(has_text("tvOS Exec"));
+            assert(ctx.spoken == "Built-in (Alvidaa) Active");
+
+            // saveView collapses SettingsLaunchers safely to SettingsRoot (page 3).
+            const std::string vdir = state_root + "/launcher-view";
+            assert(mkdir(vdir.c_str(), 0700) == 0);
+            int vfd = open(vdir.c_str(), O_RDONLY | O_DIRECTORY);
+            assert(ui.saveView(vfd));
+            close(vfd);
+            {
+                std::ifstream vf(vdir + "/view.json");
+                picojson::value vj;
+                assert(picojson::parse(vj, vf).empty());
+                assert(int(vj.get("page").get<double>()) == 3);
+            }
+
+            // Select "Minimal Exec" -> persists active_launcher & dispatches SelectLauncher.
+            tap(ui, Down, now);
+            assert(ctx.spoken == "Minimal Exec Switch");
+            tap(ui, Select, now);
+            assert(ctx.calls == 1);
+            assert(ctx.last_action == SelectLauncher);
+            assert(ctx.last_id == "minimal-exec");
+            assert(ctx.last_physical);
+            assert(read_prefs(sdir).get("active_launcher").get<std::string>() == "minimal-exec");
+            assert(ui.status().find("\"launcher\":\"minimal-exec\"") != std::string::npos);
+
+            // When swap action is refused (returns false), active_launcher rolls back cleanly.
+            ctx.allow_swap = false;
+            tap(ui, Down, now);
+            assert(ctx.spoken == "tvOS Exec Switch");
+            tap(ui, Select, now);
+            assert(ctx.calls == 2);
+            assert(ctx.last_action == SelectLauncher);
+            assert(ctx.last_id == "tvos-exec");
+            assert(read_prefs(sdir).get("active_launcher").get<std::string>() == "minimal-exec");
+            assert(ui.status().find("\"launcher\":\"minimal-exec\"") != std::string::npos);
+
+            // Back returns focus to Launcher row in SettingsRoot; Right cycles and dispatches swap.
+            ctx.allow_swap = true;
+            tap(ui, Back, now);
+            assert(ctx.spoken == "Launcher Minimal Exec");
+            tap(ui, Right, now);
+            assert(ctx.calls == 3);
+            assert(ctx.last_action == SelectLauncher);
+            assert(ctx.last_id == "tvos-exec");
+            assert(ctx.last_physical);
+            assert(read_prefs(sdir).get("active_launcher").get<std::string>() == "tvos-exec");
+
+            // Malformed launchers.json is ignored safely without corrupting prefs.
+            assert(!ui.launchers("{bad json"));
+            assert(read_prefs(sdir).get("active_launcher").get<std::string>() == "tvos-exec");
+            close(afd); close(sfd);
+        }
+    }
+
     std::cout << "parity tests passed\n";
     return 0;
 }
