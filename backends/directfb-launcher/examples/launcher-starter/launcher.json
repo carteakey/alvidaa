@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "id": "launcher-starter",
+  "name": "Launcher Starter",
+  "description": "Reference standalone DirectFB/SDL2 executable launcher speaking alvidaa-tvd.sock v1",
+  "exec": "bin/launcher-starter",
+  "renderer": "directfb",
+  "minProtocol": 1,
+  "args": []
+}

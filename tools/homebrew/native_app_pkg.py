@@ -34,7 +34,11 @@ CANONICAL_BASE_DIR = "/APPS/alvidaa"
 CANONICAL_DIRECTFB_DIR = "/APPS/alvidaa/directfb"
 CANONICAL_APPS_DIR = "/APPS/alvidaa/apps"
 CANONICAL_APP_DATA_DIR = "/APPS/alvidaa/app-data"
+CANONICAL_LAUNCHERS_DIR = "/APPS/alvidaa/launchers"
 CANONICAL_HOMEBREW_DIR = "/APPS/alvidaa/homebrew"
+
+VALID_LAUNCHER_RENDERERS = frozenset({"directfb", "sdl2", "fmtv-pipe"})
+MAX_LAUNCHER_PROTOCOL = 1
 
 NATIVE_APP_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,47}$")
 NATIVE_APP_ENV_KEY_RE = re.compile(r"^[A-Z_][A-Z0-9_]{0,63}$")
@@ -61,6 +65,13 @@ def default_apps_dir(install_dir: str, profile: dict | None = None) -> str:
 def default_app_data_dir(apps_dir: str) -> str:
     parent = posixpath.dirname(apps_dir.rstrip("/"))
     return posixpath.join(parent, "app-data")
+
+
+def default_launchers_dir(install_dir: str, profile: dict | None = None) -> str:
+    if isinstance(profile, dict) and isinstance(profile.get("launchersDir"), str) and profile["launchersDir"]:
+        return profile["launchersDir"]
+    parent = posixpath.dirname(install_dir.rstrip("/"))
+    return posixpath.join(parent, "launchers")
 
 
 def _should_skip_pkg_name(name: str) -> bool:
@@ -628,6 +639,122 @@ def parse_app_manifest_bytes(raw: bytes, expected_id: str | None = None) -> dict
     if expected_id is not None and doc.get("id") != expected_id:
         raise ValueError("app.json id mismatch")
     return doc
+
+
+def parse_launcher_manifest_bytes(raw: bytes, expected_id: str | None = None) -> dict:
+    doc = json.loads(raw.decode("utf-8"))
+    if not isinstance(doc, dict):
+        raise ValueError("launcher.json must be a JSON object")
+    if "schema" in doc and doc.get("schema") != 1:
+        raise ValueError("unsupported launcher.json schema")
+    lid = doc.get("id")
+    if not isinstance(lid, str) or not NATIVE_APP_ID_RE.fullmatch(lid) or lid in ("default", "builtin"):
+        raise ValueError(f"invalid launcher id: {lid!r}")
+    if expected_id is not None and lid != expected_id:
+        raise ValueError("launcher.json id mismatch")
+    renderer = doc.get("renderer")
+    if renderer not in VALID_LAUNCHER_RENDERERS:
+        raise ValueError(f"invalid launcher renderer: {renderer!r}")
+    min_proto = doc.get("minProtocol")
+    if not isinstance(min_proto, int) or isinstance(min_proto, bool) or min_proto < 1 or min_proto > MAX_LAUNCHER_PROTOCOL:
+        raise ValueError(f"invalid launcher minProtocol: {min_proto!r}")
+    return doc
+
+
+def validate_launcher_dir(
+    pkg_dir: Path,
+    *,
+    allow_any_arch: bool = False,
+) -> tuple[dict, list[dict]]:
+    """Validate an executable launcher package directory (launcher.json) and list its files."""
+    if not pkg_dir.is_dir():
+        raise ValueError(f"Launcher package directory not found: {pkg_dir}")
+    manifest_path = pkg_dir / "launcher.json"
+    if manifest_path.is_symlink() or not manifest_path.is_file():
+        raise ValueError(f"Missing regular launcher.json in {pkg_dir}")
+    raw = manifest_path.read_bytes()
+    if len(raw) > 65536:
+        raise ValueError("launcher.json exceeds 64 KiB limit")
+    doc = parse_launcher_manifest_bytes(raw)
+
+    lid = doc["id"]
+    name = doc.get("name")
+    if not isinstance(name, str) or not name.strip() or len(name) > 64 or any(ord(c) < 0x20 or ord(c) == 0x7F for c in name):
+        raise ValueError(f"Invalid launcher.json name: {name!r}")
+
+    desc = doc.get("description", "")
+    if not isinstance(desc, str) or len(desc) > 256 or any(ord(c) < 0x20 or ord(c) == 0x7F for c in desc):
+        raise ValueError("Invalid launcher.json description")
+
+    exec_rel = doc.get("exec")
+    if not is_safe_native_rel_path(exec_rel):
+        raise ValueError(f"Invalid launcher.json exec path: {exec_rel!r}")
+    exec_path = pkg_dir / exec_rel
+    if exec_path.is_symlink() or not exec_path.is_file():
+        raise ValueError(f"launcher.json exec is missing or not a regular file: {exec_rel!r}")
+    pkg_root = pkg_dir.resolve()
+    if pkg_root not in exec_path.resolve().parents:
+        raise ValueError(f"launcher.json exec escapes package directory: {exec_rel!r}")
+
+    exec_type = check_native_exec_header(exec_path, allow_any_arch=allow_any_arch)
+    exec_sha256 = hashlib.sha256(exec_path.read_bytes()).hexdigest()
+    pinned_sha = doc.get("sha256")
+    if pinned_sha is not None:
+        if not isinstance(pinned_sha, str) or not re.fullmatch(r"[0-9a-f]{64}", pinned_sha):
+            raise ValueError(f"Invalid launcher.json sha256: {pinned_sha!r}")
+        if pinned_sha != exec_sha256:
+            raise ValueError(f"launcher.json sha256 mismatch: expected {pinned_sha}, got {exec_sha256}")
+
+    args = doc.get("args", [])
+    if not isinstance(args, list) or len(args) > 32 or any(
+        not isinstance(a, str) or len(a) > 256 or any(ord(c) < 0x20 or ord(c) == 0x7F for c in a)
+        for a in args
+    ):
+        raise ValueError("launcher.json args must be up to 32 bounded printable strings")
+
+    exec_norm = posixpath.normpath(exec_rel)
+    files: list[dict] = []
+    total_bytes = 0
+    for root_str, dirnames, filenames in os.walk(pkg_dir, followlinks=False):
+        root_p = Path(root_str)
+        dirnames[:] = sorted(d for d in dirnames if not _should_skip_pkg_name(d))
+        for d in dirnames:
+            if (root_p / d).is_symlink():
+                raise ValueError(f"Symlink directory disallowed in launcher package: {d!r}")
+        for fn in sorted(filenames):
+            if _should_skip_pkg_name(fn):
+                continue
+            fp = root_p / fn
+            if fp.is_symlink() or not fp.is_file():
+                raise ValueError(f"Non-regular file or symlink disallowed in launcher package: {fp}")
+            rel = fp.relative_to(pkg_dir).as_posix()
+            if not is_safe_native_rel_path(rel, max_len=240):
+                raise ValueError(f"Unsafe relative file path in launcher package: {rel!r}")
+            st = fp.lstat()
+            total_bytes += st.st_size
+            if len(files) >= MAX_NATIVE_APP_FILES or total_bytes > MAX_NATIVE_APP_BYTES:
+                raise ValueError("Launcher package exceeds file count or size limit")
+            is_exec = (rel == exec_norm) or bool(st.st_mode & 0o111) or _looks_executable(fp)
+            files.append({
+                "rel": rel,
+                "src": fp,
+                "mode": 0o755 if is_exec else 0o644,
+                "size": st.st_size,
+            })
+
+    summary = {
+        "id": lid,
+        "name": name,
+        "description": desc,
+        "renderer": doc["renderer"],
+        "minProtocol": doc["minProtocol"],
+        "exec": exec_norm,
+        "execType": exec_type,
+        "execSha256": exec_sha256,
+        "fileCount": len(files),
+        "totalBytes": total_bytes,
+    }
+    return summary, files
 
 
 def build_app_tree_tar_bytes(files: list[dict], *, guard=None, tv_app_dir: str | None = None) -> bytes:
