@@ -445,6 +445,37 @@
       }
     },
     {
+      "id": "V0002.09.60A.Q0707",
+      "model": "43E7NQ",
+      "region": "EU_A (ITA)",
+      "soc": "?",
+      "vidaa_os": "U09.60",
+      "transport_protocol": "?",
+      "browser": "Chromium 111 (armv7l; UA NetSurfer/6.15 in the Browser app and Weblayer/7.0.5 in the app webview)",
+      "build_date": "? (Q0707 string; the 43A5LE V0000 row records 2026-07-07)",
+      "tested_by": [
+        {
+          "name": "LO (unit owner)"
+        }
+      ],
+      "capabilities": {
+        "pairing": "untested",
+        "launcher": "working",
+        "file_bridge_traversal": "untested",
+        "file_bridge_write": "working",
+        "identity_gate": "untested",
+        "euladpp_untar": "untested",
+        "devtools_forge": "untested",
+        "root": "untested",
+        "notes": "Owner unit, session 2026-12-23: launcher lane only, no root attempted. A lane-1 vidaa-home install (pre-session) was removed with the repo's remove-alvidaa-home module: the Fetcher staged it into /APPS/pkgs/tv.vidaa.jsservice.basic/CHA/functions/fetch/ and the FaaS exec (POST localhost:9009/function/basic/fetch/<name>, uid 314) filtered vidaa-home out of /APPS/websdk/Appinfo.json and restored the stock bytes; readback afterwards shows the stock empty registry {\"AppInfo\":[]} and the H tile was gone after a power cycle. Bridge: HiUtils_createRequest present, no WebSDK_* functions; bare-string ../ traversal rejected 'invalid path' at every depth (recon ladder); absolute reads are jailed under /APPS. Direct hiutils fileWrite untested (the write lane used was the Fetcher). SSDP multicast silent on the owner LAN (transport_protocol not measured). Pairing not attempted (no client cert available)."
+      },
+      "capability_detail": {
+        "file_bridge_traversal": "Bare-string ../ rejected 'invalid path' at every depth (recon-e7qtuk ladder, 2026-12-23); the one-element array path that works on the V0000 build was not tried on this unit.",
+        "file_bridge_write": "Fetcher fetchFile + FaaS exec as uid 314 verified end-to-end: the module edited the registry and self-verified by readback; repeat runs correctly reported the entry already removed.",
+        "launcher": "Removal live-verified 2026-12-23 (removed:true, exact-bytes restore, backup consumed); stock VIDAA home confirmed across a power cycle."
+      }
+    },
+    {
       "id": "V0010.09.09A.P0930",
       "model": "43A5FE",
       "region": "EU",

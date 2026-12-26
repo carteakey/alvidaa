@@ -34,6 +34,7 @@ builds.
 | 55A7KAU (internal 55U66GAVT) | AU (AUS; GetCountryCode AUS, SSDP region 6) | MTK9602 | U09.09 | V0000.09.09O.P1015 | 3290 | Chromium 111 "odin" | working | working | achieved | [@JacksonDCollins](https://github.com/JacksonDCollins) |
 | 75U8QTUK | UK (GBR; internal region EU_A) | MTK9655 (aarch64 kernel; 32-bit ARM userland confirmed on-device: phoenix worker process.arch=arm, 2026-11-06) | U09.60 | V0000.09.60I.Q0813 (UK) | not-exposed-over-SSDP (dd.xml stub on :3366; SSDP modelName reports 75U8QE; pairing handled by Sidee, profile 'modern') | Chromium 111 "WebViewer/1.2.1" (odin, aarch64 UA) | working | untested | achieved | [@kingpandacc](https://github.com/kingpandacc) |
 | 43A5LE (internal 43A60LEVS_0002) | EU_A (ITA) | MTK9603 | U09.60 | V0000.09.60A.Q0707 | ? | Chromium 111 (armv7l; UA SurfMaster/3.0.1) | working | untested | untested | [@antmagl](https://github.com/antmagl) |
+| 43E7NQ | EU_A (ITA) | ? | U09.60 | V0002.09.60A.Q0707 | ? | Chromium 111 (armv7l; UA NetSurfer/6.15 in the Browser app and Weblayer/7.0.5 in the app webview) | working | untested | untested | LO (unit owner) |
 | 43A5FE | EU | MTK9602 | U07.51 | V0010.09.09A.P0930 | 3290 | Chromium 111 "odin" | working | untested | achieved | [@gitgost-sa2](https://github.com/gitgost-sa2) |
 | 55E7QTUK (internal 55E70QEVS_0002, serial type 55E7QE) | UK (GBR; bridge region EU_A; SSDP blob region=0) | MTK9603 | U09.09 | V0000.09.09D.P1001 (UK) | 3290 | Chromium 111 "odin" (armv7l UA, Odin/111.5563.5.1, api 3.0.1) | working | untested | achieved | [@damiennnnn](https://github.com/damiennnnn) |
 | 32A35HUV | CAN | MTK9602 | U09.01 | V0000.09.01O.P0814 | 3290 | Chromium 111 | working | untested | achieved | [@EmoFa](https://github.com/EmoFa) |
@@ -143,6 +144,11 @@ never hand-edit between the markers.
 - `file_bridge_traversal` **open** — hiutils.fileRead traverses only with an array path: path:['../proc/uptime'] returns ret:true, while bare-string paths are rejected 'invalid path' (findings/05).
 - `file_bridge_write` **open** — The write primitive is the FaaS fetcher: basic/fetcher fetchFile returns ret:true 'download finished', with markers written to /APPS and /APPS/pkgs/tv.vidaa.jsservice.basic/CHA/ (findings/05).
 - `root` **achieved** — The 100U7Q chain armed 2026-11-06 (owner-authorized): the IPK postinst ran as uid 0 with CapEff 000001ffffffffff and ssh -p 8008 (dedicated ed25519 key in server/keys/, gitignored) gives uid 0 + PTY, with /etc/shadow and /data readable. Boot persistence achieved 2026-11-07: the re_sshd service re-arms SSH automatically at every boot — a supervised reboot at uptime 84000 s returned SSH at uptime 16.39 s with no browser re-arm (findings/11). The earlier state of this row (no autostart; re-arm with superwatch 83+82) was the pre-findings/11 measurement from findings/08. Teardown: findings/09 (native Home) and findings/11 (persistence hook).
+
+**43E7NQ — V0002.09.60A.Q0707**
+- `launcher` **working** — Removal live-verified 2026-12-23 (removed:true, exact-bytes restore, backup consumed); stock VIDAA home confirmed across a power cycle.
+- `file_bridge_traversal` **untested** — Bare-string ../ rejected 'invalid path' at every depth (recon-e7qtuk ladder, 2026-12-23); the one-element array path that works on the V0000 build was not tried on this unit.
+- `file_bridge_write` **working** — Fetcher fetchFile + FaaS exec as uid 314 verified end-to-end: the module edited the registry and self-verified by readback; repeat runs correctly reported the entry already removed.
 
 **55E75LEVS — V0000.09.61B.Q0704**
 - `launcher` **working** — Native lane 3: the Free My TV component swap in the writable operation-ui app.js, with the owner allowlist (YouTube / Stremio Lite / TV Browser) and the merged inputs shelf; rendered on screen and survived a cold boot. Bridge lanes 1/2 (pairing + home watcher) were not exercised.
