@@ -1538,6 +1538,34 @@
         "file_bridge_write": "Both hiutils fileWrite and fetcher fetchFile write as uid 314 into /APPS and the jsservice.basic package dirs; four benign markers verified by readback; findings/03.",
         "root": "Session root verified over SSH: /proc/self/status Uid 0, CapEff 0000003fffffffff (no id binary on this build). Boot-persistent via the native rc.d/rc.local otaTest.sh hook: cold-boot verified 2026-12-22, hook fired ~6 s into boot, SSH back unattended; findings/04-05."
       }
+    },
+    {
+      "id": "V0000.09.09F.P0930",
+      "model": "50A53FEVS_0006 (HAAM / Welcome OEM, brand=wel)",
+      "region": "EM_A (SAU)",
+      "soc": "MTK9602",
+      "vidaa_os": "U09.09",
+      "transport_protocol": "not-exposed-over-SSDP (dd.xml stub on :3366)",
+      "browser": "Chromium 111 (Linux armv7l, API 3.0.1)",
+      "build_date": "?",
+      "tested_by": [
+        "gh:elshorbagy38"
+      ],
+      "capabilities": {
+        "pairing": "working",
+        "launcher": "working",
+        "file_bridge_traversal": "untested",
+        "file_bridge_write": "untested",
+        "identity_gate": "untested",
+        "euladpp_untar": "untested",
+        "devtools_forge": "untested",
+        "root": "untested",
+        "notes": "Owner unit (Issue #185, 2026-12-16): first HAAM / Welcome-branded OEM VIDAA set. Pairing with brand=his returns rc=135; pairing with brand=wel and a lowercase MAC succeeded (PIN accepted, tokens written). Lane 1 external launcher + watcher verified end-to-end (hosted on Xiaomi TV Box S LAN, working but slow). Panel 3840x2160, browser 1920x1080 @ DPR 1.5, SerialType 50A5FE, CapabilityCode 2025011003. SSDP :3366/dd.xml is a stub (Welcome 50A5FE, tvdevice:1) with no transport_protocol; :18400 renderer descriptor empty. Root not attempted."
+      },
+      "capability_detail": {
+        "pairing": "brand=his returns rc=135; brand=wel with lowercase MAC pairs cleanly (PIN accepted, tokens written).",
+        "launcher": "Lane 1 external launcher + watcher verified on LAN (working, measured slow on 5-app layout)."
+      }
     }
   ]
 }

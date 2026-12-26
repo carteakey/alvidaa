@@ -2,7 +2,7 @@
 
 ![alvidaa native launcher, live on a Hisense VIDAA TV — minimal dark-glass redesign with Nordic Fjord backdrop, studio device art, and clock, captured from the TV itself](docs/img/launcher-home.png)
 
-**[Docs site](https://carteakey.github.io/alvidaa/)** · **[Latest release (`v4.0`)](https://github.com/carteakey/alvidaa/releases/tag/v4.0)** · **[Tested models (<!-- COUNT:BUILDS -->51<!-- /COUNT:BUILDS --> builds / <!-- COUNT:GUIDES -->49<!-- /COUNT:GUIDES --> guides)](#tested-models)** · **[Security & disclosure](SECURITY.md)** · **[Publication policy](docs/DISCLOSURE.md)**
+**[Docs site](https://carteakey.github.io/alvidaa/)** · **[Latest release (`v4.0`)](https://github.com/carteakey/alvidaa/releases/tag/v4.0)** · **[Tested models (<!-- COUNT:BUILDS -->52<!-- /COUNT:BUILDS --> builds / <!-- COUNT:GUIDES -->49<!-- /COUNT:GUIDES --> guides)](#tested-models)** · **[Security & disclosure](SECURITY.md)** · **[Publication policy](docs/DISCLOSURE.md)**
 
 Every Hisense **VIDAA** TV boots to sponsored tiles and recommendations — **alvidaa gives you the screen back** with a clock, live HDMI inputs, and your real apps. LAN-local, own-TV-only, and reversible (for VIDAA sets, not Android/Google TV).
 
@@ -226,6 +226,7 @@ Compact scan — model / firmware / launcher / root / reporter. The full table w
 | 55M650ME | V0000.09.62Q.Q1012 | working | achieved | [@SGNight](https://github.com/SGNight) |
 | 50A6GV | V0015.09.01X.P0819 | working | achieved | [@JavToscano](https://github.com/JavToscano) |
 | 70A6K | V0000.09.09K.P1124 | blocked | achieved | [@GabrielRoc](https://github.com/GabrielRoc) |
+| 50A53FEVS_0006 | V0000.09.09F.P0930 | working | untested | [@elshorbagy38](https://github.com/elshorbagy38) |
 <!-- INVENTORY:END -->
 
 **Report yours by PR, not issue** — run `python3 scripts/report.py` (or add a row to [inventory.json](docs/research/inventory.json) and run `scripts/gen-inventory.py`). Model report PRs are **docs + JSON only** (`./scripts/check.sh` enforces this).

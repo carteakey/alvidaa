@@ -70,6 +70,7 @@ builds.
 | 55M650ME | ? | MTK9602 (armv7l) | U09.62 | V0000.09.62Q.Q1012 | ? | Chromium (cobalt) "odin" (armv7l), not re-read on this build | working | untested | achieved | [@SGNight](https://github.com/SGNight) |
 | 50A6GV | US (MEX) | MTK9602 | U09.01 | V0015.09.01X.P0819 | 3290 | Chromium 111 "odin" | working | untested | achieved | [@JavToscano](https://github.com/JavToscano) |
 | 70A6K (internal 70A51HSV) | BRA (SSDP region 8) | MTK9602 (armv7l) | U09.09 | V0000.09.09K.P1124 | 3290 | Chromium 111 "odin" (Odin/111.5563.5.1, Chrome/111.0.5563.146 UA) | blocked | blocked | achieved | [@GabrielRoc](https://github.com/GabrielRoc) |
+| 50A53FEVS_0006 (HAAM / Welcome OEM, brand=wel) | EM_A (SAU) | MTK9602 | U09.09 | V0000.09.09F.P0930 | not-exposed-over-SSDP (dd.xml stub on :3366) | Chromium 111 (Linux armv7l, API 3.0.1) | working | untested | untested | [@elshorbagy38](https://github.com/elshorbagy38) |
 <!-- INVENTORY:END -->
 
 ## What each token means on each unit
@@ -345,6 +346,10 @@ never hand-edit between the markers.
 - `file_bridge_traversal` **working** — Single ../ escapes the /APPS base; errno objects leak the full resolved path; text reads only (binary reads kill the bridge transport).
 - `file_bridge_write` **working** — Both hiutils fileWrite and fetcher fetchFile write as uid 314 into /APPS and the jsservice.basic package dirs; four benign markers verified by readback; findings/03.
 - `root` **achieved** — Session root verified over SSH: /proc/self/status Uid 0, CapEff 0000003fffffffff (no id binary on this build). Boot-persistent via the native rc.d/rc.local otaTest.sh hook: cold-boot verified 2026-12-22, hook fired ~6 s into boot, SSH back unattended; findings/04-05.
+
+**50A53FEVS_0006 (HAAM / Welcome OEM, brand=wel) — V0000.09.09F.P0930**
+- `pairing` **working** — brand=his returns rc=135; brand=wel with lowercase MAC pairs cleanly (PIN accepted, tokens written).
+- `launcher` **working** — Lane 1 external launcher + watcher verified on LAN (working, measured slow on 5-app layout).
 <!-- INVENTORY_DETAIL:END -->
 
 ## Community reports awaiting details
