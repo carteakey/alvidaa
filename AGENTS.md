@@ -46,6 +46,7 @@ Two lanes share one TV:
 | `tools/homebrew/` | VIDAA Homebrew Channel (`homebrew.py`, `catalog.json`, `native_app_pkg.py`) — hash-verified tiles, binaries, daemons, and Lane 4 native apps |
 | `tools/launcher-host/` | Lane 3 compatibility fallback (Vue/DOM inside stock `hisenseUI`/`SystemUI`): `Free My TV`, `deskbox-home`, `tvOS` (`native-tvos.js`), and `native-alvidaa` |
 | `tools/launcher-host/root-channel.cjs` | the SSH-free host lane for TVs with no dropbear: `--transport su` (see `tools/launcher-host/SU-TRANSPORT.md`) |
+| `tools/alvidaa-tv/fix-app-network.sh` | the app-facing network repair: the resolver's **mode** is the fix for the *Network Error* in every app — the DHCP client creates `/var/local/etc/resolv.conf` 0640 and the app processes are not in that group, so Chromium read an empty DNS config |
 | `launcher/recon.html` | the probe page pattern (v1–v8 in git history) |
 | `launcher/hookinstall.html`, `hookcheck.html` | remote hook install/verify |
 | `docs/models/50A51HUV/09.01O.P0813/findings/01…09,11–12` and `docs/research/10-patched-firmware-playbook.md` | canonical record: bridge, privilege map, root primitive, SSH gauntlet, root summary, images, endpoints, patched firmware playbook, firmware notes, cobalt runtime & overlay traps |
