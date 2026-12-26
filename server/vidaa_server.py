@@ -200,6 +200,20 @@ def load_tokens():
     except (OSError, ValueError):
         return None
 
+
+def session_brand(session):
+    """Return the paired OEM brand from tokens.json, falling back to 'his'."""
+    if isinstance(session, dict):
+        raw = session.get("brand") or session.get("_brand")
+        if isinstance(raw, str) and raw.strip():
+            return raw.strip().lower()
+        client_id = session.get("_client_id")
+        if isinstance(client_id, str) and "$" in client_id:
+            parts = client_id.split("$")
+            if len(parts) >= 3 and parts[1].strip():
+                return parts[1].strip().lower()
+    return "his"
+
 def save_tokens(t):
     with open(TOKENS_FILE, "w") as f:
         json.dump(t, f, indent=2)
@@ -494,6 +508,7 @@ def refresh_tokens():
         out["_profile"] = t["_profile"]
         out["_username"] = t["_username"]
         out["_client_id"] = t["_client_id"]
+        out["brand"] = session_brand(t)
         save_tokens(out)
         print("token refreshed", flush=True)
         return out
@@ -513,6 +528,7 @@ class TVBridge:
         self.apps = None
         self.sources = None
         self.session = load_tokens()
+        self.brand = session_brand(self.session)
         if self.session:
             self.device = self.session["_client_id"]
             username, password = self.session["_username"], self.session.get("accesstoken", "")
@@ -541,6 +557,7 @@ class TVBridge:
             return (f"legacy static login (client_id={self.device}, "
                     f"username={self.username}, no tokens.json)")
         return (f"profile={self.session.get('_profile', '?')} "
+                f"brand={self.brand} "
                 f"client_id={self.device} "
                 f"username={self.session.get('_username', '?')} "
                 f"accesstoken={'set' if self.session.get('accesstoken') else 'MISSING'}")

@@ -11,6 +11,23 @@ ssh pi 'cd ~/alvidaa/server && python3 -m venv venv && ./venv/bin/pip install pa
 # unit: /etc/systemd/system/alvidaa.service -> venv/bin/python vidaa_server.py <tv-ip> 8770
 ```
 
+## Pairing OEM VIDAA TVs
+
+By default `server/pair.py` uses brand `his` and uppercase colon MAC formatting.
+Non-Hisense OEM VIDAA sets (e.g. Toshiba `tos`, Vestel-Toshiba `tve`,
+HAAM/Welcome `wel`) reject `his` with `rc=135` ("outdated app"):
+
+```sh
+python3 server/pair.py <tv-ip> --brand auto        # detect brand= from UPnP/SSDP (fallback: his)
+TV_BRAND=tos python3 server/pair.py <tv-ip>        # explicit Toshiba brand
+TV_BRAND=wel TV_MAC_CASE=lower python3 server/pair.py <tv-ip>  # HAAM/Welcome lowercase MAC
+```
+
+The resolved brand is stored as `"brand"` in `server/keys/tokens.json` and
+preserved across token refreshes by `server/vidaa_server.py` (legacy
+`tokens.json` files without `"brand"` fall back to the brand segment in
+`_client_id`, then `"his"`).
+
 ## Rules
 
 - **Run only ONE server instance against a TV at a time.** The paired

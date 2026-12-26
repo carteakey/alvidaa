@@ -795,6 +795,58 @@ static void test_broker_mtk9655(const std::string& tmp) {
     assert(qda_admits(p, "None", "remoteapp_biz_client", "registered", true));
     assert(!qda_admits(p, "None", "remoteapp_biz_client", "paused", true));
 
+    // BRA (ISDB-Tb) MTK9602 (70A6K P1124): resident ginga=started on a resting source
+    // (None/dmp) is idle on mtk9602-hisenseui and auto-hisenseui profiles, while active
+    // sources, non-started ginga, other profiles, idleAppsStopped=false, and real
+    // foreground apps (netflix/youtube/amazon) still refuse admission.
+    for (const char* gp : {"mtk9602-hisenseui", "auto-hisenseui"}) {
+        assert(qda_admits(gp, "None", "ginga", "started", true));
+        assert(qda_admits(gp, "dmp", "ginga", "started", true));
+        assert(!qda_admits(gp, "TV", "ginga", "started", true));
+        assert(!qda_admits(gp, "HDMI1", "ginga", "started", true));
+        assert(!qda_admits(gp, "None", "ginga", "paused", true));
+        assert(!qda_admits(gp, "None", "ginga", "started", false));
+    }
+    assert(!qda_admits("mtk9655-systemui", "None", "ginga", "started", true));
+    assert(!qda_admits(p, "None", "netflix", "started", true));
+    assert(!qda_admits(p, "None", "youtube", "started", true));
+    assert(!qda_admits(p, "None", "amazon", "started", true));
+
+    // Full vendor app launch + clean return starting from ginga=started idle state.
+    {
+        int ginga_rev = 40;
+        NativeBroker b(cb, &ba, true, "auto-hisenseui");
+        launch_route(b, sent, now, 1, "100", cur_json("1", "None"), st_json("ginga", "started"), ginga_rev);
+        const std::string launch_ts = std::to_string(now);
+        assert(b.app_event_line(key_route("1", "61445", "102,63051,761")));
+        assert(b.app_event_line(key_route("2", "61445", "102,63051,761")));
+        assert(!b.failed() && sent.back() == "model-exit-snapshot 1\n");
+        now += 5000;
+        const std::string exit_ts = std::to_string(now);
+        assert(b.handle_line(snapshot_row(1, ginga_rev, false, cur_json(launch_ts, "browser"), st_json("100", "started"))));
+        std::string last_src = hex_encode("{\"type\":\"lastsource\",\"sourceType\":\"launcher\",\"id\":\"206\",\"name\":\"launcher\"}");
+        assert(b.app_event_line("{\"callback\":\"exit-profile\",\"a\":\"" + last_src + "\",\"b\":\"" + hex_encode("HDMI1") + "\",\"c\":\"" + hex_encode("1") + "\"}"));
+        assert(!b.failed() && sent.back() == "model-exit 1 " + exit_ts + "\n");
+        assert(b.handle_line("{\"stage\":\"native-exit-submitted\",\"generation\":1,\"request\":41}"));
+        assert(b.handle_line("{\"stage\":\"native-model-event\",\"revision\":" + std::to_string(++ginga_rev) + ",\"kind\":2,\"request\":41,\"code\":0}"));
+        assert(b.handle_line(event_row(++ginga_rev, 0, cur_json(exit_ts, "None"))));
+        assert(b.handle_line(event_row(++ginga_rev, 1, st_json("100", "stopped"))));
+        std::string stop_evt = hex_encode("{\"type\":\"AppStatus\",\"source\":\"browser\",\"status\":\"stopped\",\"subAppId\":\"100\",\"parentId\":\"206\",\"exitway\":\"exitByApm\"}");
+        assert(b.app_event_line("{\"callback\":\"event\",\"a\":\"" + hex_encode("browser") + "\",\"b\":\"" + hex_encode("launcher") + "\",\"c\":\"" + stop_evt + "\"}"));
+        assert(!b.failed() && sent.back() == "model-return-snapshot 1\n");
+        assert(b.handle_line(snapshot_row(1, ginga_rev, true, cur_json(exit_ts, "None"), st_json("100", "stopped"))));
+        assert(!b.failed() && sent.back() == "model-return 1 " + std::to_string(ginga_rev) + "\n");
+        assert(b.handle_line("{\"stage\":\"session\",\"action\":\"phase\",\"generation\":2,\"detail\":\"launcher\"}"));
+        assert(!b.failed() && !b.is_native() && b.return_sent());
+
+        // Subsequent launch also succeeds when ginga=started reappears on idle Home.
+        now += 5000;
+        assert(b.handle_line(R"({"stage":"session","action":"prepare","generation":2,"detail":"100"})"));
+        assert(b.handle_line(snapshot_row(2, ginga_rev, true, cur_json(exit_ts, "None"), st_json("ginga", "started"))));
+        assert(!b.failed() && sent.back() == "admit 2 1\n");
+    }
+    sent.clear(); logs.clear();
+
     // APM INI bgAppType parsing: collects bgAppType identifiers, excludes foreground apps & overlaps.
     const std::string sample_apm_ini =
         "# comment\n"

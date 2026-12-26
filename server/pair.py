@@ -8,30 +8,40 @@ This tool walks the app-style handshake:
   dynamic credentials -> vidaa_app_connect -> TV shows 4-digit PIN
   -> authenticationcode -> gettoken -> tokenissuance -> tokens.json
 
-Usage: venv/bin/python pair.py [tv-ip] [pin]
-  tv-ip  required unless $HISENSE_HOST is set (there is no built-in default —
-         the TV's address is DHCP-assigned and moves)
-  pin    the 4-digit code shown on the TV; prompts on stdin if omitted
+Usage: venv/bin/python pair.py [tv-ip] [pin] [--brand BRAND] [--mac-case upper|lower|auto]
+  tv-ip      required unless $HISENSE_HOST is set (there is no built-in default —
+             the TV's address is DHCP-assigned and moves)
+  pin        the 4-digit code shown on the TV; prompts on stdin if omitted
+  --brand    OEM brand code for MQTT client_id/username (default: $TV_BRAND or 'his';
+             e.g. 'tos' Toshiba, 'tve' Vestel-Toshiba, 'wel' HAAM/Welcome, or 'auto'
+             to detect brand= from the TV's read-only UPnP/SSDP descriptor)
+  --mac-case colon MAC casing for MQTT client_id (default: $TV_MAC_CASE or 'upper';
+             use 'lower' for OEM sets such as HAAM 'wel' that require lowercase,
+             or 'auto' to try upper then lower on rc=135)
 
 Certificates: keys/vidaa_cert.pem + keys/vidaa_key.pem (from the official
 app's El.p12 keystore) if present, else the 2018 RemoteNOW pair.
 """
+import argparse
 import hashlib
 import json
 import os
 import queue
+import re
 import select
+import socket
 import ssl
 import sys
 import time
+import urllib.request
 
 import paho.mqtt.client as mqtt
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 KEYS = os.path.join(HERE, "keys")
 TOKENS_FILE = os.path.join(KEYS, "tokens.json")
-HOST = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("HISENSE_HOST", "")
-PIN_ARG = sys.argv[2] if len(sys.argv) > 2 else None
+HOST = os.environ.get("HISENSE_HOST", "")
+PIN_ARG = None
 
 # --- credential derivation (VIDAA dynamic auth) ------------------------------
 CLIENT_ID_PATTERN = "38D65DC30F45109A369A86FCE866A85B"
@@ -39,31 +49,146 @@ MODERN_SALT = "h!i@s#$v%i^d&a*a"
 STANDARD_SALT = "h*i&s%e!r^v0i1c9"
 XOR_MASK = 6239759785777146216
 TV_MAC = os.environ.get("TV_MAC", "")  # TV WiFi MAC — from its SSDP descriptor (see docs/models/50A51HUV/09.01O.P0813/findings/01-mqtt-bridge.md)
+TV_BRAND = os.environ.get("TV_BRAND", "his")  # OEM brand (his, tos, tve, wel, or auto)
+TV_MAC_CASE = os.environ.get("TV_MAC_CASE", "upper")  # upper, lower, or auto
+BRAND_RE = re.compile(r"^[a-z0-9_-]{1,16}$")
+XML_BRAND_RE = re.compile(r"\bbrand\s*=\s*([A-Za-z0-9_-]{1,16})", re.IGNORECASE)
+UPNP_DESCRIPTOR_PATHS = (
+    (38400, "/MediaServer/rendererdevicedesc.xml"),
+    (18400, "/MediaServer/rendererdevicedesc.xml"),
+    (3366, "/dd.xml"),
+)
 
 
-def format_colon_mac(mac):
-    """Convert a 12-hex-char SSDP MAC (e.g. 'e85177e4d412') to 'E8:51:77:E4:D4:12'."""
+def normalize_brand(brand=None):
+    """Normalize an OEM brand code (defaults to $TV_BRAND or 'his')."""
+    val = TV_BRAND if brand is None else brand
+    val = (val or "his").strip().lower()
+    if not BRAND_RE.match(val):
+        raise ValueError(f"invalid brand {val!r}; expected 1-16 chars [a-z0-9_-]")
+    return val
+
+
+def normalize_mac_case(mac_case=None):
+    """Normalize MAC casing mode: 'upper', 'lower', or 'auto'."""
+    val = TV_MAC_CASE if mac_case is None else mac_case
+    val = (val or "upper").strip().lower()
+    if val not in ("upper", "lower", "auto"):
+        raise ValueError(f"invalid mac_case {val!r}; expected upper, lower, or auto")
+    return val
+
+
+def find_brand_in_xml(xml_text):
+    """Extract an explicit brand=<token> from a UPnP/SSDP XML descriptor, or None."""
+    if not xml_text:
+        return None
+    m = XML_BRAND_RE.search(xml_text)
+    if not m:
+        return None
+    brand = m.group(1).strip().lower()
+    return brand if BRAND_RE.match(brand) else None
+
+
+def parse_brand_from_xml(xml_text, default="his"):
+    """Parse brand=<token> from a UPnP/SSDP XML descriptor, falling back to default."""
+    return find_brand_in_xml(xml_text) or default
+
+
+def _fetch_url_text(url, timeout=2.0):
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as resp:
+            return resp.read(65536).decode("utf-8", errors="replace")
+    except Exception:
+        return None
+
+
+def _ssdp_locations_for_host(host, timeout=2.0):
+    """Return unique SSDP LOCATION URLs advertised by host."""
+    locs = []
+    seen = set()
+    mcast = ("239.255.255.250", 1900)
+    targets = ("ssdp:all", "upnp:rootdevice")
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 2)
+            s.settimeout(0.4)
+            for st in targets:
+                msg = (
+                    "M-SEARCH * HTTP/1.1\r\n"
+                    "HOST: 239.255.255.250:1900\r\n"
+                    'MAN: "ssdp:discover"\r\n'
+                    "MX: 1\r\n"
+                    f"ST: {st}\r\n\r\n"
+                ).encode("ascii")
+                try:
+                    s.sendto(msg, mcast)
+                except OSError:
+                    return locs
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline:
+                try:
+                    data, addr = s.recvfrom(4096)
+                except socket.timeout:
+                    continue
+                if addr[0] != host:
+                    continue
+                text = data.decode("latin-1", errors="replace")
+                m = re.search(r"(?mi)^LOCATION:\s*(\S+)", text)
+                if not m:
+                    continue
+                loc = m.group(1).strip()
+                if loc not in seen:
+                    seen.add(loc)
+                    locs.append(loc)
+    except OSError:
+        pass
+    return locs
+
+
+def detect_brand(host, timeout=2.0):
+    """Detect the TV's OEM brand= from read-only UPnP/SSDP descriptors, else 'his'."""
+    for port, path in UPNP_DESCRIPTOR_PATHS:
+        xml_text = _fetch_url_text(f"http://{host}:{port}{path}", timeout=timeout)
+        found = find_brand_in_xml(xml_text)
+        if found:
+            return found
+    for loc in _ssdp_locations_for_host(host, timeout=timeout):
+        xml_text = _fetch_url_text(loc, timeout=timeout)
+        found = find_brand_in_xml(xml_text)
+        if found:
+            return found
+    return "his"
+
+
+def format_colon_mac(mac, mac_case="upper"):
+    """Convert a 12-hex-char SSDP MAC (e.g. 'e85177e4d412') to colon form."""
+    mode = normalize_mac_case(mac_case)
     clean = mac.replace(":", "").replace("-", "").strip().upper()
     if len(clean) == 12 and all(c in "0123456789ABCDEF" for c in clean):
-        return ":".join(clean[i:i + 2] for i in range(0, 12, 2))
+        formatted = ":".join(clean[i:i + 2] for i in range(0, 12, 2))
+        return formatted.lower() if mode == "lower" else formatted
     return mac
 
 
-def creds(profile, mac=None):
+def creds(profile, mac=None, brand=None, mac_case=None):
     mac = TV_MAC if mac is None else mac
+    brand = normalize_brand(brand)
+    if brand == "auto":
+        brand = "his"
+    mode = normalize_mac_case(mac_case)
     if ":" in mac:
-        mac = mac.upper()
+        mac = mac.lower() if mode == "lower" else mac.upper()
     ts = int(time.time())
     digest = hashlib.md5(f"{CLIENT_ID_PATTERN}${mac}".encode()).hexdigest().upper()
-    client_id = f"{mac}$his${digest[:6]}_vidaacommon_001"
+    client_id = f"{mac}${brand}${digest[:6]}_vidaacommon_001"
     if profile == "legacy":
         return client_id, "hisenseservice", "multimqttservice"
     if profile == "modern":
-        salt, username = MODERN_SALT, f"his${ts ^ XOR_MASK}"
+        salt, username = MODERN_SALT, f"{brand}${ts ^ XOR_MASK}"
     elif profile == "middle":
-        salt, username = STANDARD_SALT, f"his${ts ^ XOR_MASK}"
+        salt, username = STANDARD_SALT, f"{brand}${ts ^ XOR_MASK}"
     else:  # standard / remotenow
-        salt, username = STANDARD_SALT, f"his${ts}"
+        salt, username = STANDARD_SALT, f"{brand}${ts}"
     digit_sum = sum(int(c) for c in str(ts)) % 10
     salt_hash = hashlib.md5(f"his{digit_sum}{salt}".encode()).hexdigest().upper()
     password = hashlib.md5(f"{ts}${salt_hash[:6]}".encode()).hexdigest().upper()
@@ -78,11 +203,15 @@ def cert_paths():
 PROFILES = ["modern", "middle", "standard", "legacy"]
 
 class Pairer:
-    def __init__(self, profile, host=None, mac=None):
+    def __init__(self, profile, host=None, mac=None, brand=None, mac_case=None):
         self.profile = profile
         self.host = host or HOST
         self.mac = TV_MAC if mac is None else mac
-        self.client_id, self.username, self.password = creds(profile, mac=self.mac)
+        self.brand = normalize_brand(brand)
+        self.mac_case = normalize_mac_case(mac_case)
+        self.client_id, self.username, self.password = creds(
+            profile, mac=self.mac, brand=self.brand, mac_case=self.mac_case
+        )
         self.rc = None
         self.pushes = queue.Queue()
         cert, key = cert_paths()
@@ -152,33 +281,60 @@ def wait_for_any(q, want_topics, timeout):
             return payload
     return None
 
-def pair(host=None, pin_arg=None):
+def pair(host=None, pin_arg=None, brand=None, mac_case=None):
     host = host or HOST
     if not host:
-        sys.exit("usage: pair.py <tv-ip> [pin]   (or set HISENSE_HOST)")
+        sys.exit("usage: pair.py <tv-ip> [pin] [--brand BRAND] [--mac-case upper|lower|auto]   (or set HISENSE_HOST)")
     pin_arg = pin_arg if pin_arg is not None else PIN_ARG
 
-    print(f"TV: {host}, cert: {'vidaa (2024)' if 'vidaa_cert' in str(cert_paths()) else 'RemoteNOW (2018)'}")
+    active_brand = normalize_brand(brand)
+    if active_brand == "auto":
+        active_brand = detect_brand(host)
+        print(f"auto-detected brand={active_brand}", flush=True)
+    active_mac_case = normalize_mac_case(mac_case)
+    initial_case = "lower" if active_mac_case == "lower" else "upper"
+
+    print(
+        f"TV: {host}, brand: {active_brand}, mac_case: {active_mac_case}, "
+        f"cert: {'vidaa (2024)' if 'vidaa_cert' in str(cert_paths()) else 'RemoteNOW (2018)'}"
+    )
     tokens = None
+    saw_rc135 = False
     active_mac = TV_MAC
     for profile in PROFILES:
-        p = Pairer(profile, host=host, mac=active_mac)
+        attempt_case = initial_case
+        p = Pairer(profile, host=host, mac=active_mac, brand=active_brand, mac_case=attempt_case)
         print(f"[{profile}] connecting as {p.username} (client_id={p.client_id}) ...", flush=True)
         if not p.connect():
             # U6 / transport_protocol=3160 (e.g. 65U8HAU V0000.06.29X.P0813) rejects
             # unformatted 12-hex-char SSDP MACs with rc=133 (Client Identifier not valid)
-            # and requires uppercase colon-separated XX:XX:XX:XX:XX:XX.
-            colon_mac = format_colon_mac(active_mac)
+            # and requires colon-separated XX:XX:XX:XX:XX:XX.
+            colon_mac = format_colon_mac(active_mac, mac_case=attempt_case)
             if p.rc == 133 and colon_mac != active_mac:
                 p.stop()
                 active_mac = colon_mac
                 print(f"[{profile}] rc=133 (Client Identifier not valid) — retrying with colon-formatted TV_MAC={active_mac}", flush=True)
-                p = Pairer(profile, host=host, mac=active_mac)
+                p = Pairer(profile, host=host, mac=active_mac, brand=active_brand, mac_case=attempt_case)
                 if not p.connect():
+                    if p.rc == 135:
+                        saw_rc135 = True
                     print(f"[{profile}] rejected (rc={p.rc}); next profile", flush=True)
                     p.stop()
                     continue
+            elif p.rc == 135 and active_mac_case == "auto" and ":" in active_mac and active_mac != active_mac.lower():
+                p.stop()
+                attempt_case = "lower"
+                print(f"[{profile}] rc=135 — retrying with lowercase colon MAC (--mac-case auto)", flush=True)
+                p = Pairer(profile, host=host, mac=active_mac, brand=active_brand, mac_case=attempt_case)
+                if not p.connect():
+                    if p.rc == 135:
+                        saw_rc135 = True
+                    print(f"[{profile}] rejected (rc={p.rc}) — TV shows the 'outdated app' popup; next profile")
+                    p.stop()
+                    continue
             else:
+                if p.rc == 135:
+                    saw_rc135 = True
                 print(f"[{profile}] rejected (rc={p.rc}) — TV shows the 'outdated app' popup; next profile")
                 p.stop()
                 continue
@@ -260,24 +416,45 @@ def pair(host=None, pin_arg=None):
             tokens["_profile"] = profile
             tokens["_username"] = p.username
             tokens["_client_id"] = p.client_id
+            tokens["brand"] = active_brand
             break
         print(f"[{profile}] no token issuance; trying next profile")
 
     if not tokens:
+        if saw_rc135:
+            print(
+                f"HINT: rc=135 ('outdated app') with brand={active_brand!r} / mac_case={active_mac_case!r}. "
+                "OEM VIDAA TVs (e.g. Toshiba/Vestel/HAAM) reject the default 'his' brand; retry with "
+                "--brand auto (or TV_BRAND=tos|tve|wel) and/or --mac-case lower (TV_MAC_CASE=lower)."
+            )
         print("FAILED: no profile produced tokens. See tv/vidaa/README (cert requirements).")
         sys.exit(4)
 
     with open(TOKENS_FILE, "w") as f:
         json.dump(tokens, f, indent=2)
     os.chmod(TOKENS_FILE, 0o600)
-    print(f"PAIRED — tokens.json written (profile={tokens['_profile']}, "
+    print(f"PAIRED — tokens.json written (profile={tokens['_profile']}, brand={tokens['brand']}, "
           f"access valid {tokens.get('accesstoken_duration_day', '?')} days)")
     return True
 
-def main():
-    host = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("HISENSE_HOST", "")
-    pin = sys.argv[2] if len(sys.argv) > 2 else None
-    pair(host, pin)
+
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(description="Pair with a VIDAA TV and capture long-lived tokens.")
+    parser.add_argument("host", nargs="?", default=os.environ.get("HISENSE_HOST", ""),
+                        help="TV IP address (or set HISENSE_HOST)")
+    parser.add_argument("pin", nargs="?", default=None,
+                        help="4-digit PIN shown on the TV (prompts on stdin if omitted)")
+    parser.add_argument("--brand", default=None,
+                        help="OEM brand code (default: $TV_BRAND or 'his'; e.g. tos, tve, wel, or auto)")
+    parser.add_argument("--mac-case", dest="mac_case", default=None,
+                        choices=("upper", "lower", "auto"),
+                        help="colon MAC casing (default: $TV_MAC_CASE or 'upper')")
+    return parser.parse_args(argv)
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    pair(args.host, args.pin, brand=args.brand, mac_case=args.mac_case)
 
 if __name__ == "__main__":
     main()
