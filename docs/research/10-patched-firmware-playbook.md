@@ -59,6 +59,7 @@
 | V0000.09.09C.P0930 (55M650ME) (55M650ME, ?) | MTK9602 (armv7l) | open | open | untested | untested | achieved | [@SGNight](https://github.com/SGNight) |
 | V0000.09.62Q.Q1012 (55M650ME, ?) | MTK9602 (armv7l) | untested | untested | untested | untested | achieved | [@SGNight](https://github.com/SGNight) |
 | V0015.09.01X.P0819 (50A6GV, US (MEX)) | MTK9602 | open | open | untested | untested | achieved | [@JavToscano](https://github.com/JavToscano) |
+| V0000.09.09K.P1124 (70A6K (internal 70A51HSV), BRA (SSDP region 8)) | MTK9602 (armv7l) | working | working | n-a | untested | achieved | [@GabrielRoc](https://github.com/GabrielRoc) |
 <!-- INVENTORY:END -->
 
 **Read of the table:** the July EU_A reporter observed `fileWrite` rejected
@@ -299,6 +300,30 @@ names the LAN resolver, where the 50A51HUV notes record a hardcoded public
 one. `/OAD/AppUpgradeSwitch.json` is already `upgradeFlag: "0"`. A
 router-side freeze was in place on this unit but was not checked by an update
 run. See the [OTA and resolver notes](../models/55U8KQ/V0000.09.62C.Q0924/findings/04-ota-and-resolver.md).
+
+## The rc.local door: check `/etc/rc.d/rc.local`, not `/etc/rc.local` (70A6K, P1124)
+
+The 70A6K (70A51HSV, MTK9602, U09.09, `V0000.09.09K.P1124`, BRA,
+[@GabrielRoc](https://github.com/GabrielRoc), 2026-12-22) took the
+superwatch FaaS chain (install 53, postinst uid 0, key-only dropbear
+8008) and then **boot persistence through the native hook door**:
+`/etc/init.d/rcS` invokes `/etc/rc.d/rc.local`, which execs
+`/var/local/otaTest.sh` as root when present. The hook was armed with a
+dropbear+firewall re-arm loop and verified across a cold boot (fired
+6.09 s into boot, ARMED on attempt 0, SSH back at ~29 s uptime, no
+manual step; SELinux permissive, `/var/local` rw without noexec).
+
+The technique-level lesson: the earlier "no rc.local / hook absent"
+readings on the sister P1124 build (50C350LS) and on 09.09O (55A7KAU)
+checked **`/etc/rc.local`** — not the `/etc/rc.d/rc.local` path rcS
+actually invokes. Whether those units carry the `rc.d` file is an open
+question; their reports stand as measured, but a negative hook claim is
+only complete after reading the `rc.d` path (and the rcS text that names
+it). On builds where the door exists, it is a lighter persistence lane
+than `re_sshd`: one file on `/var/local`, no serviceList edit, no phoenix
+dependency. Evidence:
+[70A6K findings/02](../models/70A6K/V0000.09.09K.P1124/findings/02-recon-ladder.md),
+[findings/05](../models/70A6K/V0000.09.09K.P1124/findings/05-boot-persistence.md).
 
 ## Evidence
 

@@ -69,6 +69,7 @@ builds.
 | 55M650ME | ? | MTK9602 (armv7l) | U09.09 | V0000.09.09C.P0930 (55M650ME) | ? | Chromium 111 "odin" (armv7l) | working | untested | achieved | [@SGNight](https://github.com/SGNight) |
 | 55M650ME | ? | MTK9602 (armv7l) | U09.62 | V0000.09.62Q.Q1012 | ? | Chromium (cobalt) "odin" (armv7l), not re-read on this build | working | untested | achieved | [@SGNight](https://github.com/SGNight) |
 | 50A6GV | US (MEX) | MTK9602 | U09.01 | V0015.09.01X.P0819 | 3290 | Chromium 111 "odin" | working | untested | achieved | [@JavToscano](https://github.com/JavToscano) |
+| 70A6K (internal 70A51HSV) | BRA (SSDP region 8) | MTK9602 (armv7l) | U09.09 | V0000.09.09K.P1124 | 3290 | Chromium 111 "odin" (Odin/111.5563.5.1, Chrome/111.0.5563.146 UA) | blocked | blocked | achieved | [@GabrielRoc](https://github.com/GabrielRoc) |
 <!-- INVENTORY:END -->
 
 ## What each token means on each unit
@@ -336,6 +337,14 @@ never hand-edit between the markers.
 
 **50A6GV — V0015.09.01X.P0819**
 - `root` **achieved** — rc.local hook v14 (launcher/hookinstall.html), cross-compiled busybox+dropbear for arm-linux-musleabihf via zig cc; key-only SSH on 2222 with a freshly generated keypair (never the sample key in the repo), telnetd backup on 2323. See MODDING.md for the full build/teardown notes.
+
+**70A6K (internal 70A51HSV) — V0000.09.09K.P1124**
+- `pairing` **working** — Sidee (Empi9245/Sidee) modern profile (static rc=5, modern rc=0), brand his; applist round-trip 2026-12-22; findings/01.
+- `launcher` **blocked** — Lane 4 DirectFB was installed as the home (v4.0 bundle): RAM trial firstFrame ~1 s + clean in-place restore, persistent install --hook-script /var/local/otaTest.sh, cold-boot verified, owner confirmed render + remote navigation — but EVERY vendor-app launch was refused ('This app cannot be launched right now'): the BRA Ginga DTV middleware (nativeType, pid running) holds the shared app-status slot at ginga=started and the broker idle-status whitelist does not know it (all other gates green). Owner elected to REVERT; uninstall restored stock hisenseUI in place (no reboot), hook fragment + boot tweaks restored from manifest backups. Root/adblock/debloat kept; 4 Homebrew native apps remain installed but dormant. findings/07,09.
+- `directfb` **blocked** — Auto-probed profile auto-hisenseui (restore in-place, hotkeys application-config-na-sa.ini); supervisor + alvidaa-ui ran at boot, stock hisenseUI stopped; uninstall verified in-place restore (stockPid 4721, hookRestored, bootTweaksRestored). status action hangs on this unit (supervisor --status over SSH) — use ps + runtime files. Region gap: BRA/Ginga units need the idle-status whitelist extended before vendor launches work — test an actual app launch, not just render/navigation. findings/07,09.
+- `file_bridge_traversal` **working** — Single ../ escapes the /APPS base; errno objects leak the full resolved path; text reads only (binary reads kill the bridge transport).
+- `file_bridge_write` **working** — Both hiutils fileWrite and fetcher fetchFile write as uid 314 into /APPS and the jsservice.basic package dirs; four benign markers verified by readback; findings/03.
+- `root` **achieved** — Session root verified over SSH: /proc/self/status Uid 0, CapEff 0000003fffffffff (no id binary on this build). Boot-persistent via the native rc.d/rc.local otaTest.sh hook: cold-boot verified 2026-12-22, hook fired ~6 s into boot, SSH back unattended; findings/04-05.
 <!-- INVENTORY_DETAIL:END -->
 
 ## Community reports awaiting details

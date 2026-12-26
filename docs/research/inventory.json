@@ -1506,6 +1506,38 @@
       "capability_detail": {
         "root": "rc.local hook v14 (launcher/hookinstall.html), cross-compiled busybox+dropbear for arm-linux-musleabihf via zig cc; key-only SSH on 2222 with a freshly generated keypair (never the sample key in the repo), telnetd backup on 2323. See MODDING.md for the full build/teardown notes."
       }
+    },
+    {
+      "id": "V0000.09.09K.P1124",
+      "model": "70A6K (internal 70A51HSV)",
+      "region": "BRA (SSDP region 8)",
+      "soc": "MTK9602 (armv7l)",
+      "vidaa_os": "U09.09",
+      "transport_protocol": "3290",
+      "browser": "Chromium 111 \"odin\" (Odin/111.5563.5.1, Chrome/111.0.5563.146 UA)",
+      "build_date": "2025-11-24",
+      "tested_by": [
+        "gh:GabrielRoc"
+      ],
+      "capabilities": {
+        "pairing": "working",
+        "launcher": "blocked",
+        "directfb": "blocked",
+        "file_bridge_traversal": "working",
+        "file_bridge_write": "working",
+        "identity_gate": "n-a",
+        "euladpp_untar": "untested",
+        "root": "achieved",
+        "notes": "Owner's unit, 2026-12-22. Guide docs/models/70A6K/V0000.09.09K.P1124/. Superwatch FaaS family (55A7KAU/50C350LS): fetcher is a service (CHA/services/fetcher, permission {}), functions/fetch dir exists but sw2.js absent; fetchFile placed shim + installer.ipk (uid 314), superwatch install 53 / uninstall 54 confirmed empirically, ipk_install.sh -> opkg --force-reinstall -> postinst Uid 0 CapEff 0000003fffffffff; key-only static ARMv7 dropbear 2022.83 (a7k patches) on 8008, iptables ACCEPT rule 1 in FIREWALL_IN_EULAON. Browser fileWrite ungated (no identity gate on this build). /etc/rc.d/rc.local EXISTS and execs /var/local/otaTest.sh as root when present (the 09.01O door; earlier 'no rc.local' readings on sister builds checked /etc/rc.local) — hook v2 carries root re-arm + vidaa-adblocker + resolver pin + debloat self-restore + DoH 853 backstop + hook.off kill-switch, COLD-BOOT VERIFIED (hook fired ~6 s into boot, ARMED attempt 0, root SSH back at ~29-43 s uptime, no manual step; /bin/reboot powers the set off, owner pressed Power). On-TV ad/telemetry blocking live: vidaa-adblocker (230837-host merged policy incl. new -la family rules; dohServers/dohDomains empty on this build), vendor debloat (10 domain_list endpoints emptied + log-service excStatus/serStatus 0, .orig backups, md5-compare self-restore; busybox has NO cmp applet), owner confirmed streaming apps load normally. Lane 4 DirectFB launcher (v4.0 bundle) trialed + installed + cold-boot verified (render + remote navigation owner-confirmed), then REVERTED by owner choice: every vendor-app launch refused because the BRA Ginga DTV middleware holds the shared status slot at ginga=started and the broker idle-status whitelist lacks it (region gap; all other gates green); uninstall restored stock in place, hook + tweaks restored, root/adblock/debloat kept, 4 Homebrew native apps dormant. /OAD/AppUpgradeSwitch.json upgradeFlag 0 (BRA), EACCES as uid 314. busybox present at /usr/local/bin/busybox (delta vs 50C350LS), id/wget/curl/nc absent, bash 3.2.57 present. Kernel 4.19.79+ Nov 24 2025; packages 20251124k, CodeBranch all_U901_MT9602_OTA_20250407. SELinux permissive (enforce 0). SSDP descriptor on 38400: transport_protocol 3290, region 8, brand his. See findings/00-09."
+      },
+      "capability_detail": {
+        "pairing": "Sidee (Empi9245/Sidee) modern profile (static rc=5, modern rc=0), brand his; applist round-trip 2026-12-22; findings/01.",
+        "launcher": "Lane 4 DirectFB was installed as the home (v4.0 bundle): RAM trial firstFrame ~1 s + clean in-place restore, persistent install --hook-script /var/local/otaTest.sh, cold-boot verified, owner confirmed render + remote navigation — but EVERY vendor-app launch was refused ('This app cannot be launched right now'): the BRA Ginga DTV middleware (nativeType, pid running) holds the shared app-status slot at ginga=started and the broker idle-status whitelist does not know it (all other gates green). Owner elected to REVERT; uninstall restored stock hisenseUI in place (no reboot), hook fragment + boot tweaks restored from manifest backups. Root/adblock/debloat kept; 4 Homebrew native apps remain installed but dormant. findings/07,09.",
+        "directfb": "Auto-probed profile auto-hisenseui (restore in-place, hotkeys application-config-na-sa.ini); supervisor + alvidaa-ui ran at boot, stock hisenseUI stopped; uninstall verified in-place restore (stockPid 4721, hookRestored, bootTweaksRestored). status action hangs on this unit (supervisor --status over SSH) — use ps + runtime files. Region gap: BRA/Ginga units need the idle-status whitelist extended before vendor launches work — test an actual app launch, not just render/navigation. findings/07,09.",
+        "file_bridge_traversal": "Single ../ escapes the /APPS base; errno objects leak the full resolved path; text reads only (binary reads kill the bridge transport).",
+        "file_bridge_write": "Both hiutils fileWrite and fetcher fetchFile write as uid 314 into /APPS and the jsservice.basic package dirs; four benign markers verified by readback; findings/03.",
+        "root": "Session root verified over SSH: /proc/self/status Uid 0, CapEff 0000003fffffffff (no id binary on this build). Boot-persistent via the native rc.d/rc.local otaTest.sh hook: cold-boot verified 2026-12-22, hook fired ~6 s into boot, SSH back unattended; findings/04-05."
+      }
     }
   ]
 }
