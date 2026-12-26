@@ -114,6 +114,29 @@ python3 backends/directfb-launcher/tv-runner/install-standalone.py upgrade \
   --known-hosts ~/.ssh/known_hosts
 ```
 
+### SSH-free TVs using `vidaa-su` (`--transport su`)
+
+On rooted TVs without Dropbear/OpenSSH (for example `55M650ME` or `65A6K`),
+`install-standalone.py` supports `vidaa-su` directly via `--transport su`.
+It prefers the command lane (`--su-cmd-port`, default `2324`) using
+`vidaa-su --host <tv-ip> --cmd-port <port>` (`exec`/`execin`/`pull`/`push`/`status`)
+and falls back to the shell lane (`--su-shell-port`, default `2323`) only when
+the command lane fails strictly *before* transmitting the request (never
+re-running a command after it has been sent). Set `--su-bin <path>` or
+`VIDAA_SU_BIN` if `vidaa-su` is not on `PATH`:
+
+```sh
+# Check bundle readiness and live vidaa-su daemon status
+python3 backends/directfb-launcher/tv-runner/install-standalone.py doctor \
+  --bundle alvidaa-directfb-armv7.tar.gz --transport su \
+  --host <tv-ip> --execute
+
+# Run a bounded RAM trial over vidaa-su (no SSH key or known_hosts required)
+python3 backends/directfb-launcher/tv-runner/install-standalone.py trial \
+  --bundle alvidaa-directfb-armv7.tar.gz --transport su \
+  --trial-seconds 60 --execute --host <tv-ip>
+```
+
 ### Moving an older install to `/APPS/alvidaa`
 
 Installs made before `/APPS/alvidaa/directfb` became the default live in
