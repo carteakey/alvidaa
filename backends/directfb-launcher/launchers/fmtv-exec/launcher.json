@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "id": "fmtv-exec",
+  "name": "Free My TV (Native)",
+  "description": "Standalone C++11 Free My TV launcher with calm clock hero, curated shelf, and live Light/Dark/OLED-Black palette toggle",
+  "exec": "bin/fmtv-exec",
+  "renderer": "fmtv-pipe",
+  "minProtocol": 1,
+  "args": []
+}
