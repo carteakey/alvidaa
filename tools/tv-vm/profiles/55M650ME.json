@@ -1,0 +1,211 @@
+{
+  "schema": 1,
+  "id": "55M650ME",
+  "retailModel": "55M650ME",
+  "modelName": "55M650ME",
+  "friendlyName": "55M650ME Virtual TV (Toshiba OEM)",
+  "brand": "tos",
+  "region": "EU",
+  "countryCode": "GBR",
+  "soc": "MTK9602",
+  "arch": "armv7l",
+  "kernelVersion": "4.19.79+",
+  "kernelClass": "4.19",
+  "osVersion": "U09.62",
+  "firmware": "V0000.09.62Q.Q1012",
+  "panelResolution": "3840x2160",
+  "browserUA": "Mozilla/5.0 (Linux; armv7l) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Safari/537.36 odin",
+  "uiStack": {
+    "procName": "hisenseUI",
+    "modelProfileId": "mtk9602-hisenseui",
+    "ipcQueue": "lmq",
+    "modelRpc": "lomodelrpc",
+    "restoreStrategy": "in-place",
+    "apmArrowKeys": false,
+    "runtimeDir": "/dev/shm",
+    "installDir": "/APPS/alvidaa/directfb",
+    "launcherBundlePath": "/APPS/pkgs/tv.vidaa.app.operationui/CHA/apps/launcher/js/app.js",
+    "operationUiDir": "/APPS/pkgs/tv.vidaa.app.operationui/CHA",
+    "hotkeyConfigPath": "/usr/local/etc/apm/application-config-eu-au.ini",
+    "extraGraphicsNodes": [
+      "/dev/fusion0",
+      "/dev/fb0"
+    ],
+    "extraEnv": []
+  },
+  "security": {
+    "selinuxMode": "permissive",
+    "varLocalNoexec": true,
+    "resolvConfMode": "0640"
+  },
+  "transport": {
+    "type": "su",
+    "suShellPort": 2323,
+    "suCommandPort": 2324,
+    "suWakeUdpPort": 2325,
+    "hasDropbear": false,
+    "hasRcLocalHook": true,
+    "hookPath": "/var/local/otaTest.sh"
+  },
+  "abi": {
+    "libstdcxxCeiling": "GLIBCXX_3.4.25",
+    "glibcCeiling": "GLIBC_2.28"
+  },
+  "busybox": {
+    "path": "/bin/busybox",
+    "applets": [
+      "ash",
+      "awk",
+      "base64",
+      "cat",
+      "chmod",
+      "chown",
+      "cmp",
+      "cp",
+      "cut",
+      "date",
+      "dd",
+      "df",
+      "dirname",
+      "echo",
+      "env",
+      "find",
+      "grep",
+      "head",
+      "id",
+      "kill",
+      "ln",
+      "ls",
+      "md5sum",
+      "mkdir",
+      "mktemp",
+      "mount",
+      "mv",
+      "printf",
+      "ps",
+      "pwd",
+      "readlink",
+      "rm",
+      "rmdir",
+      "sed",
+      "sh",
+      "sha256sum",
+      "sleep",
+      "sort",
+      "stat",
+      "tail",
+      "tar",
+      "test",
+      "touch",
+      "tr",
+      "true",
+      "false",
+      "umount",
+      "uname",
+      "uniq",
+      "wc"
+    ],
+    "missingKnown": [
+      "nc",
+      "telnetd",
+      "wget"
+    ]
+  },
+  "phoenix": {
+    "port": 9009,
+    "wsPort": 9888,
+    "sdkVersion": "1.5.0",
+    "fileWriteGate": "gated-503",
+    "httpStatus": 503,
+    "cors": "*",
+    "gateMessage": "client request permission check error, please check appconfig"
+  },
+  "ssdp": {
+    "port": 3366,
+    "transportProtocol": "mqtt",
+    "deviceType": "urn:schemas-upnp-org:device:MediaRenderer:1"
+  },
+  "appService": {
+    "generation": "09.62",
+    "listMethod": "getAppList",
+    "infoMethod": "getAppInfo",
+    "removeMethod": "removeApp",
+    "startMethod": "LAUNCHER_RECOMMEND",
+    "supportedMethods": [
+      "getAppList",
+      "getAppInfo",
+      "getAppInfoByAppId",
+      "removeApp"
+    ],
+    "unsupportedMethods": [
+      "getCurrentShowApps",
+      "removeOneAppByLauncher"
+    ],
+    "apps": [
+      {
+        "appId": "youtube",
+        "name": "YouTube",
+        "url": "https://www.youtube.com/tv",
+        "type": "cobalt"
+      },
+      {
+        "appId": "hotstar",
+        "name": "Hotstar",
+        "url": "https://www.hotstar.com/tv",
+        "type": "browser"
+      },
+      {
+        "appId": "plex",
+        "name": "Plex",
+        "url": "https://app.plex.tv/tv-vidaa",
+        "type": "browser"
+      }
+    ]
+  },
+  "apm": {
+    "residentIdleStatus": [
+      "browser:background",
+      "AirPlayBridge:background"
+    ],
+    "initialAppStatus": {
+      "appId": "browser",
+      "status": "background",
+      "appType": "bgAppType"
+    },
+    "initialAppStatuses": {
+      "browser": "background",
+      "AirPlayBridge": "background",
+      "AirPlayDaemon": "stopped",
+      "42": "stopped"
+    },
+    "initialSourceName": "None",
+    "iniSections": [
+      {
+        "name": "browser",
+        "app_type": "bgAppType",
+        "receive_focus": false
+      },
+      {
+        "name": "AirPlayBridge",
+        "app_type": "bgAppType",
+        "receive_focus": false
+      }
+    ]
+  },
+  "modelRpc": {
+    "kilby.sl2.i32.system.gui.loop.started": 1,
+    "kilby.sl2.i32.system.gui.loop.finished": 1,
+    "kilby.sl2.i32.browser.devtool.switch": 0,
+    "kilby.sl2.vstr.source.input.name": "None",
+    "kilby.sl2.i32.video.brightness": 50,
+    "kilby.sl2.i32.basic.settings.tvset.location": 8,
+    "kilby.sl2.str.system.firmware.version": "V0000.09.62Q.Q1012",
+    "kilby.sl2.str.system.model.name": "55M650ME"
+  },
+  "quirks": [
+    "Toshiba OEM (brand=tos) with no dropbear/OpenSSH; uses vidaa-su transport (TCP 2324 command / TCP 2323 shell / UDP 2325 wake)",
+    "09.62 moved operationui to /APPS/pkgs/tv.vidaa.app.operationui/CHA and replaced getCurrentShowApps/removeOneAppByLauncher with getAppList/removeApp",
+    "DHCP client creates /var/local/etc/resolv.conf mode 0640 causing Chromium Network Error until chmod 644",
+    "Kernel refuses register_filesystem() (-EBUSY); USB exFAT requires FUSE (exfat-fuse)"
+  ]
+}

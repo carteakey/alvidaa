@@ -1,0 +1,213 @@
+{
+  "schema": 1,
+  "id": "100U7SAU",
+  "retailModel": "100U7SAU",
+  "modelName": "100U7QE",
+  "friendlyName": "100U7SAU Virtual TV",
+  "brand": "his",
+  "region": "AU",
+  "countryCode": "AUS",
+  "soc": "MTK9655",
+  "arch": "aarch64",
+  "kernelVersion": "5.15.180",
+  "kernelClass": "5.4",
+  "osVersion": "U09.50",
+  "firmware": "V02.09.50U.Q0311",
+  "panelResolution": "3840x2160",
+  "browserUA": "Mozilla/5.0 (Linux; aarch64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Safari/537.36 odin",
+  "uiStack": {
+    "procName": "SystemUI",
+    "modelProfileId": "mtk9655-systemui",
+    "ipcQueue": "kmq",
+    "modelRpc": "kimodelrpc",
+    "restoreStrategy": "reboot",
+    "apmArrowKeys": true,
+    "runtimeDir": "/APPS/alvidaa/directfb/runtime",
+    "installDir": "/APPS/alvidaa/directfb",
+    "launcherBundlePath": "/APPS/pkgs/tv.vidaa.app.operationui/CHA/apps/launcher/js/app.js",
+    "operationUiDir": "/APPS/pkgs/tv.vidaa.app.operationui/CHA",
+    "hotkeyConfigPath": "/usr/local/etc/apm/application-config.ini",
+    "extraGraphicsNodes": [
+      "/dev/fusion0",
+      "/dev/mali0",
+      "/dev/mi_gfx",
+      "/dev/mi_disp",
+      "/dev/dri/card0"
+    ],
+    "extraEnv": [
+      "UI_IGNORE_DFB_WAIT=true",
+      "KMQR2_UDPHOST=127.0.0.1:12321"
+    ]
+  },
+  "security": {
+    "selinuxMode": "enforcing",
+    "varLocalNoexec": true,
+    "resolvConfMode": "0644"
+  },
+  "transport": {
+    "type": "ssh",
+    "sshPort": 8009,
+    "hasDropbear": true,
+    "hasRcLocalHook": false,
+    "hookPath": "/APPS/pkgs/tv.vidaa.jsservice.basic/CHA/services/re_sshd/index.js"
+  },
+  "abi": {
+    "libstdcxxCeiling": "GLIBCXX_3.4.28",
+    "glibcCeiling": "GLIBC_2.31"
+  },
+  "busybox": {
+    "path": "/bin/busybox",
+    "applets": [
+      "ash",
+      "awk",
+      "base64",
+      "cat",
+      "chmod",
+      "chown",
+      "cmp",
+      "cp",
+      "cut",
+      "date",
+      "dd",
+      "df",
+      "dirname",
+      "echo",
+      "env",
+      "find",
+      "grep",
+      "head",
+      "id",
+      "kill",
+      "ln",
+      "ls",
+      "md5sum",
+      "mkdir",
+      "mktemp",
+      "mount",
+      "mv",
+      "printf",
+      "ps",
+      "pwd",
+      "readlink",
+      "rm",
+      "rmdir",
+      "sed",
+      "sh",
+      "sha256sum",
+      "sleep",
+      "sort",
+      "stat",
+      "tail",
+      "tar",
+      "test",
+      "touch",
+      "tr",
+      "true",
+      "false",
+      "umount",
+      "uname",
+      "uniq",
+      "wc"
+    ],
+    "missingKnown": [
+      "nc"
+    ]
+  },
+  "phoenix": {
+    "port": 9009,
+    "wsPort": 9888,
+    "sdkVersion": "1.5.0",
+    "fileWriteGate": "gated-503",
+    "httpStatus": 503,
+    "cors": "*",
+    "gateMessage": "client request permission check error, please check appconfig"
+  },
+  "ssdp": {
+    "port": 3366,
+    "transportProtocol": "",
+    "deviceType": "urn:schemas-upnp-org:device:MediaRenderer:1"
+  },
+  "appService": {
+    "generation": "09.50",
+    "listMethod": "getAppList",
+    "infoMethod": "getAppInfo",
+    "removeMethod": "removeApp",
+    "startMethod": "LAUNCHER_RECOMMEND",
+    "supportedMethods": [
+      "getAppList",
+      "getAppInfo",
+      "removeApp"
+    ],
+    "unsupportedMethods": [
+      "getCurrentShowApps",
+      "getAppInfoByAppId",
+      "removeOneAppByLauncher"
+    ],
+    "apps": [
+      {
+        "appId": "netflix",
+        "name": "Netflix",
+        "url": "netflix://",
+        "type": "native"
+      },
+      {
+        "appId": "youtube",
+        "name": "YouTube",
+        "url": "https://www.youtube.com/tv",
+        "type": "cobalt"
+      },
+      {
+        "appId": "plex",
+        "name": "Plex",
+        "url": "https://app.plex.tv/tv-vidaa",
+        "type": "browser"
+      }
+    ]
+  },
+  "apm": {
+    "residentIdleStatus": [
+      "browser:background",
+      "AirPlayBridge:paused"
+    ],
+    "initialAppStatus": {
+      "appId": "AirPlayBridge",
+      "status": "paused",
+      "appType": "bgAppType"
+    },
+    "initialAppStatuses": {
+      "browser": "background",
+      "AirPlayBridge": "paused",
+      "AirPlayDaemon": "stopped",
+      "42": "stopped"
+    },
+    "initialSourceName": "None",
+    "iniSections": [
+      {
+        "name": "browser",
+        "app_type": "bgAppType",
+        "receive_focus": false
+      },
+      {
+        "name": "AirPlayBridge",
+        "app_type": "bgAppType",
+        "receive_focus": false
+      }
+    ]
+  },
+  "modelRpc": {
+    "kilby.sl2.i32.system.gui.loop.started": 1,
+    "kilby.sl2.i32.system.gui.loop.finished": 1,
+    "kilby.sl2.i32.browser.devtool.switch": 0,
+    "kilby.sl2.vstr.source.input.name": "None",
+    "kilby.sl2.i32.video.brightness": 50,
+    "kilby.sl2.i32.basic.settings.tvset.location": 8,
+    "kilby.sl2.str.system.firmware.version": "V02.09.50U.Q0311",
+    "kilby.sl2.str.system.model.name": "100U7QE"
+  },
+  "quirks": [
+    "MTK9655 SystemUI stack with kmq/kimodelrpc and SELinux enforcing on /dev/shm and /var/local",
+    "Stock SystemUI does not restart in place; deliberate restore requires a guarded reboot",
+    "Extra graphics device nodes (/dev/mali0, /dev/mi_gfx, /dev/mi_disp, /dev/dri/card0)",
+    "Single-channel operationui layout under /APPS/pkgs/tv.vidaa.app.operationui/CHA"
+  ]
+}

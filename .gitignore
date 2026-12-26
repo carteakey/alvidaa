@@ -18,6 +18,13 @@ firmware/*
 !firmware/ADGUARD_APPLY.md
 !firmware/adguard-blocklist.txt
 !firmware/tvfw
+# Tier 1-3 Virtual TV Lab local rootfs snapshots, VM images, overlays, and shim builds
+firmware/tv-rootfs/
+firmware/tv-vm/
+tools/tv-vm/dfb_shim/build/
+tools/tv-vm/dfb_shim/*.so
+tools/tv-vm/dfb_shim/*.so.*
+tools/tv-vm/dfb_shim/*.o
 
 # private research working notes; the public record lives in docs/research/
 /research/
