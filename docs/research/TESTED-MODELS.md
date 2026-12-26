@@ -71,6 +71,7 @@ builds.
 | 50A6GV | US (MEX) | MTK9602 | U09.01 | V0015.09.01X.P0819 | 3290 | Chromium 111 "odin" | working | untested | achieved | [@JavToscano](https://github.com/JavToscano) |
 | 70A6K (internal 70A51HSV) | BRA (SSDP region 8) | MTK9602 (armv7l) | U09.09 | V0000.09.09K.P1124 | 3290 | Chromium 111 "odin" (Odin/111.5563.5.1, Chrome/111.0.5563.146 UA) | blocked | blocked | achieved | [@GabrielRoc](https://github.com/GabrielRoc) |
 | 50A53FEVS_0006 (HAAM / Welcome OEM, brand=wel) | EM_A (SAU) | MTK9602 | U09.09 | V0000.09.09F.P0930 | not-exposed-over-SSDP (dd.xml stub on :3366) | Chromium 111 (Linux armv7l, API 3.0.1) | working | untested | untested | [@elshorbagy38](https://github.com/elshorbagy38) |
+| 55S7SA (internal 55S7SAVS_01, serial type 55S7SA) | EU_A (CHE) | MTK9618 (mt5879; aarch64 kernel 5.4.302, armhf userland) | U09.60 | V0000.09.60E.Q0516 (55S7SA) | not-exposed-over-SSDP (dd.xml stub on :3366) | Chromium 111 "SurfMaster/6.1.0" (aarch64 UA) | untested | untested | achieved | [@Eisenfisch](https://github.com/Eisenfisch) |
 <!-- INVENTORY:END -->
 
 ## What each token means on each unit
@@ -350,6 +351,11 @@ never hand-edit between the markers.
 **50A53FEVS_0006 (HAAM / Welcome OEM, brand=wel) — V0000.09.09F.P0930**
 - `pairing` **working** — brand=his returns rc=135; brand=wel with lowercase MAC pairs cleanly (PIN accepted, tokens written).
 - `launcher` **working** — Lane 1 external launcher + watcher verified on LAN (working, measured slow on 5-app layout).
+
+**55S7SA (internal 55S7SAVS_01, serial type 55S7SA) — V0000.09.60E.Q0516 (55S7SA)**
+- `file_bridge_traversal` **open** — hiutils/vowOS fileRead works with a one-element array path (../proc/uptime, ../proc/version, ../proc/mounts, ModelInfo.ini, opkg status, serviceList.json); bare-string path not probed on this unit.
+- `file_bridge_write` **open** — basic/fetcher fetchFile writes as uid 314 into existing /APPS paths: sw2.js into tv.vidaa.jsservice.basic/CHA/functions/fetch/ and installer.ipk to /APPS (ret:true 'download finished'; sw2.js read back). The system package has no functions/fetch. Browser fileWrite not probed.
+- `root` **achieved** — Fetcher (uid 314) -> superwatch 83/82 -> opkg postinst uid 0 (CapEff 0000003fffffffff) -> key-only static ARMv7 musl Dropbear 2022.83 on 0.0.0.0:8008 (fill_passwd + /etc/shells->/APPS/shell patches). Boot persistence via re_sshd serviceList autostart; verified across two cold boots (/sbin/reboot). Teardown in the model guide.
 <!-- INVENTORY_DETAIL:END -->
 
 ## Community reports awaiting details

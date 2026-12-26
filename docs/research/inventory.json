@@ -1566,6 +1566,35 @@
         "pairing": "brand=his returns rc=135; brand=wel with lowercase MAC pairs cleanly (PIN accepted, tokens written).",
         "launcher": "Lane 1 external launcher + watcher verified on LAN (working, measured slow on 5-app layout)."
       }
+    },
+    {
+      "id": "V0000.09.60E.Q0516 (55S7SA)",
+      "model": "55S7SA (internal 55S7SAVS_01, serial type 55S7SA)",
+      "region": "EU_A (CHE)",
+      "soc": "MTK9618 (mt5879; aarch64 kernel 5.4.302, armhf userland)",
+      "vidaa_os": "U09.60",
+      "transport_protocol": "not-exposed-over-SSDP (dd.xml stub on :3366)",
+      "browser": "Chromium 111 \"SurfMaster/6.1.0\" (aarch64 UA)",
+      "build_date": "2026-05-16",
+      "tested_by": [
+        "gh:Eisenfisch"
+      ],
+      "capabilities": {
+        "pairing": "untested",
+        "launcher": "untested",
+        "file_bridge_traversal": "open",
+        "file_bridge_write": "open",
+        "identity_gate": "untested",
+        "euladpp_untar": "untested",
+        "devtools_forge": "untested",
+        "root": "achieved",
+        "notes": "Owner's unit, 2026-12-26. Guide docs/models/55S7SA/V0000.09.60E.Q0516/. MTK9618 / U09.60, kernel 5.4.302 aarch64 + armhf userland, EU_A/CHE, code branch all-VIDAA_U96_MT9618_EUAU_MP_20260408; closest documented sibling 55U77SL (09.60B.Q0516). Root ACHIEVED and BOOT-PERSISTENT: basic/fetcher fetchFile (uid 314) staged sw2.js + installer.ipk (Architecture mtk9618), superwatch 83/82 replied 90:0/91:0, postinst ran as uid 0 (CapEff 0000003fffffffff) and started a key-only static ARMv7 musl Dropbear 2022.83 on :8008; boot persistence via re_sshd serviceList autostart (verified across two cold boots; boot log: service start 13:30:56Z -> attempt 1 13:31:16Z -> dropbear up 13:31:21Z, second boot pid=2813 the same; key-only: password auth refused). No MQTT pairing or launcher involved; the install page ran in the TV browser. / and /application stay erofs ro; SELinux permissive (enforce=0). OTA off on the unit (AppUpgradeSwitch upgradeFlag 0). Pairing, launcher, native Home and DirectFB not exercised."
+      },
+      "capability_detail": {
+        "file_bridge_traversal": "hiutils/vowOS fileRead works with a one-element array path (../proc/uptime, ../proc/version, ../proc/mounts, ModelInfo.ini, opkg status, serviceList.json); bare-string path not probed on this unit.",
+        "file_bridge_write": "basic/fetcher fetchFile writes as uid 314 into existing /APPS paths: sw2.js into tv.vidaa.jsservice.basic/CHA/functions/fetch/ and installer.ipk to /APPS (ret:true 'download finished'; sw2.js read back). The system package has no functions/fetch. Browser fileWrite not probed.",
+        "root": "Fetcher (uid 314) -> superwatch 83/82 -> opkg postinst uid 0 (CapEff 0000003fffffffff) -> key-only static ARMv7 musl Dropbear 2022.83 on 0.0.0.0:8008 (fill_passwd + /etc/shells->/APPS/shell patches). Boot persistence via re_sshd serviceList autostart; verified across two cold boots (/sbin/reboot). Teardown in the model guide."
+      }
     }
   ]
 }

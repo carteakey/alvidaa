@@ -61,6 +61,7 @@
 | V0015.09.01X.P0819 (50A6GV, US (MEX)) | MTK9602 | open | open | untested | untested | achieved | [@JavToscano](https://github.com/JavToscano) |
 | V0000.09.09K.P1124 (70A6K (internal 70A51HSV), BRA (SSDP region 8)) | MTK9602 (armv7l) | working | working | n-a | untested | achieved | [@GabrielRoc](https://github.com/GabrielRoc) |
 | V0000.09.09F.P0930 (50A53FEVS_0006 (HAAM / Welcome OEM, brand=wel), EM_A (SAU)) | MTK9602 | untested | untested | untested | untested | untested | [@elshorbagy38](https://github.com/elshorbagy38) |
+| V0000.09.60E.Q0516 (55S7SA) (55S7SA (internal 55S7SAVS_01, serial type 55S7SA), EU_A (CHE)) | MTK9618 (mt5879; aarch64 kernel 5.4.302, armhf userland) | open | open | untested | untested | achieved | [@Eisenfisch](https://github.com/Eisenfisch) |
 <!-- INVENTORY:END -->
 
 **Read of the table:** the July EU_A reporter observed `fileWrite` rejected
