@@ -49,11 +49,16 @@ if [ ! -f "${ABI_INC}/directfb.h" ]; then
 fi
 
 CC_CMD=()
+BOOTLIN_ARM_CC="${REPO_ROOT}/firmware/arm-runtime/toolchain/bin/arm-buildroot-linux-gnueabihf-gcc"
 if [ "$TARGET" = "host" ]; then
   CC_BIN="${CC:-cc}"
   CC_CMD=("$CC_BIN")
 else
-  if command -v arm-linux-gnueabihf-gcc >/dev/null 2>&1; then
+  if [ -n "${CC:-}" ]; then
+    CC_CMD=("$CC")
+  elif [ -x "$BOOTLIN_ARM_CC" ]; then
+    CC_CMD=("$BOOTLIN_ARM_CC")
+  elif command -v arm-linux-gnueabihf-gcc >/dev/null 2>&1; then
     CC_CMD=("arm-linux-gnueabihf-gcc")
   elif command -v zig >/dev/null 2>&1; then
     CC_CMD=("zig" "cc" "-target" "arm-linux-gnueabihf")
