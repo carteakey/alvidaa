@@ -29,7 +29,7 @@ inline bool extendedRecipe(const Request& r,const Snapshot* s,std::vector<Step>&
  }
  if(r.id==Contract::Bluetooth||r.id==Contract::BluetoothEnable||r.id==Contract::BluetoothDisable){out.push_back({StepType::Action,d->key,0,{}});return true;}
  if(r.id==Contract::BluetoothSelect||r.id==Contract::BluetoothDelete){
-  const auto* device=bluetoothTarget(*s,r.target);if(!device||!boundedIdentity(r.target)||(device->profile!=4&&device->profile!=5)||device->state!=r.expectedState||device->state<0||device->state>2)return false;
+  const auto* device=bluetoothTarget(*s,r.target);if(!device||!boundedIdentity(r.target)||!manageableBluetoothProfile(device->profile)||device->state!=r.expectedState||device->state<0||device->state>2)return false;
   if(r.id==Contract::BluetoothDelete&&device->state==0)return false;
   out.push_back({StepType::Action,d->key,0,{r.target}});return true;
  }

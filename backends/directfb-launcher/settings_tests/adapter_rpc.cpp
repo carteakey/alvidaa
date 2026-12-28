@@ -8,6 +8,13 @@
 #include <iostream>
 #include <stdexcept>
 using namespace native_settings;
+static void openCategory(Controller& ui, Category category){
+    const auto rows=ui.rows();
+    for(size_t i=0;i<rows.size();++i){
+        if(rows[i].label==categoryName(category)){ui.activate(i);return;}
+    }
+    assert(false);
+}
 // Deterministic host-only pauses, independent of the shared RPC gate.
 struct RpcPause {
     std::mutex mutex;std::condition_variable cv;unsigned remaining=0;bool entered=false,released=false;
@@ -306,7 +313,7 @@ static void reviewedScalarSurvivesSlowReview(){
     awaitRead(service,Contract::Brightness);
     Controller ui(service.callbacks([](void*,Contract){return true;},nullptr));
     ui.enter(settingsMonotonicMs());
-    ui.activate(unsigned(Category::Picture));
+    openCategory(ui,Category::Picture);
     auto rows=ui.rows();size_t row=rows.size();
     for(size_t i=0;i<rows.size();++i)if(rows[i].label=="Brightness"){row=i;break;}
     assert(row<rows.size());
@@ -405,7 +412,7 @@ static void pictureSoundChoicesAndActions(){
     assert(pm.qualified&&pm.choices.size()==8&&pm.choices[0].value==1&&pm.choices[0].label=="Standard");
     Controller ui(service.callbacks([](void*,Contract){return true;},nullptr));
     ui.enter(settingsMonotonicMs());
-    ui.activate(unsigned(Category::Picture));
+    openCategory(ui,Category::Picture);
     assert(ui.rows()[0].label=="Picture mode"&&ui.rows()[0].value=="Standard");
     assert(ui.step(0,1)&&ui.pending()); // Standard(1) -> Dynamic(0)
     for(int i=0;i<100&&model.count()==0;++i)std::this_thread::sleep_for(std::chrono::milliseconds(5));
@@ -444,7 +451,7 @@ static void pictureSoundChoicesAndActions(){
 
     // SoundMode direct step + reviewed Confirm label formatting.
     awaitRead(service,Contract::SoundMode);
-    ui.back();ui.activate(unsigned(Category::Sound));
+    ui.back();openCategory(ui,Category::Sound);
     auto soundRows=ui.rows();size_t soundModeRow=soundRows.size();
     for(size_t i=0;i<soundRows.size();++i)if(soundRows[i].label=="Sound mode"){soundModeRow=i;break;}
     assert(soundModeRow<soundRows.size()&&soundRows[soundModeRow].value=="Standard");
@@ -523,14 +530,14 @@ static void systemCecAccessibilityAndReadOnly(){
     // Step HDMI-CEC control and AutoSleep through Controller.
     Controller ui(service.callbacks([](void*,Contract){return true;},nullptr));
     ui.enter(settingsMonotonicMs());
-    ui.activate(unsigned(Category::Inputs));
+    openCategory(ui,Category::Inputs);
     auto inRows=ui.rows();
     assert(!inRows.empty()&&inRows[0].label=="HDMI-CEC control"&&inRows[0].value=="On");
     assert(ui.step(0,1)&&ui.pending());
     for(int i=0;i<100&&ui.pending();++i){service.ownership(true,1);ui.tick(settingsMonotonicMs());std::this_thread::sleep_for(std::chrono::milliseconds(10));}
     assert(!ui.pending()&&ui.takeNotice()=="HDMI-CEC control Off"&&ui.rows()[0].value=="Off");
     ui.back();
-    ui.activate(unsigned(Category::System));
+    openCategory(ui,Category::System);
     auto sysRows=ui.rows();size_t sleepRow=sysRows.size();
     for(size_t i=0;i<sysRows.size();++i)if(sysRows[i].label=="Automatic sleep"){sleepRow=i;break;}
     assert(sleepRow<sysRows.size()&&sysRows[sleepRow].value=="Off");
@@ -569,7 +576,7 @@ static void workflowAdapterTests(){
     awaitRead(service,Contract::InputLocks);
     Controller ui(service.callbacks([](void*,Contract){return true;},nullptr));
     ui.enter(settingsMonotonicMs());
-    ui.activate(unsigned(Category::Inputs));
+    openCategory(ui,Category::Inputs);
     auto rows=ui.rows();size_t lockRow=rows.size();
     for(size_t i=0;i<rows.size();++i)if(rows[i].label=="Input locks"){lockRow=i;break;}
     assert(lockRow<rows.size());
@@ -582,7 +589,7 @@ static void workflowAdapterTests(){
 
     // 2. Successful NetworkScan -> Controller::Screen::Networks -> WifiConnect with password.
     awaitRead(service,Contract::NetworkScan);awaitRead(service,Contract::WifiConnect);
-    ui.activate(unsigned(Category::Network));
+    openCategory(ui,Category::Network);
     rows=ui.rows();size_t scanRow=rows.size();
     for(size_t i=0;i<rows.size();++i)if(rows[i].label=="Find wireless networks"){scanRow=i;break;}
     assert(scanRow<rows.size());
@@ -608,7 +615,7 @@ static void workflowAdapterTests(){
 
     // 3. Bluetooth: Enable -> Discover -> Pair with 6-digit PairDialog -> Forget through Controller.
     ui.enter(settingsMonotonicMs());
-    ui.activate(unsigned(Category::Sound));
+    openCategory(ui,Category::Sound);
     rows=ui.rows();size_t btRow=rows.size();
     for(size_t i=0;i<rows.size();++i)if(rows[i].label=="Bluetooth audio devices"){btRow=i;break;}
     assert(btRow<rows.size());
@@ -621,7 +628,7 @@ static void workflowAdapterTests(){
     assert(!ui.pending()&&model.object("kilby.sl2.i32.bluetooth.enum.status").value==0);
     // Re-enter Bluetooth ManagedList -> Discover devices (index 0) runs search.start -> bounded window -> search.stop.
     ui.enter(settingsMonotonicMs());
-    ui.activate(unsigned(Category::Sound));
+    openCategory(ui,Category::Sound);
     awaitRead(service,Contract::Bluetooth);
     rows=ui.rows();btRow=rows.size();
     for(size_t i=0;i<rows.size();++i)if(rows[i].label=="Bluetooth audio devices"){btRow=i;break;}
@@ -644,7 +651,7 @@ static void workflowAdapterTests(){
     assert(ui.screen()==Controller::Screen::PairDialog&&ui.rows()[0].value=="482910");
     ui.activate(1); // "Codes match" -> pairChoice(..., true) -> action.bluetooth.pair.choose ["1"]
     for(int i=0;i<150&&ui.pending();++i){service.ownership(true,1);ui.tick(settingsMonotonicMs());std::this_thread::sleep_for(std::chrono::milliseconds(10));}
-    assert(!ui.pending()&&ui.screen()==Controller::Screen::Message&&ui.rows()[0].label=="Device confirmed the operation.");
+    assert(!ui.pending()&&ui.screen()==Controller::Screen::ManagedList&&ui.rows()[3].value=="Paired");
     assert(model.object("kilby.sl2.vstr.bluetooth.device.list").vector[3]=="1");
     assert(ui.suspend());
 
@@ -753,25 +760,25 @@ static void capabilityDiscoveryTests(){
         }
         Controller ui(service.callbacks([](void*,Contract){return true;},nullptr));
         ui.enter(settingsMonotonicMs());
-        ui.activate(unsigned(Category::Picture));
+        openCategory(ui,Category::Picture);
         auto picRows=ui.rows();
         assert(hasLabel(picRows,"Picture mode")&&hasLabel(picRows,"Backlight")&&hasLabel(picRows,"HDMI gamma"));
         assert(!hasLabel(picRows,"Local dimming")&&!hasLabel(picRows,"Overscan"));
 
-        ui.back();ui.activate(unsigned(Category::Accessibility));
+        ui.back();openCategory(ui,Category::Accessibility);
         auto accRows=ui.rows();
         assert(hasLabel(accRows,"High contrast menus")&&!hasLabel(accRows,"Voice guide")&&!hasLabel(accRows,"Voice guide rate"));
 
-        ui.back();ui.activate(unsigned(Category::Network));
+        ui.back();openCategory(ui,Category::Network);
         auto netRows=ui.rows();
         assert(hasLabel(netRows,"Find wireless networks")&&hasLabel(netRows,"Wireless setup"));
         assert(!hasLabel(netRows,"Ethernet (automatic)")&&!hasLabel(netRows,"Ethernet (manual IPv4)"));
 
-        ui.back();ui.activate(unsigned(Category::Parental));
+        ui.back();openCategory(ui,Category::Parental);
         auto parRows=ui.rows();
         assert(hasLabel(parRows,"Age restriction")&&!hasLabel(parRows,"Block unrated programmes"));
 
-        ui.back();ui.activate(unsigned(Category::Support));
+        ui.back();openCategory(ui,Category::Support);
         auto supRows=ui.rows();
         assert(hasLabel(supRows,"Device information")&&!hasLabel(supRows,"Software update")&&!hasLabel(supRows,"Factory reset / reboot"));
         assert(ui.suspend());
@@ -825,7 +832,7 @@ static void capabilityDiscoveryTests(){
         service.ownership(true,1);
         Controller ui(service.callbacks([](void*,Contract){return true;},nullptr));
         ui.enter(settingsMonotonicMs());
-        ui.activate(unsigned(Category::Sound));
+        openCategory(ui,Category::Sound);
         // Before worker finishes probing, Sound has rows; ticking dynamically hides unsupported DTS/Headphone/Bluetooth rows.
         bool changed=false;
         for(int i=0;i<400;++i){
@@ -934,7 +941,7 @@ static void remainingSettingsAndTuningTests(){
         Service service(rpc,q);
         Controller ui(service.callbacks([](void*,Contract){return true;},nullptr));
         ui.enter(settingsMonotonicMs());
-        ui.activate(unsigned(Category::Picture));
+        openCategory(ui,Category::Picture);
         awaitRead(service,Contract::ResetPicture);
         size_t rpRow=findRow(ui.rows(),"Reset picture settings");
         assert(rpRow<ui.rows().size());
@@ -945,7 +952,7 @@ static void remainingSettingsAndTuningTests(){
         assert(model.writes.back()=="kilby.sl2.action.video.reset.picture.settings"&&model.args.size()==1&&model.args[0].value=="1");
 
         ui.enter(settingsMonotonicMs());
-        ui.activate(unsigned(Category::Sound));
+        openCategory(ui,Category::Sound);
         awaitRead(service,Contract::ResetSound);
         size_t rsRow=findRow(ui.rows(),"Reset sound settings");
         assert(rsRow<ui.rows().size());
@@ -983,7 +990,7 @@ static void remainingSettingsAndTuningTests(){
         Service service(rpc,q);
         Controller ui(service.callbacks([](void*,Contract){return true;},nullptr));
         ui.enter(settingsMonotonicMs());
-        ui.activate(unsigned(Category::Channels));
+        openCategory(ui,Category::Channels);
         awaitRead(service,Contract::ManualTune);
         size_t mtRow=findRow(ui.rows(),"Manual tuning");
         assert(mtRow<ui.rows().size());
@@ -1021,7 +1028,7 @@ static void remainingSettingsAndTuningTests(){
         // AutoTune cancel path: channel.search.stop -> AwaitScanStopped -> channel.search.finish -> Cancelled!
         model.writes.clear();
         ui.enter(settingsMonotonicMs());
-        ui.activate(unsigned(Category::Channels));
+        openCategory(ui,Category::Channels);
         awaitRead(service,Contract::AutoTune);
         size_t atRow=findRow(ui.rows(),"Automatic tuning");
         assert(atRow<ui.rows().size());
@@ -1095,6 +1102,10 @@ static void stepInPlaceAndBluetoothWarmTests(){
     model.object("kilby.sl2.vstr.bluetooth.device.list").vector={"BT Speaker","00:11:22:33:44:55","5","0"};
     model.object("kilby.sl2.vstr.bluetooth.pairing.passkey").vector={};
     Transport rpc(model);
+    model.object("kilby.sl2.vstr.bluetooth.device.list").vector={R"([{"deviceName":"Gamepad","deviceAddr":"00:11:22:33:44:77","deviceType":7,"deviceStatus":"2"}])"};
+    Snapshot jsonDevices;assert(rpc.read(Contract::Bluetooth,jsonDevices)&&jsonDevices.bluetoothDevices.size()==1);
+    assert(jsonDevices.bluetoothDevices[0].profile==7&&jsonDevices.bluetoothDevices[0].state==2);
+    model.object("kilby.sl2.vstr.bluetooth.device.list").vector={"BT Speaker","00:11:22:33:44:55","5","0"};
     RpcQualification q;
     q.serializedWorkerReads=true;
     q.legacyScalarObservedWrites=true;
@@ -1105,7 +1116,7 @@ static void stepInPlaceAndBluetoothWarmTests(){
     awaitRead(service,Contract::Brightness);
     Controller ui(service.callbacks([](void*,Contract){return true;},nullptr));
     ui.enter(settingsMonotonicMs());
-    ui.activate(unsigned(Category::Picture));
+    openCategory(ui,Category::Picture);
     auto rows=ui.rows();size_t brRow=rows.size();
     for(size_t i=0;i<rows.size();++i)if(rows[i].label=="Brightness"){brRow=i;break;}
     assert(brRow<rows.size());
@@ -1121,7 +1132,7 @@ static void stepInPlaceAndBluetoothWarmTests(){
     // 2. Opening Bluetooth warms BluetoothEnable/Disable via mirror and tick() keeps ManagedList warm >1.2s without manual awaits.
     awaitRead(service,Contract::Bluetooth);
     ui.enter(settingsMonotonicMs());
-    ui.activate(unsigned(Category::Sound));
+    openCategory(ui,Category::Sound);
     rows=ui.rows();size_t btRow=rows.size();
     for(size_t i=0;i<rows.size();++i)if(rows[i].label=="Bluetooth audio devices"){btRow=i;break;}
     assert(btRow<rows.size());
@@ -1174,7 +1185,7 @@ static void lane4ExtendedFeaturesTests(){
         Controller ui(service.callbacks([](void*,Contract){return true;},nullptr));
         awaitRead(service,Contract::ChannelEdit);
         ui.enter(settingsMonotonicMs());
-        ui.activate(unsigned(Category::Channels));
+        openCategory(ui,Category::Channels);
         auto rows=ui.rows();size_t chRow=rows.size();
         for(size_t i=0;i<rows.size();++i)if(rows[i].label=="Channel list / favourites"){chRow=i;break;}
         assert(chRow<rows.size());
@@ -1200,7 +1211,7 @@ static void lane4ExtendedFeaturesTests(){
         Controller ui(service.callbacks([](void*,Contract){return true;},nullptr));
         awaitRead(service,Contract::InputRename);
         ui.enter(settingsMonotonicMs());
-        ui.activate(unsigned(Category::Inputs));
+        openCategory(ui,Category::Inputs);
         auto rows=ui.rows();size_t renRow=rows.size();
         for(size_t i=0;i<rows.size();++i)if(rows[i].label=="Rename inputs"){renRow=i;break;}
         assert(renRow<rows.size());

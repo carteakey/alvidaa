@@ -51,6 +51,9 @@ baked by `device-art.cjs` into `self.AlvidaaNativeDeviceArt`:
   `wallpaper-fjord.jpg` (`Nordic Fjord`, default) and `wallpaper-waves.jpg`
   (`Obsidian Waves`), 1920×1080 baseline JPEGs selectable live alongside
   `Minimal Dark` in Home Settings.
+- **Native DirectFB daytime backdrop**: `wallpaper-fjord-day.jpg` is a
+  matching sunny version of the Nordic Fjord scene. The native launcher
+  selects it automatically during daylight.
 
 The SVG silhouettes above remain vendored and tested for `device-art.cjs`
 compatibility; `native-alvidaa.js` only paints raster PNG/JPEG data URIs and

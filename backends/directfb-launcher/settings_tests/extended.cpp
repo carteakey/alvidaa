@@ -21,7 +21,7 @@ struct Model {
 };
 struct Settled {Controller& ui;~Settled(){assert(ui.suspend());}};
 static size_t row(const Controller& ui,const std::string& label){auto rows=ui.rows();for(size_t i=0;i<rows.size();++i)if(rows[i].label==label)return i;assert(false);return 0;}
-static void open(Controller& ui,Category category,const std::string& label){ui.enter(1000);ui.activate(unsigned(category));ui.activate(row(ui,label));}
+static void open(Controller& ui,Category category,const std::string& label){ui.enter(1000);ui.activate(row(ui,categoryName(category)));ui.activate(row(ui,label));}
 static void pin(Controller& ui,const char* digits){for(const char* p=digits;*p;++p)ui.typeDigit(unsigned(*p-'0'));ui.activate(ui.keyboardSize()-1);}
 int main(){
  {
@@ -44,6 +44,17 @@ int main(){
   open(ui,Category::Sound,"Bluetooth audio devices");ui.activate(0);ui.activate(0);assert(m.last==Contract::Bluetooth);m.finish(Result::Succeeded);ui.tick(1400);assert(ui.screen()==Controller::Screen::ManagedList);
   m.state.bluetoothDevices[0].state=1;Request request;request.id=Contract::BluetoothDelete;request.target=device.address;request.expectedState=1;assert(recipe(request,m.plan,&m.state));m.state.bluetoothDevices[0].state=2;assert(!recipe(request,m.plan,&m.state));
   assert(operationCleanupRecipe(Contract::Bluetooth,true,m.plan)&&std::string(m.plan[0].key)=="kilby.sl2.action.bluetooth.search.stop");
+ }
+ {
+  Model m;BluetoothDevice controller;controller.address="00:11:22:33:44:77";controller.label="Gamepad";controller.profile=7;controller.state=0;m.state.bluetoothDevices.push_back(controller);
+  Controller ui(m.adapter());Settled guard{ui};ui.enter(1000);assert(ui.rows()[2].label=="Network"&&ui.rows()[3].label=="Bluetooth"&&ui.rows()[4].label=="Channels");ui.activate(row(ui,categoryName(Category::Bluetooth)));assert(ui.screen()==Controller::Screen::ManagedList);assert(ui.rows()[3].value=="Available");
+  ui.activate(3);assert(ui.rows()[0].label=="Pair");ui.activate(0);ui.activate(0);assert(m.last==Contract::BluetoothSelect&&m.plan[0].arguments[0]==controller.address);
+  m.state.bluetoothDevices[0].state=2;m.finish(Result::Succeeded);ui.tick(1100);assert(ui.screen()==Controller::Screen::ManagedList&&ui.rows()[3].value=="Connected");
+  ui.activate(3);assert(ui.rows()[0].label=="Disconnect");ui.activate(0);ui.activate(0);assert(m.last==Contract::BluetoothSelect);m.state.bluetoothDevices[0].state=1;m.finish(Result::Succeeded);ui.tick(1200);assert(ui.rows()[3].value=="Paired");
+  ui.activate(3);assert(ui.rows()[0].label=="Connect");ui.back();ui.back();assert(ui.screen()==Controller::Screen::Categories);
+  Request request;request.id=Contract::BluetoothSelect;request.target=controller.address;request.expectedState=1;
+  for(int profile:{1,2,3,4,5,7}){m.state.bluetoothDevices[0].profile=profile;assert(recipe(request,m.plan,&m.state));}
+  for(int profile:{0,6,255}){m.state.bluetoothDevices[0].profile=profile;assert(!recipe(request,m.plan,&m.state));}
  }
  {
   Model m;BroadcastChannel channel;channel.uid="service-1";channel.label="Channel One";channel.standard=BroadcastStandard::DVB;m.state.channels.push_back(channel);Controller ui(m.adapter());Settled guard{ui};open(ui,Category::Channels,"Channel list / favourites");ui.activate(0);ui.activate(0);ui.activate(0);assert(m.last==Contract::ChannelAttributeSet);assert(m.plan[0].type==StepType::StringThenIntegers&&m.plan[0].integerArguments==std::vector<int>({16,1}));

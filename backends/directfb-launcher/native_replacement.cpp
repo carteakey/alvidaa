@@ -40,6 +40,8 @@ int alvidaa_loader_prepare_client(void);
 #include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -206,24 +208,91 @@ static bool source_overlay_key(const DFBInputEvent* event) {
     }
     return false;
 }
+// Screen Sharing: while the source is active every key but volume belongs to it.
+// Back, Home and Exit ask the owner thread to stop the cast.
+static std::atomic<bool> share_armed{false},share_stop_requested{false};
+static bool share_key(const DFBInputEvent* event) {
+    // Releases pass so the press that opened the tile is never left held.
+    if(!share_armed.load()||event->type!=DIET_KEYPRESS)return false;
+    using native_hotkeys::Kind;
+    const Kind kind=native_hotkeys::lookup(event->key_symbol).kind;
+    if(kind==Kind::VolumeUp||kind==Kind::VolumeDown||kind==Kind::Mute)return false;
+    switch(event->key_symbol){
+    case DIKS_BACK:case DIKS_HOME:case DIKS_EXIT:case DIKS_ESCAPE:
+        share_stop_requested=true;
+        break;
+    default:break;
+    }
+    return true;
+}
 // Direct in-app hotkey switching: armed while a native/browser app owns the
 // screen (NativeSession::Native, not an input source). Pressing a dedicated
 // App/Source/Settings/Picture/Sound hotkey latches the symbol and signals
 // app-switch to the broker so the app exits cleanly and the launcher immediately
 // dispatches the target hotkey on return.
-static std::atomic<bool> app_hotkey_armed{false};
+static std::atomic<bool> app_hotkey_armed{false},app_input_armed{false};
 static std::atomic<unsigned> app_hotkey_generation{0};
 static std::atomic<int> app_wake_symbol{0},app_pending_hotkey{0};
 static std::mutex app_hotkey_mutex;
 static std::string app_hotkey_selection;
+// Physical APM audio keys for the foreground app. Keep model RPC off the callback
+// thread and discard stale repeats when the app returns or the TV stalls.
+struct AppAudioPress { native_hotkeys::Kind kind; unsigned generation; uint64_t at; };
+static std::vector<AppAudioPress> app_audio;
+static bool take_app_audio(unsigned generation,uint64_t now,native_hotkeys::Kind& kind) {
+    std::lock_guard<std::mutex> l(app_hotkey_mutex);
+    while(!app_audio.empty()){
+        const auto press=app_audio.front();
+        app_audio.erase(app_audio.begin());
+        if(app_input_armed.load()&&
+           press.generation==generation&&now-press.at<=400){
+            kind=press.kind;
+            return true;
+        }
+    }
+    return false;
+}
+#ifdef ALVIDAA_NATIVE_UI
+static std::mutex ime_mutex;
+static unsigned ime_generation=0;
+static std::string ime_message,ime_sender;
+static std::atomic<bool> ime_open{false};
+static std::vector<int> ime_keys; // APM presses for the keyboard, under ime_mutex.
+// Takes the navigation keys while the browser keyboard is open. Returning them
+// as handled stops APM offering them to Chromium.
+static bool ime_overlay_key(const DFBInputEvent* event) {
+    if(!ime_open.load())return false;
+    int symbol=event->key_symbol;
+    if(symbol==0&&(event->flags&DIEF_KEYCODE)&&event->key_code==28)symbol=DIKS_ENTER;
+    switch(symbol){
+    case DIKS_CURSOR_UP:case DIKS_CURSOR_DOWN:case DIKS_CURSOR_LEFT:case DIKS_CURSOR_RIGHT:
+    case DIKS_ENTER:case DIKS_OK:case DIKS_SELECT:case DIKS_BACK:break;
+    default:return false;
+    }
+    if(event->type==DIET_KEYPRESS){
+        std::lock_guard<std::mutex> lock(ime_mutex);
+        if(ime_keys.size()<32)ime_keys.push_back(symbol);
+    }
+    return true;
+}
+#endif
 static bool app_overlay_key(const DFBInputEvent* event) {
-    if(!app_hotkey_armed.load())return false;
+    if(!app_input_armed.load())return false;
     if(event->key_symbol==DIKS_HOME||event->key_symbol==DIKS_EXIT){
         app_wake_symbol=0;app_pending_hotkey=0;
         return false;
     }
     const auto hk=native_hotkeys::lookup(event->key_symbol);
-    if(!native_hotkeys::wakes_from_source(hk.kind))return false;
+    using native_hotkeys::Kind;
+    if(hk.kind==Kind::VolumeUp||hk.kind==Kind::VolumeDown||hk.kind==Kind::Mute){
+        std::lock_guard<std::mutex> l(app_hotkey_mutex);
+        if(!app_input_armed.load())return false;
+        if(event->type==DIET_KEYPRESS&&app_audio.size()<8&&
+           (hk.kind!=Kind::Mute||!(event->flags&native_hotkeys::kRepeatFlag)))
+            app_audio.push_back({hk.kind,app_hotkey_generation.load(),now_ms()});
+        return true;
+    }
+    if(!app_hotkey_armed.load()||!native_hotkeys::wakes_from_source(hk.kind))return false;
     if(hk.kind==native_hotkeys::Kind::App&&hk.app_id){
         std::lock_guard<std::mutex> l(app_hotkey_mutex);
         if(app_hotkey_selection==hk.app_id)return false;
@@ -514,6 +583,19 @@ public:
     }
     int onUIAppStatusNotify(std::string a,std::string b) override { capture_route("status",a,b);report("status-notification");return 0; }
     int notifyAppEventMessage(std::string a,std::string event,std::string c) override {
+        // Keyboard requests can carry field contents, including passwords.
+        // Keep them out of the opaque APM route channel even during diagnostics.
+        if(c.find("vidaaInputMethod")!=std::string::npos){
+            report("browser-ime-request");
+#ifdef ALVIDAA_NATIVE_UI
+            std::lock_guard<std::mutex> lock(ime_mutex);
+            if(ime_generation && a.size()<=55 && c.size()<=16384 && c.find("setAssword")==std::string::npos){
+                ime_sender=a;
+                ime_message=c;
+            }
+#endif
+            return 0;
+        }
         capture_route("event",a,event,c);
         if(!navigation_only&&a=="apm"&&c.find("\"type\":\"CECVolKey\"")!=std::string::npos){
             if(c.find("\"VOL_UP\"")!=std::string::npos)cec_vol_delta_.store(1);
@@ -560,8 +642,16 @@ public:
     int onKeyEvent(DFBInputEvent* event) override {
         report("apm-key-observed");
         if(navigation_only||!event)return -1;
+        if(app_hotkey_armed.load()&&event->key_symbol==DIKS_BACK){
+            std::lock_guard<std::mutex> l(app_hotkey_mutex);
+            if(app_hotkey_selection=="16")report("browser-back-observed");
+        }
         capture_route("key",std::to_string(event->type),std::to_string(event->key_symbol),
                       std::to_string(event->key_code)+","+std::to_string(event->key_id)+","+std::to_string(event->flags));
+#ifdef ALVIDAA_NATIVE_UI
+        if(ime_overlay_key(event))return 0;
+#endif
+        if(share_key(event))return 0;
         if(source_overlay_key(event))return 0;
         if(app_overlay_key(event))return 0;
         if(native_hotkeys::lookup(event->key_symbol).kind!=native_hotkeys::Kind::None)
@@ -589,6 +679,7 @@ public:
     }
     int input(DFBInputEvent* event,KeyPath path=KeyPath::DirectFB) {
         if(navigation_only||!event||(event->type!=DIET_KEYPRESS&&event->type!=DIET_KEYRELEASE))return 0;
+        if(share_key(event))return 1;
         if(native_hotkeys::lookup(event->key_symbol).kind!=native_hotkeys::Kind::None)
             return enqueue_hotkey(event,path)?1:0;
         enum launcher_key key;
@@ -812,6 +903,26 @@ struct SourceDeadline {
     SourceDeadline():previous(alarm(5)){}
     ~SourceDeadline(){alarm(previous);}
 };
+// The launcher stays in Drawing for Screen Sharing: it keeps graphics and hides
+// its window once the phone's video plays, as a live input does.
+struct ShareView {
+    bool active=false,hidden=false,played=false,changed=false;
+    std::string input;
+    uint64_t next_poll=0,started=0,idle_since=0,stopped=0;
+};
+static ShareView share_view;
+constexpr uint64_t kShareWaitMs=120000,kShareLostMs=5000,kShareSettleMs=3000,kShareStartMs=10000;
+static bool native_share_start(bool owned) {
+    if(!owned||!native_gesture||!model_service||share_view.active)return false;
+    ShareView next;bool ok;
+    {SourceDeadline bound;ok=model_service->share_start(next.input);}
+    if(dprintf(3,"{\"stage\":\"share-start\",\"accepted\":%s}\n",ok?"true":"false")<0)stopping=1;
+    if(!ok)return false;
+    next.active=true;next.started=now_ms();share_view=next;
+    share_stop_requested=false;share_armed=true;
+    alvidaa_ui_notify(native_ui,"Ready to cast. Choose this TV on your phone. Back cancels.");
+    return true;
+}
 static bool native_source_select(const char* id,bool owned) {
     if(!source_supervisor||!native_gesture||strnlen(id,33)>32)return false;
     const std::string selection=native_source::route(id);
@@ -827,11 +938,12 @@ static bool native_source_select(const char* id,bool owned) {
 // physical-gesture, owned Drawing, settings-quiescence, UI suspension and
 // ui_gate barriers as apps/sources; emits a bounded request on FD 3 and stops
 // the UI cleanly so the root supervisor restores stock hisenseUI until return.
-static bool native_stock_settings_handoff(bool owned) {
+static bool stock_browser_handoff_enabled=false;
+static bool native_stock_settings_handoff(bool owned,bool browser=false) {
     if(!native_gesture||!owned)return false;
     if(!native_settings_ownership()||!alvidaa_ui_suspend(native_ui))return false;
     if(!ui_gate.select(session->generation(),native_gesture,now_ms(),owned)){alvidaa_ui_resume(native_ui);return false;}
-    if(dprintf(3,"{\"stage\":\"stock-settings-request\",\"generation\":%u}\n",session->generation())<0){stopping=1;return false;}
+    if(dprintf(3,"{\"stage\":\"%s\",\"generation\":%u}\n",browser?"stock-browser-request":"stock-settings-request",session->generation())<0){stopping=1;return false;}
     stopping=1;
     return true;
 }
@@ -849,7 +961,11 @@ static int native_action(void*,int kind,const char* id,int physical) {
     // The journey admits only its current step's target at that step's generation.
     if(journey_trial&&(kind>1||!id||journey_state.target!=id||!native_gesture||session->generation()!=journey_state.generation))return 0;
     bool owned=native_ui&&session&&session->state()==NativeSession::Drawing&&application->focused()&&!application->cancelled();
-    if(!physical||!owned||!id)return 0;
+    if(!owned||!id)return 0;
+    const bool boot_app=!physical&&kind==0&&!plex_trial&&!journey_trial&&!settings_trial&&!source_trial;
+    if(!physical&&!boot_app)return 0;
+    if(share_view.active)return 0;
+    if(kind==1&&!strcmp(id,native_browser::screen_share_id()))return native_share_start(owned)?1:0;
     if(kind==1)return native_source_select(id,owned)?1:0;
     if(kind==2&&strcmp(id,"stock-settings")==0)return native_stock_settings_handoff(owned)?1:0;
     if(kind==7)return native_launcher_swap_handoff(id,owned)?1:0;
@@ -866,16 +982,20 @@ static int native_action(void*,int kind,const char* id,int physical) {
         return 1;
     }
     // Scalar writes must use the qualified settings adapter, never send-status-only legacy calls.
-    if(kind!=0||!native_gesture||strnlen(id,81)>80)return 0;
+    if(kind!=0||(!native_gesture&&!boot_app)||strnlen(id,81)>80)return 0;
+    if(stock_browser_handoff_enabled&&!boot_app&&!plex_trial&&!journey_trial&&!strcmp(id,"16"))
+        return native_stock_settings_handoff(owned,true)?1:0;
     const bool native_app=is_native_app_route(id);
     const std::string route=native_app?std::string(id):(model_service?model_service->ui_route(id):(strcmp(id,"42")==0?"42":""));
     if(route.empty()||(plex_trial&&route!=trial_app)||(journey_trial&&route!=journey_state.target))return 0;
     if(!native_settings_ownership()||!alvidaa_ui_suspend(native_ui))return 0;
-    if(!ui_gate.select(session->generation(),native_gesture,now_ms(),owned)){alvidaa_ui_resume(native_ui);return 0;}
+    const uint64_t selection=boot_app?ui_gate.authorize_boot_app(session->generation(),now_ms(),owned):native_gesture;
+    if(!ui_gate.select(session->generation(),selection,now_ms(),owned)){alvidaa_ui_resume(native_ui);return 0;}
+    if(boot_app)report("default-boot-app");
     if(native_app){
         session->select(route,now_ms());
     }else if(model_service&&(plex_trial||route!="42"||!model_service->callback_identity().empty())){
-        if(!model_service->select_owned(*session,route,session->generation(),native_gesture,owned,now_ms())){alvidaa_ui_resume(native_ui);return 0;}
+        if(!model_service->select_owned(*session,route,session->generation(),selection,owned,now_ms())){alvidaa_ui_resume(native_ui);return 0;}
     }else session->select("42",now_ms());
     return 1;
 }
@@ -1330,11 +1450,12 @@ static bool source_osd_hold() {
             state==NativeSession::Activating||state==NativeSession::Native)&&
         !native_source::source_id(session->selection()).empty();
 }
-static int source_osd_transparent(void*) { return (source_osd_hold()&&!source_osd.signal.shown)?1:0; }
+static int source_osd_transparent(void*) { return share_view.hidden||(source_osd_hold()&&!source_osd.signal.shown)?1:0; }
 static void source_osd_call_failed(void*,const char* call,int result) {
     if(dprintf(3,"{\"stage\":\"source-osd-call\",\"call\":\"%s\",\"result\":%d}\n",call,result)<0)stopping=1;
 }
 static DFBResult source_osd_draw(IDirectFBSurface* surface,int width,int height,void* context) {
+    if(share_view.hidden)return DFB_OK;
     if(source_osd_hold()){
         const unsigned generation=session->generation();
         if(!source_osd.shown||source_osd.generation!=generation){
@@ -1394,6 +1515,8 @@ static int source_osd_poll(void* context) {
     }
     const int changed=source_osd_launcher.poll(context);
     if(changed<0||changed>1)return changed;
+    if(share_view.changed){share_view.changed=false;return 1;}
+    if(share_view.hidden)return 0;
     if(!source_osd_hold())return (wake_redraw||source_osd.shown)?(session&&session->state()==NativeSession::Drawing?1:0):changed; // Home or STR wake: redraw the launcher.
     if(!source_osd.shown)return 1;
     if(!source_osd.released&&session->state()==NativeSession::Releasing){
@@ -1439,7 +1562,26 @@ static void service_messages() {
                 if(!ui_command(line))session->fail("invalid-ui-command");
             }else
 #endif
-            if(line.compare(0,18,"native-app-return ")==0){
+            if(line.compare(0,12,"gamepad-key ")==0){
+#ifdef ALVIDAA_NATIVE_UI
+                if(native_ui&&!navigation_only&&!plex_trial&&!source_trial&&!journey_trial&&
+                   session->state()==NativeSession::Drawing&&application->focused()&&!application->cancelled()){
+                    const std::string key=line.substr(12);
+                    DFBInputEvent event{};
+                    if(key=="up")event.key_symbol=DIKS_CURSOR_UP;
+                    else if(key=="down")event.key_symbol=DIKS_CURSOR_DOWN;
+                    else if(key=="left")event.key_symbol=DIKS_CURSOR_LEFT;
+                    else if(key=="right")event.key_symbol=DIKS_CURSOR_RIGHT;
+                    else if(key=="select")event.key_symbol=DIKS_OK;
+                    else if(key=="back")event.key_symbol=DIKS_BACK;
+                    else if(key=="home")event.key_symbol=DIKS_HOME;
+                    if(event.key_symbol){
+                        event.type=DIET_KEYPRESS;application->input(&event);
+                        event.type=DIET_KEYRELEASE;application->input(&event);
+                    }
+                }
+#endif
+            }else if(line.compare(0,18,"native-app-return ")==0){
                 std::istringstream in(line.substr(18));
                 std::string gs,route,status,extra,notice;
                 uint64_t g=0;
@@ -1528,6 +1670,7 @@ static void native_app_refusal() {
 static uint64_t heartbeat;
 static IDirectFBEventBuffer* input_events;
 #ifdef ALVIDAA_NATIVE_UI
+static uint64_t audio_read_at=0;
 static void native_dispatch_one_hotkey(int symbol) {
     const auto hk=native_hotkeys::lookup(symbol);
     if(hk.kind==native_hotkeys::Kind::None)return;
@@ -1538,6 +1681,11 @@ static void native_dispatch_one_hotkey(int symbol) {
         alvidaa_ui_hotkey(native_ui,int(hk.kind),hk.app_id,hk.name);
         native_gesture=0;
     }else if(hk.kind==native_hotkeys::Kind::VolumeUp||hk.kind==native_hotkeys::Kind::VolumeDown||hk.kind==native_hotkeys::Kind::Mute){
+        if(share_view.hidden){ // The suspended launcher UI cannot apply it.
+            if(!model_service->adjust_setting(hk.kind==native_hotkeys::Kind::Mute?1:0,hk.kind==native_hotkeys::Kind::VolumeDown?-1:1))report("share-audio-failed");
+            else if(!audio_read_at)audio_read_at=now_ms()+60;
+            return;
+        }
         if(native_settings_adapter){
             native_settings_ownership();
             const auto contract=hk.kind==native_hotkeys::Kind::Mute?native_settings::Contract::Mute:native_settings::Contract::Volume;
@@ -1553,6 +1701,18 @@ static void native_dispatch_one_hotkey(int symbol) {
 }
 static void native_dispatch_hotkeys() {
     if(!native_ui||!session||navigation_only||plex_trial||settings_trial||source_trial||journey_trial)return;
+    if(session->state()==NativeSession::Native&&model_service&&app_input_armed.load()){
+        using native_hotkeys::Kind;
+        Kind kind;
+        if(take_app_audio(session->generation(),now_ms(),kind)){
+            SourceDeadline bound;
+            // native_settings::controls indices for main volume and mute.
+            if(!model_service->adjust_setting(kind==Kind::Mute?1:0,kind==Kind::VolumeDown?-1:1))
+                report("app-audio-failed");
+            else if(!audio_read_at)audio_read_at=now_ms()+60;
+        }
+        return;
+    }
     if(session->state()!=NativeSession::Drawing||source_osd.shown||!application->active()||!application->focused()||application->cancelled())return;
     const int wake=source_pending_hotkey.exchange(0);
     if(wake){
@@ -1574,7 +1734,50 @@ static void native_dispatch_hotkeys() {
         alvidaa_ui_notify(native_ui,cec_vol>1?"Mute":cec_vol>0?"Volume +":"Volume -");
     }
 }
+static void share_reveal(bool video) {
+    if(video==share_view.hidden||(video&&!alvidaa_ui_suspend(native_ui)))return;
+    if(!video)alvidaa_ui_resume(native_ui);
+    share_view.hidden=video;share_view.changed=true;
+    if(dprintf(3,"{\"stage\":\"share-video\",\"shown\":%s}\n",video?"true":"false")<0)stopping=1;
+}
+static void native_share_tick(uint64_t now) {
+    if(stopping||!native_ui||!model_service||!session||navigation_only||plex_trial||settings_trial||source_trial||journey_trial)return;
+    if(session->state()!=NativeSession::Drawing||now<share_view.next_poll)return;
+    share_view.next_poll=now+300;
+    SourceDeadline bound;
+    const bool source=model_service->share_active();
+    if(!share_view.active){
+        // Also adopt a session started outside the launcher.
+        if(!source||now<share_view.stopped+2*kShareSettleMs)return;
+        const uint64_t stopped=share_view.stopped;
+        share_view=ShareView();share_view.stopped=stopped;share_view.active=true;share_view.started=now;
+        share_stop_requested=false;share_armed=true;
+    }
+    if(share_view.idle_since&&share_view.stopped>=share_view.started){ // Stop sent; let the receiver settle.
+        if(now<share_view.stopped+kShareSettleMs)return;
+        const bool restored=model_service->share_restore(share_view.input);
+        if(dprintf(3,"{\"stage\":\"share-ended\",\"restored\":%s}\n",restored?"true":"false")<0)stopping=1;
+        const uint64_t stopped=now;
+        share_view=ShareView();share_view.stopped=stopped;share_armed=false;share_stop_requested=false;
+        return;
+    }
+    const int status=source?model_service->share_status():-1;
+    const bool video=status==14; // PLAY_SUCC
+    share_reveal(video);
+    if(video){share_view.played=true;share_view.idle_since=0;}
+    else if(!share_view.idle_since)share_view.idle_since=now;
+    const bool gone=!source&&now>=share_view.started+kShareStartMs;
+    const bool expired=!video&&now>=share_view.idle_since+(share_view.played?kShareLostMs:kShareWaitMs);
+    if(share_stop_requested.exchange(false)||gone||expired){
+        share_reveal(false);
+        const bool sent=model_service->share_stop();
+        if(dprintf(3,"{\"stage\":\"share-stop\",\"sent\":%s,\"status\":%d}\n",sent?"true":"false",status)<0)stopping=1;
+        share_view.idle_since=now;share_view.stopped=now;
+        alvidaa_ui_notify(native_ui,"Screen sharing ended");
+    }
+}
 static void native_dispatch_airplay(uint64_t now) {
+    if(share_view.active)return;
     if(stopping||!session||!model_service||navigation_only||plex_trial||settings_trial||source_trial||journey_trial)return;
     std::string from,sid;uint64_t at=0;
     if(!application||!application->peek_airplay(from,sid,at))return;
@@ -1611,6 +1814,41 @@ static void native_dispatch_airplay(uint64_t now) {
         }
     }
 }
+static DFBResult create_graphics(IDirectFB** dfb);
+#include "app_volume_window.hpp"
+static AppVolumeWindow volume_window;
+// Set only while the launcher's renderer runs: it lends its DirectFB instance.
+static IDirectFB* launcher_graphics=nullptr;
+static bool launcher_volume_allowed() {
+    return launcher_graphics&&!stopping&&session&&session->state()==NativeSession::Drawing&&
+        !source_osd.shown&&application->focused()&&!application->cancelled();
+}
+static void volume_tick(bool active) {
+    const auto now=now_ms();
+    if(!active){
+        audio_read_at=0;
+        if(volume_window.window)volume_window.close();
+        return;
+    }
+    if(audio_read_at&&now>=audio_read_at){
+        audio_read_at=0;
+        int level=0,mute=0,lo=0,hi=0;
+        bool ok;
+        {
+            SourceDeadline bound;
+            ok=model_service&&model_service->setting(0,level,lo,hi)&&model_service->setting(1,mute,lo,hi);
+        }
+        if(ok)volume_window.show(level,mute!=0,now_ms(),launcher_graphics);
+    }
+    volume_window.tick(now_ms());
+}
+// The launcher UI settled a volume or mute step. Returning 0 keeps its text toast.
+static int native_volume_changed(void*,int level,int muted) {
+    if(!launcher_volume_allowed()||!volume_window.show(level,muted!=0,now_ms(),launcher_graphics))return 0;
+    // The other half of the pair came from a cached read; confirm both shortly.
+    audio_read_at=now_ms()+150;
+    return 1;
+}
 #endif
 static int wait_ms(unsigned ms) {
     char beats[64];ssize_t count=read(4,beats,sizeof(beats));
@@ -1625,14 +1863,19 @@ static int wait_ms(unsigned ms) {
     source_tick();
     {
         const bool in_native_app=session&&session->state()==NativeSession::Native&&
-            !is_native_app_route(session->selection())&&
             !source_home_armed.load()&&(!source_supervisor||!source_supervisor->active())&&
             !navigation_only&&!plex_trial&&!settings_trial&&!source_trial&&!journey_trial;
         if(in_native_app){
-            {std::lock_guard<std::mutex> l(app_hotkey_mutex);app_hotkey_selection=session->selection();}
+            std::lock_guard<std::mutex> l(app_hotkey_mutex);
+            app_hotkey_selection=session->selection();
             app_hotkey_generation=session->generation();
-            app_hotkey_armed=true;
-        }else if(app_hotkey_armed.exchange(false)){
+            // Standalone native programs have their own process lifecycle.
+            app_hotkey_armed=!is_native_app_route(app_hotkey_selection);
+            app_input_armed=true;
+        }else if(app_input_armed.exchange(false)){
+            app_hotkey_armed=false;
+            std::lock_guard<std::mutex> l(app_hotkey_mutex);
+            app_audio.clear();
             app_wake_symbol=0;
         }
     }
@@ -1675,8 +1918,12 @@ static int wait_ms(unsigned ms) {
 #ifdef ALVIDAA_NATIVE_UI
     if(!stopping){
         native_dispatch_hotkeys();
+        native_share_tick(now_ms());
         native_dispatch_airplay(now_ms());
     }
+    // App sessions tick the slider from their own loop, in main().
+    if(launcher_graphics)volume_tick(launcher_volume_allowed());
+    if(volume_window.animating())ms=std::min(ms,4u); // The flip paces the frames.
 #endif
     timespec t={time_t(ms/1000),long(ms%1000)*1000000};
     while(nanosleep(&t,&t)&&errno==EINTR){if(stopping)return 0;}return 0;
@@ -1712,7 +1959,7 @@ static int next_key(enum launcher_key* key,int* down) {
             if(source_trial)return 0; // Nor the bounded source trial.
             if(journey_trial)return 0; // Nor the bounded journey.
             if(!native_ui||!application->focused()||application->cancelled()){ui_gate.invalidate();return 0;}
-            native_gesture=ui_gate.observe(session->generation(),int(*key),*down,now_ms());
+            native_gesture=ui_gate.observe(session->generation(),int(*key),*down,now_ms(),true);
             native_current_key=*down?int(*key):-1;
             alvidaa_ui_key(native_ui,int(*key),*down);native_gesture=0;native_current_key=-1;
             return 0;
@@ -1754,6 +2001,144 @@ static DFBResult create_graphics(IDirectFB** dfb) {
     if(r!=DFB_OK)*dfb=nullptr;
     return r==DFB_OK&&!*dfb?DFB_FAILURE:r;
 }
+#ifdef ALVIDAA_NATIVE_UI
+static int set_overlay(int value) {
+    if(!model_service)return -1;
+    alarm(5);
+    const int previous=model_service->set_overlay_visible(value);
+    alarm(0);
+    return previous;
+}
+#include "browser_keyboard_window.hpp"
+static browser_keyboard::Window ime_window;
+static std::function<int(const std::string&,const std::string&)> send_ime;
+static std::string ime_destination;
+
+// A standalone app shares the launcher UID and has a foreground session, but
+// the vendor APM registry cannot register arbitrary native app names. Expose
+// the same keyboard over a short-lived, per-foreground-app local socket.
+static int native_ime_listener=-1, native_ime_client=-1;
+static unsigned native_ime_generation=0;
+static void native_ime_disconnect() {
+    if(native_ime_client>=0)close(native_ime_client);
+    native_ime_client=-1;
+}
+static void native_ime_stop() {
+    native_ime_disconnect();
+    if(native_ime_listener>=0)close(native_ime_listener);
+    native_ime_listener=-1;
+    native_ime_generation=0;
+}
+static void native_ime_receive(unsigned generation,const std::string& app,
+                               std::string& message,std::string& sender) {
+    if(!generation||!is_native_app_route(app)) { native_ime_stop();return; }
+    if(native_ime_generation!=generation) {
+        native_ime_stop();
+        sockaddr_un address={};address.sun_family=AF_UNIX;
+        const std::string name="alvidaa-keyboard-"+app.substr(7);
+        if(name.size()>=sizeof(address.sun_path)-1)return;
+        memcpy(address.sun_path+1,name.data(),name.size());
+        native_ime_listener=socket(AF_UNIX,SOCK_SEQPACKET|SOCK_NONBLOCK|SOCK_CLOEXEC,0);
+        if(native_ime_listener<0)return;
+        if(bind(native_ime_listener,reinterpret_cast<sockaddr*>(&address),
+                offsetof(sockaddr_un,sun_path)+1+name.size())||listen(native_ime_listener,1)) {
+            native_ime_stop();return;
+        }
+        native_ime_generation=generation;
+    }
+    if(native_ime_client<0) {
+        int fd=accept4(native_ime_listener,nullptr,nullptr,SOCK_NONBLOCK|SOCK_CLOEXEC);
+        if(fd<0)return;
+        struct ucred peer={};socklen_t n=sizeof(peer);
+        if(getsockopt(fd,SOL_SOCKET,SO_PEERCRED,&peer,&n)||peer.uid!=geteuid()) {close(fd);return;}
+        native_ime_client=fd;
+    }
+    char buffer[16384];
+    ssize_t n=recv(native_ime_client,buffer,sizeof(buffer),MSG_TRUNC);
+    if(n<0&&(errno==EAGAIN||errno==EWOULDBLOCK||errno==EINTR))return;
+    if(n<=0||size_t(n)>sizeof(buffer)) {
+        native_ime_disconnect();
+        if(ime_window.window&&ime_destination==app.substr(7))ime_window.close();
+        return;
+    }
+    message.assign(buffer,size_t(n));sender=app.substr(7);
+}
+
+static void keyboard_tick(unsigned generation,const std::string& app="") {
+    std::string message,sender;
+    std::vector<int> apm_keys;
+    {
+        std::lock_guard<std::mutex> lock(ime_mutex);
+        apm_keys.swap(ime_keys);
+        if(ime_generation==generation){message.swap(ime_message);sender.swap(ime_sender);}
+        else ime_message.clear();
+        ime_generation=generation;
+    }
+    auto& view=ime_window;
+    if(view.generation && view.generation!=generation)view.close();
+    native_ime_receive(generation,app,message,sender);
+    if(!generation)return;
+    auto reply=[&](int code){
+        if(!code || (view.keyboard.deferred && code!=4 && code!=10))return;
+        int result=-1;
+        if(native_ime_client>=0&&is_native_app_route(app)&&ime_destination==app.substr(7)) {
+            const std::string value=view.keyboard.reply(code);
+            result=send(native_ime_client,value.data(),value.size(),MSG_NOSIGNAL)==ssize_t(value.size())?0:-1;
+            if(result||code==4||code==10)native_ime_disconnect();
+        }else if(send_ime)result=send_ime(ime_destination,view.keyboard.reply(code));
+        if(result)report_result("browser-ime-send-failed",result);
+        if(result || code==4 || code==10)view.close();
+    };
+    if(!message.empty()){
+        const bool standalone=is_native_app_route(app);
+        if(standalone ? sender!=app.substr(7) : !native_browser::keyboard_sender(app,sender))return;
+        if(view.window&&sender!=ime_destination)return;
+        picojson::value root;
+        if(!picojson::parse(root,message).empty() || !root.is<picojson::object>())return;
+        const auto& param=root.get("param").is<picojson::object>()?root.get("param"):root;
+        if(param.get("event").to_str()!="vidaaInputMethod")return;
+        std::string method=param.get("method").to_str();
+        if(method=="close"){report("browser-ime-close");view.close();native_ime_disconnect();return;}
+        if(method=="cancel" && view.window){report("browser-ime-cancel");reply(4);return;}
+        if(method=="open" && param.get("params").is<picojson::object>()){
+            view.keyboard.open(param.get("params"));
+            ime_destination=sender;
+            view.keyboard.app=standalone?app.substr(7):app;
+            if(!view.show(generation)){
+                reply(4);
+                return;
+            }
+        }
+    }
+    auto press=[&](int symbol,int path){
+        // OK has several symbols; treat them as one key when pairing paths.
+        const int key=symbol==DIKS_OK||symbol==DIKS_SELECT?int(DIKS_ENTER):symbol;
+        if(!view.paths.admit(key,path,now_ms()))return;
+        // Result 1 means window events, 2 means APM callbacks. Never the key.
+        if(!view.saw_key){view.saw_key=true;report_result("browser-ime-input",path);}
+        reply(view.key(symbol));
+    };
+    for(int symbol:apm_keys)if(view.window)press(symbol,2);
+    for(unsigned i=0;i<32 && view.events;++i){
+        DFBEvent event={};
+        auto result=view.events->GetEvent(view.events,&event);
+        if(result==DFB_BUFFEREMPTY)break;
+        if(result!=DFB_OK){view.close();return;}
+        if(event.clazz!=DFEC_WINDOW)continue;
+        if(event.window.type==DWET_DESTROYED || event.window.type==DWET_CLOSE){
+            view.close();
+            return;
+        }
+        if(event.window.type==DWET_LOSTFOCUS && !view.lost_focus){
+            view.lost_focus=true;
+            report("browser-ime-focus-lost");
+            view.window->RequestFocus(view.window);
+        }
+        if(event.window.type==DWET_KEYDOWN)press(event.window.key_symbol,1);
+    }
+    if(view.dirty && !view.draw())reply(4);
+}
+#endif
 #include "native_model_check.hpp"
 
 static bool tvd_write_fd3_json(const picojson::object& obj) {
@@ -2278,12 +2663,14 @@ static DFBResult run_tvd_helper_loop(void* client,
 int main(int argc,char** argv) {
     bool model_check=argc==2&&!strcmp(argv[1],"--replacement-model-check");
     bool service_check=argc==2&&!strcmp(argv[1],"--replacement-service-check");
-    bool check=model_check||service_check||(argc==2&&!strcmp(argv[1],"--replacement-check"));
+    bool stock_browser=argc==2&&!strcmp(argv[1],"--replacement-stock-browser");
+    bool check=model_check||service_check||stock_browser||(argc==2&&!strcmp(argv[1],"--replacement-check"));
     bool graphics_check=argc==2&&!strcmp(argv[1],"--replacement-graphics-check");
     bool tvd_helper_mode=argc==2&&!strcmp(argv[1],"--tvd-helper-mode");
     bool firmware_mode=tvd_helper_mode||(argc==2&&!strcmp(argv[1],"--replacement-firmware-session"));
 #ifdef ALVIDAA_FMTV
 #ifdef ALVIDAA_NATIVE_UI
+    stock_browser_handoff_enabled=getenv("ALVIDAA_STOCK_BROWSER")&&!strcmp(getenv("ALVIDAA_STOCK_BROWSER"),"1");
     settings_trial=argc==2&&!strcmp(argv[1],"--replacement-fmtv-settings-trial");
     navigation_only=settings_trial||(argc==2&&!strcmp(argv[1],"--replacement-fmtv-navigation"));
     plex_trial=argc==2&&!strcmp(argv[1],"--replacement-fmtv-plex-trial");
@@ -2347,7 +2734,7 @@ int main(int argc,char** argv) {
     if(!alvidaa_loader_prepare_client())return 125;
     struct sigaction sa={};sigemptyset(&sa.sa_mask);sa.sa_handler=deadline;
     if(sigaction(SIGALRM,&sa,nullptr))return 125;
-    alarm(15);
+    alarm(stock_browser?25:15);
     sa.sa_handler=stop_signal;if(sigaction(SIGTERM,&sa,nullptr)||sigaction(SIGINT,&sa,nullptr))return 125;
     std::string plex_profile;
     if(firmware_mode||service_check){plex_profile=native_plex_profile(7);close(7);}
@@ -2376,6 +2763,33 @@ int main(int argc,char** argv) {
     load_symbol<void(*)(void*)>("_ZN5frame7Process11getInstanceEv")(process);
     queue.process_set_server(process,server);
     load_symbol<void(*)(void*)>("_ZN5frame7Process5spawnEv")(process);
+    if(stock_browser){
+        // Stock HisenseUI owns the launcher APM registration. This process
+        // only borrows the model transport for a single fixed app 16 action.
+        // The supervisor verified stock ownership. Allow its JS listeners to settle.
+        sleep(2);
+        bool ok=false;
+        {
+            NativeModelService service(server);
+            native_browser::CatalogLaunch browser;
+            timespec wall={};
+            // Initial observer samples may arrive just after the connections.
+            usleep(300000);
+            if(!stopping&&service.healthy()&&service.drain()&&
+               native_browser::catalog_launch("16","100","62726f77736572","7b7d","0",browser)&&
+               service.snapshot(1,true,"16")&&!clock_gettime(CLOCK_REALTIME,&wall)){
+                uint64_t timestamp=uint64_t(wall.tv_sec)*1000+uint64_t(wall.tv_nsec)/1000000;
+                if(!stopping&&service.launch(1,timestamp,&browser)){
+                    for(unsigned i=0;i<60&&!stopping;++i){
+                        if(!service.drain())break;
+                        if(service.stock_browser_started(timestamp)){ok=true;break;}
+                        usleep(100000);
+                    }
+                }
+            }
+        }
+        report_result("stock-browser-launch-result",ok?0:-1);_exit(ok?0:126);
+    }
     load_symbol<void(*)()>("_ZN2hs9apmclient14ApmClientProxy21CreateAppManagerProxyEv")();
     void* client=load_symbol<void*(*)()>("_ZN2hs9apmclient16AppManagerClient11getInstanceEv")();if(!client)_exit(126);
     {
@@ -2457,6 +2871,9 @@ int main(int argc,char** argv) {
                 session->generation()==journey_state.generation&&session->selection()==journey_state.target&&application->focused()&&!application->cancelled();
         });
         auto send_message=load_symbol<int(*)(void*,const std::string&,const std::string&,const std::string&)>("_ZN2hs9apmclient16AppManagerClient21notifyApmEventMessageERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEES9_S9_");
+#ifdef ALVIDAA_NATIVE_UI
+        send_ime=[client,send_message](const std::string& dest,const std::string& value){return send_message(client,"launcher",dest,value);};
+#endif
         model_service->set_app_reply([client,send_message](const std::string& value){return send_message(client,"launcher","browser",value);});
         model_service->set_exit_profile([](unsigned generation,const std::string& last,const std::string& input){capture_route("exit-profile",last,input,std::to_string(generation));});
         if(!model_service->healthy())stopping=1;
@@ -2556,12 +2973,13 @@ int main(int argc,char** argv) {
                 if(fmtv_enabled){
 #ifdef ALVIDAA_NATIVE_UI
                     if(!native_ui){
-                        native_ui=plex_trial?alvidaa_ui_open_app_trial(9,10,native_action,nullptr,trial_app.c_str()):journey_trial?alvidaa_ui_open_journey_trial(9,10,native_action,nullptr):settings_trial?alvidaa_ui_open_settings_trial(9,10):navigation_only?alvidaa_ui_open_navigation(9,10):alvidaa_ui_open(9,10,native_action,nullptr);
+                        native_ui=plex_trial?alvidaa_ui_open_app_trial(9,10,native_action,nullptr,trial_app.c_str()):journey_trial?alvidaa_ui_open_journey_trial(9,10,native_action,nullptr):settings_trial?alvidaa_ui_open_settings_trial(9,10):navigation_only?alvidaa_ui_open_navigation(9,10):alvidaa_ui_open_boot(9,10,native_action,nullptr);
                         if(native_ui&&native_settings_adapter&&!alvidaa_ui_set_native_settings_adapter(native_ui,native_settings_adapter->callbacks(native_settings_physical,nullptr))){report("settings-adapter-install-refused");_exit(126);}
                     }
                     native_settings_ownership();
                     alvidaa_ui_set_announce(native_ui,native_announce);
                     alvidaa_ui_set_settings_reader(native_ui,native_read_setting);
+                    alvidaa_ui_set_volume(native_ui,native_volume_changed);
                     alvidaa_ui_resume(native_ui);
                     if(native_ui&&!pending_native_return_notice.empty()){
                         alvidaa_ui_notify(native_ui,pending_native_return_notice.c_str());
@@ -2572,7 +2990,10 @@ int main(int argc,char** argv) {
                         guarded.prepare_release=native_prepare_release;
                         source_osd_launcher=guarded;source_osd=SourceOsd();
                         guarded.draw=source_osd_draw;guarded.poll=source_osd_poll;guarded.transparent=source_osd_transparent;guarded.call_failed=source_osd_call_failed;
+                        launcher_graphics=dfb;
                         result=launcher_run_owned_ui(dfb,1,0,&clock,next_key,&guarded);
+                        volume_tick(false); // Before the borrowed instance is released.
+                        launcher_graphics=nullptr;
                     }else result=DFB_FAILURE;
                     // window.c already enforced the pre-teardown barrier. A
                     // refusal here is forced loss, not a graceful release.
@@ -2584,7 +3005,7 @@ int main(int argc,char** argv) {
 #endif
                     ui_gate.invalidate();
                     source_pending_hotkey=0;source_wake_symbol=0;source_home_held=false;
-                    app_pending_hotkey=0;app_wake_symbol=0;app_hotkey_armed=false;
+                    app_pending_hotkey=0;app_wake_symbol=0;app_hotkey_armed=false;app_input_armed=false;
                 }else
 #endif
                 result=launcher_run_owned_model(dfb,1,0,&clock,next_key,&persistent_model);
@@ -2608,7 +3029,20 @@ int main(int argc,char** argv) {
         alarm(0);
         // Native app owns the screen indefinitely. Focus/resource callbacks are
         // not return intents and cannot independently recreate the launcher.
-        while(!stopping&&!session->terminal()&&session->state()!=NativeSession::Drawing)wait_ms(20);
+        while(!stopping&&!session->terminal()&&session->state()!=NativeSession::Drawing){
+            wait_ms(20);
+#ifdef ALVIDAA_NATIVE_UI
+            const bool active=!stopping&&session->state()==NativeSession::Native&&app_input_armed.load();
+            volume_tick(active);
+            const bool browsing=active&&(native_browser::keyboard_app_id(session->selection())||
+                is_native_app_route(session->selection()));
+            keyboard_tick(browsing?session->generation():0,session->selection());
+#endif
+        }
+#ifdef ALVIDAA_NATIVE_UI
+        volume_tick(false);
+        keyboard_tick(0);
+#endif
         if(stopping)session->cancel();
         if(session->terminal()){if(session->state()==NativeSession::Blocked)result=DFB_FAILURE;break;}
         if(!application->resume_owned()){session->fail("resume-refused");result=DFB_FAILURE;break;}

@@ -9,7 +9,7 @@
 #include <limits>
 namespace native_settings {
 // Stable IDs, not vendor-key strings, cross the UI/integration boundary.
-enum class Category { Picture, Sound, Network, Channels, Parental, Inputs, Accessibility, System, Support };
+enum class Category { Picture, Sound, Network, Channels, Parental, Inputs, Accessibility, System, Support, Bluetooth };
 enum class Contract : unsigned {
  Volume, Mute, Balance, HeadphoneVolume, LipSync, Backlight, Brightness, Contrast, Sharpness,
  Colour, Tint, ColourSpace, Gamma, SoundMode, DigitalAudioOut, DigitalAudioDelay,
@@ -173,7 +173,7 @@ inline const std::vector<Descriptor>& descriptors() {
  };return d;
 }
 inline const Descriptor* descriptor(Contract id){for(const auto& d:descriptors())if(d.id==id)return &d;return nullptr;}
-inline const char* categoryName(Category c){static const char* names[]={"Picture","Sound","Network","Channels","Parental controls","Inputs and HDMI-CEC","Accessibility","System, time and language","Support"};unsigned i=unsigned(c);return i<9?names[i]:"Settings";}
+inline const char* categoryName(Category c){static const char* names[]={"Picture","Sound","Network","Channels","Parental controls","Inputs and HDMI-CEC","Accessibility","System, time and language","Support","Bluetooth"};unsigned i=unsigned(c);return i<10?names[i]:"Settings";}
 struct Choice { int value; std::string label; bool operator==(const Choice& b)const{return value==b.value&&label==b.label;} };
 // Integration supplies independently qualified domains, NOT arbitrary key names.
 // revision binds all domain/policy/challenge information to submit-time revalidation.
@@ -232,6 +232,7 @@ struct Snapshot {
  bool available=false,qualified=false,unsupported=false; uint64_t revision=0,expires=0;
  int value=0,minimum=0,maximum=0; std::vector<Choice> choices;
  std::string display; // non-secret, bounded UI text only
+ int networkMode=0; // NetworkStatus only: 1 Ethernet, 2 Wi-Fi
  std::vector<int> securityModes;
  std::vector<InputSource> inputSources;std::vector<std::string> lockedSources;
  std::vector<BluetoothDevice> bluetoothDevices;std::vector<BroadcastChannel> channels;

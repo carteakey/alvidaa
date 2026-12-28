@@ -38,6 +38,8 @@ extern "C" int plex_window_run(launcher_input,int(*)(void*,int),void(*)(void),vo
 extern "C" void plex_window_loss(void);
 static bool native_settings_ownership(bool=false){if(race==1)application->focus=false;if(race==2)stopping=true;if(race==3)plex_window_loss();return true;}
 static int wait_ms(unsigned){assert(false);return 0;}
+static std::atomic<bool> app_input_armed{false};
+static void volume_tick(bool){}
 __PREPARE__
 __COMMAND__
 __PRESENTED__

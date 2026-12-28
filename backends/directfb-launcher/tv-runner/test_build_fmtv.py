@@ -168,6 +168,10 @@ CHECK_SLOT(struct _IDirectFBWindow, SetOptions, 17);
 CHECK_SLOT(struct _IDirectFBWindow, SetOpacity, 22);
 CHECK_SLOT(struct _IDirectFBWindow, GetOpacity, 24);
 CHECK_SLOT(struct _IDirectFBWindow, RequestFocus, 39);
+CHECK_SLOT(struct _IDirectFBWindow, GrabKeyboard, 40);
+CHECK_SLOT(struct _IDirectFBWindow, UngrabKeyboard, 41);
+CHECK_SLOT(struct _IDirectFBWindow, GrabPointer, 42);
+CHECK_SLOT(struct _IDirectFBWindow, UngrabPointer, 43);
 
 CHECK_SLOT(struct _IDirectFBSurface, Release, 4);
 CHECK_SLOT(struct _IDirectFBSurface, GetSize, 7);

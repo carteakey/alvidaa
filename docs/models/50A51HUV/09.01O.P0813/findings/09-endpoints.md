@@ -156,3 +156,130 @@ doing exactly what it was built to catch:
   dns.google, bypassing the LAN resolver, not DoH-over-443. Tier 0 blocks
   :443 only, so the hardcoded-resolver :53 lane is a separate leak if it
   recurs. `alvidaa privacy doh` reports the two transports separately.
+
+## Cross-model privacy status check — 43A5FE (2026-12-20)
+
+Read-only SSH inspection of the 43A5FE / V0000.09.09F.P0930 at
+192.168.0.11, with the native DirectFB launcher running:
+
+- `ps -ef` showed `hi_logreport_service` (PID 1753) and `mdharvester`
+  (PID 1810) running alongside `tvmain`. Plain `ps` omitted other users'
+  processes, so it is insufficient for this check.
+- `/etc/resolv.conf` specified 192.168.0.1. The on-TV adblocker directory,
+  service script and `tvfw` were absent. IPv4 OUTPUT policy was ACCEPT,
+  with only two TCP/443 REJECT rules for 8.8.8.8 and 8.8.4.4 (both zero
+  hits); NAT OUTPUT was empty. `ip6tables` was unavailable.
+- `/proc/net/udp` showed a connected socket to 8.8.8.8:53 (UID 1001).
+  This confirms a direct DNS path exists despite the TCP/443 rules.
+- The active `/APPS/domain/domain_list.json` declared `DomainArea: eu`,
+  empty `dohServers` and `dohDomains`, and EU-suffixed journal and event
+  names. These EU names are missing from the curated Tier 1 policy.
+- DNS queries from the workstation to the TV's configured router resolver
+  returned public addresses for `ter-jrnl{-eu,}.vidaahub.com` and
+  `exc-jrnl-eu.vidaahub.com` (20.170.76.123),
+  `policy-jrnl-eu.vidaahub.com` (98.67.150.220), `evt-{eu,na}.vidaahub.com`
+  (4.182.131.30), `dvcstatus-dataretrv.vidaahub.com` (20.52.196.175),
+  `file-ul.vidaahub.com` (131.189.128.123), `tracking-vss.vidaahub.com`
+  (4.185.197.67) and `rsc-ads.vidaahub.com` (20.113.0.141).
+  The TV lacks `nslookup` and `getent`, so TV-specific router filtering
+  was not tested. No telemetry payload capture was performed.
+
+The native launcher alone does not establish telemetry isolation. No
+configuration changes were made during this inspection.
+
+### 43A5FE live privacy policy (2026-12-20)
+
+Installed a dedicated IPv4 privacy policy under `/var/local/alvidaa-privacy/`.
+The existing INPUT rules (8770, 2323, 2222) and OTA freeze were preserved.
+No vendor binaries, service startup configuration, firmware partitions, or
+root credentials were changed.
+
+- The stock root `ps` view hid other users; `ps -ef` and `/etc/passwd`
+  identified UhisLog = UID 306 and UhisMdh = UID 338. The new
+  `ALVIDAA_PRIVACY` OUTPUT chain rejects their non-loopback network traffic
+  and known collector IPs. It also blocks the common hardcoded DoH IPs on
+  TCP/UDP 443 and DoT on TCP/UDP 853. The owner match was proven in an
+  unattached test chain first.
+- Built the repository's existing dnsmasq dependency (2.91, static ARMv7
+  glibc via the local Bootlin ARM runtime, with DHCP/TFTP/inotify disabled).
+  Installed as `dnsmasq` alongside `dnsmasq.conf` with 52 blocked domain
+  suffixes from the curated VIDAA Tier 1–3 policy, the EU domain map,
+  reported ACR endpoints and the existing OTA freeze. Runs as nobody (UID
+  1), loopback-only on port 15353, forwarding to the router at 192.168.0.1.
+  The private NAT OUTPUT chain `ALVIDAA_DNS` redirects IPv4 TCP/UDP DNS
+  (53), including queries addressed to hardcoded Google DNS, except the
+  resolver's own traffic to the router. No DHCP or resolver-file change.
+- Confirmed by on-TV BusyBox nslookup that `ter-jrnl-eu.vidaahub.com`,
+  `evt-eu.vidaahub.com` and `ota-tv.vidaahub.com` return 0.0.0.0 and ::
+  through both the router IP and Google DNS. `example.com`,
+  `www.wikipedia.org` and `www.debian.org` continued to resolve; the NAT
+  upstream exemption and redirect both registered packet hits. IPv6 had
+  only loopback/link-local interfaces and no usable default route;
+  the TV lacks ip6tables. IPv6 WAN egress remains unverified if enabled later.
+- After approximately 4.5 hours of live filtering, the owner rule for UID
+  306 had 4,825 rejected packets, the UID 338 rule had two rejected
+  packets (the test included connection attempts to the local router),
+  with 24 more packets rejected to 20.52.196.175 and 22 to
+  131.189.128.123. This is kernel packet evidence, not payload inspection.
+- Existing BusyBox `awk` segfaulted while extracting the hook checksum;
+  checking the complete `sha256sum` output worked. The original hook was
+  unchanged at that failure. Both `/var/local/otaTest.sh.pre-privacy` and
+  `/var/local/otaTest.v1.bak` were subsequently verified byte-identical to
+  the original (SHA256 `69e51819ace920a37620fa00fc33a12c7722c94d1d997943fc96912d484f652d`).
+  Appended only the delimited `ALVIDAA_PRIVACY_V1` watchdog fragment to
+  the existing hook, with syntax check and atomic replacement. The watchdog
+  checks/reinstates its own chains every 30 seconds; it does not flush or
+  replace vendor chains.
+
+Rollback from the LAN shell: `/var/local/alvidaa-privacy/apply.sh stop`.
+This creates the `disabled` marker, detaches/removes both dedicated chains,
+terminates only the verified filter process and prevents startup at boot.
+To re-enable, remove that marker and run `apply.sh` followed by `apply.sh
+watch` in the background (or reboot). The pre-privacy hook backup permits
+restoration if the hook has not since been changed by another session.
+
+The filter covers the measured endpoints and telemetry users. Other
+shared service accounts, new destinations, encrypted protocols outside
+this policy, and viewing-recognition consent still require independent
+verification before claiming zero telemetry.
+
+First cold-boot verification: at uptime 22–32 seconds, SSH and launcher had
+returned, dnsmasq and the NAT chain were active, but the vendor firewall
+had detached `ALVIDAA_PRIVACY` from OUTPUT. At uptime 45 seconds the
+watchdog restored the jump, and at 72 seconds the logger UID rule already
+had four rejected packets. The privacy watchdog was subsequently tightened
+to check both OUTPUT jumps every three seconds, with a full repair and DNS
+health check every 30 seconds. This reduces the observed post-init gap.
+
+The 43A5FE consent file at `/APPS/euladpp/current/eula_dpp_status.ini`
+had `pn9_datasharing=1`. Enhanced viewing, improvement, and personalised
+ads were all `-1` (no affirmative consent); the HamService/ACR process
+was absent on the all-user process list. General privacy and EULA were
+accepted. Set the data-sharing flag to `0` with an atomic, ownership-
+preserving replacement, after byte-verifying that reversing the single
+line edit regenerated the original file. Its original backup is
+`/var/local/alvidaa-privacy/eula_dpp_status.ini.pre-privacy`. To reverse the
+consent change independently of the network policy, restore the original
+flag from this backup through the same single-line edit, preserving any
+subsequent consent changes.
+
+Second cold-boot verification: at uptime 23 seconds, both OUTPUT jumps were
+attached, the launcher and unprivileged dnsmasq were running, and
+`pn9_datasharing=0` persisted. Subsequent SSH handshakes stalled at the
+key-exchange reply (including Curve25519), although TCP 2222, 2323 and
+36669 were open and the Dropbear SSH banner was returned. This indicates
+an SSH session-establishment problem despite TCP reachability; the cause
+has not been established. A physical power cycle was requested for final
+verification.
+
+Final verification after another cold boot (uptime 52–67 seconds): fresh
+SSH sessions succeeded, all three existing INPUT accepts were present,
+both privacy jumps remained attached, and the launcher supervisor log
+recorded `first-frame`. All 52 configured blocklist domains returned both
+0.0.0.0 and :: when queried from the TV using the hardcoded 8.8.8.8
+resolver address. Ordinary DNS to the same address still resolved.
+The NAT chain had 94 UDP and one TCP redirects, plus 57 upstream
+exemptions. The logger owner rule rejected 16 packets, and the specific
+collector rules rejected six packets to 20.52.196.175 and 16 packets to
+131.189.128.123. The previously enabled data-sharing flag persisted as
+`0`. The earlier SSH handshake stall was no longer present.

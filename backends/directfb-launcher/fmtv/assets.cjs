@@ -41,7 +41,7 @@ function prepareAssets(directory,{cjkDirectory=process.env.FMTV_CJK_FONT_DIR||pa
   if(!/^[\w-]+$/.test(key))throw new Error('unsafe asset name');
   const input=path.join(directory,'.input.png');
   try{
-   if(name.endsWith('.svg'))copy('.input.png',execFileSync('rsvg-convert',['-w','256','-h','256'],{input:bytes,maxBuffer:4*1024*1024,timeout:5000}));
+   if(name.endsWith('.svg'))copy('.input.png',execFileSync('rsvg-convert',['--keep-aspect-ratio','-w','256','-h','256'],{input:bytes,maxBuffer:4*1024*1024,timeout:5000}));
    else copy('.input.png',bytes);
    execFileSync(converter,['--compress',input,path.join(directory,key+'.rgba'),'256','256'],{timeout:5000,stdio:'pipe'});
   }finally{fs.rmSync(input,{force:true});}

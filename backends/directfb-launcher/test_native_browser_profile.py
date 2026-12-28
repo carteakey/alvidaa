@@ -10,6 +10,73 @@ HERE = Path(__file__).resolve().parent
 
 
 class NativeBrowserProfileTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which('c++'), 'C++ compiler required')
+    def test_keyboard_navigation_and_editing(self):
+        fixture = r'''#include "browser_keyboard.hpp"
+#include <cassert>
+int main(){
+    using namespace browser_keyboard;
+    Keyboard k;
+    Json p;
+    assert(picojson::parse(p,R"({"keyWords":"a😀b","cursorPositionOffset":3,"inputType":"password"})").empty());
+    k.open(p);
+    auto scene=k.draw();
+    std::string bytes(scene.bytes.begin(),scene.bytes.end());
+    assert(bytes.find("😀")==std::string::npos && bytes.find("***|*")!=std::string::npos);
+    KeyPaths paths;
+    assert(paths.admit(1,2,1000) && !paths.admit(1,1,1010));
+    assert(paths.admit(1,2,1100) && !paths.admit(1,1,1110));
+    assert(paths.admit(2,1,1120) && paths.admit(2,1,1130) && !paths.admit(2,2,1140));
+    assert(paths.admit(1,1,1600));
+    k.row=0;
+    k.column=10;
+    assert(k.select()==9 && k.text=="ab");
+    k.row=1;k.column=0;k.select();
+    assert(k.text=="aqb");
+    Json msg;
+    assert(picojson::parse(msg,k.reply(2)).empty());
+    assert(msg.get("params").get("cursorPositionOffset").get<double>()==-1);
+    assert(msg.get("DestAppID").to_str()=="16");
+    k.app="tile_jellyfin";
+    assert(picojson::parse(msg,k.reply(2)).empty() && msg.get("DestAppID").to_str()=="tile_jellyfin");
+    k.row=3;k.column=0;
+    assert(k.select()==0 && k.upper);
+    k.column=4;
+    assert(k.select()==2 && k.text=="aqVb");
+    k.row=4;k.column=0;
+    assert(k.select()==0 && k.symbols==1);
+    k.row=3;k.column=0;
+    assert(k.select()==0 && k.symbols==2);
+    k.move(-1,0);
+    assert(k.column==int(k.rows[3].size())-1);
+    k.row=4;k.column=5;
+    assert(k.select()==10);
+    k.move(0,1);
+    assert(k.row==0);
+    assert(picojson::parse(p,R"({"maxLength":1,"showInput":true})").empty());
+    k.open(p);
+    assert(!k.upper && !k.password && k.deferred);
+    assert(k.select()==2 && k.select()==0);
+    for(int mode=0;mode<3;++mode){
+        k.symbols=mode;
+        k.layout();
+        for(int i=0;i<5;++i){
+            k.move(0,1);
+            for(size_t j=0;j<k.rows[k.row].size();++j){
+                k.move(1,0);
+                assert(k.draw().count>30);
+            }
+        }
+    }
+}
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            binary = Path(directory) / 'keyboard'
+            subprocess.run(['c++', '-std=c++11', '-Wall', '-Wextra', '-Werror', '-I', str(HERE),
+                            '-x', 'c++', '-', '-o', str(binary)], input=fixture, text=True,
+                           check=True, timeout=30)
+            subprocess.run([str(binary)], check=True, timeout=5)
+
     def test_entry_reply_line_limits(self):
         source = (HERE / 'native_replacement.cpp').read_text()
         expression = source.split('}else if(line.size()<', 1)[1].split(')line+=bytes[i];', 1)[0]
@@ -114,6 +181,19 @@ int main(){
   assert(launch_app_id("tile_psx")&&launch_app_id("9001")&&launch_app_id("3")&&!launch_app_id("42")&&!launch_app_id("x"));
   assert(!catalog_app_id("tile_psx")&&!native_family("tile_psx"));
   CatalogLaunch out;const char* why=nullptr;
+  assert(launch_app_id("16")&&!catalog_app_id("16")&&!native_family("16"));
+  assert(keyboard_app_id("16")&&keyboard_app_id("tile_jellyfin")&&keyboard_app_id("tile_homeassistant"));
+  assert(keyboard_app_id("15"));
+  assert(keyboard_app_id("3")&&keyboard_app_id("42")&&keyboard_app_id("9001")&&!keyboard_app_id(""));
+  assert(keyboard_sender("3","youtube")&&keyboard_sender("42","plex"));
+  assert(keyboard_sender("9001","browser")&&keyboard_sender("tile_jellyfin","browser"));
+  assert(!keyboard_sender("3","netflix")&&!keyboard_sender("tile_jellyfin","tile_homeassistant"));
+  assert(!keyboard_sender("AirPlayBridge","browser")&&!keyboard_sender("","browser"));
+  assert(catalog_launch("16","100",hx("browser"),hx("{}"),"0",out,&why));
+  assert(out.appId=="16"&&out.type=="hibrowser"&&out.resolution=="1080P"&&out.url=="browser");
+  assert(!catalog_launch("16","99",hx("browser"),hx("{}"),"0",out,&why));
+  assert(!catalog_launch("16","100",hx("https://store.invalid/"),hx("{}"),"0",out,&why));
+  assert(!catalog_launch("9001","100",hx("browser"),hx("{}"),"0",out,&why));
   // Tile: file:/// and http accepted, AppConfigs "{}".
   assert(catalog_launch("tile_psx","99",hx("file:///APPS/tiles/psx/index.html"),hx("{}"),"0",out,&why));
   assert(out.appId=="tile_psx"&&out.type=="store"&&out.resolution=="1080P"&&out.appConfigs=="{}"&&!out.isGameApp);
@@ -128,6 +208,12 @@ int main(){
   // Launch payload for a tile, as the UI submits it.
   assert(catalog_launch("tile_psx","99",hx("file:///APPS/tiles/psx/index.html"),hx("{}"),"0",out,&why));
   printf("%s\n",launch_payload(out.appId,out.url,out.type,out.resolution,out.appConfigs,out.isGameApp,100,7).c_str());
+  assert(catalog_launch("tile_homeassistant","100",hx("http://192.168.1.20:8123/"),hx("{}"),"0",out,&why));
+  const std::string ha=launch_payload(out.appId,out.url,out.type,out.resolution,out.appConfigs,out.isGameApp,100,7);
+  assert(ha.find("\"appStartTime\":100,\"style\":\"headless\"")!=std::string::npos);
+  assert(ha.find("},\"style\":\"headless\"")!=std::string::npos);
+  assert(launch_payload("16","browser","hibrowser","1080P","{}",false,100,7).find("headless")==std::string::npos);
+  assert(launch_payload("16","browser","hibrowser","1080P","{}",false,100,7).find("\"url\":\"https://html.duckduckgo.com/html/\"")!=std::string::npos);
   const std::string prefix="{\"sessionId\":\"1\",\"sourceName\":\"dmp\",";
   assert(!pair(prefix+"\f\"x\":0}","sessionId","1","sourceName","dmp"));
   std::string value; for(int i=0;i<128;++i)value+="é";

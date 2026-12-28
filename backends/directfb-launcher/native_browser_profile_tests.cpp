@@ -70,6 +70,10 @@ static void changed(const std::string& session,const std::string& source,const s
 }
 int main(){
     (void)&native_model_check;
+    // Screen Sharing: exact stock key order; never a physical input or app route.
+    assert(native_browser::screen_share_payload(42)=="{\"name\":\"miracast\",\"id\":\"miracast\",\"pid\":\"206\",\"appType\":\"uiAppType\",\"url\":\"\",\"type\":\"\",\"reloadTV\":\"0\",\"reason\":4,\"starttime\":42}");
+    assert(!native_source::physical(native_browser::screen_share_id()));
+    assert(!native_browser::launch_app_id(native_browser::screen_share_id()));
     assert(dup2(1,3)==3);
     bool permit=true,pin=true,fresh=true;
     unsigned evidence_fault=0;

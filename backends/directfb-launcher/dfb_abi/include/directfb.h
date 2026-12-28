@@ -69,6 +69,7 @@ typedef enum {
 } DFBWindowEventType;
 
 typedef enum {
+    DWDESC_CAPS        = 0x00000001,
     DWDESC_WIDTH       = 0x00000002,
     DWDESC_HEIGHT      = 0x00000004,
     DWDESC_PIXELFORMAT = 0x00000008,
@@ -229,6 +230,10 @@ struct _IDirectFBWindow {
     DFBResult (*GetOpacity)(IDirectFBWindow *thiz, u8 *ret_opacity);
     void     *_pad6[14];
     DFBResult (*RequestFocus)(IDirectFBWindow *thiz);
+    DFBResult (*GrabKeyboard)(IDirectFBWindow *thiz);
+    DFBResult (*UngrabKeyboard)(IDirectFBWindow *thiz);
+    DFBResult (*GrabPointer)(IDirectFBWindow *thiz);
+    DFBResult (*UngrabPointer)(IDirectFBWindow *thiz);
 };
 
 struct _IDirectFBSurface {

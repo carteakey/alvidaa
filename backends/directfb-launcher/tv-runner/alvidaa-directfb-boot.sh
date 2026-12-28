@@ -147,6 +147,22 @@ if [ -x /usr/local/bin/rescueOTA/rescueOTA ] && [ ! -e /tmp/tvstatuschecker.txt 
     ) </dev/null >/dev/null 2>&1 &
 fi
 
+# Optional Moonlight tile on models with the installed BusyBox service bundle.
+# runsv holds its own singleton lock and restarts the unprivileged HTTP service.
+# A missing or failed Moonlight installation must not delay the launcher.
+MOONLIGHT_SERVICE=/APPS/tiles/moonlight/service
+MOONLIGHT_BUSYBOX=/var/local/tvtools/busybox
+if [ "$ROOT" = /APPS/alvidaa/directfb ] && [ -x "$MOONLIGHT_BUSYBOX" ] && \
+   [ -x "$MOONLIGHT_SERVICE/run" ] && [ -x /APPS/tiles/moonlight/moon-service ]; then
+    if ! "$MOONLIGHT_BUSYBOX" sv status "$MOONLIGHT_SERVICE" >/dev/null 2>&1; then
+        "$MOONLIGHT_BUSYBOX" chpst -u 19001:19001 "$MOONLIGHT_BUSYBOX" env -i \
+            PATH=/usr/local/bin:/usr/bin:/bin \
+            LD_LIBRARY_PATH=/usr/local/lib:/vendor/lib:/lib:/usr/lib \
+            LD_BIND_NOW=1 LC_ALL=C "$MOONLIGHT_BUSYBOX" runsv "$MOONLIGHT_SERVICE" \
+            </dev/null >/dev/null 2>&1 &
+    fi
+fi
+
 # Supervisor itself enforces the per-boot fallback marker, startup first-frame
 # timeout, independent watchdog restore, and stock UI fallback.
 set -- --run \

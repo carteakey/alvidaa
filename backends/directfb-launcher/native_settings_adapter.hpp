@@ -108,7 +108,7 @@ template<class Transport> class NativeSettingsAdapter {
             }
             const bool same=dst.snapshot.available&&dst.epoch==epoch&&dst.source==source&&dst.policy==allowed&&
                 dst.snapshot.value==snap.value&&dst.snapshot.minimum==snap.minimum&&dst.snapshot.maximum==snap.maximum&&
-                dst.snapshot.choices==snap.choices&&dst.snapshot.display==snap.display&&
+                dst.snapshot.choices==snap.choices&&dst.snapshot.display==snap.display&&dst.snapshot.networkMode==snap.networkMode&&
                 dst.snapshot.inputSources==snap.inputSources&&dst.snapshot.lockedSources==snap.lockedSources&&
                 dst.snapshot.channels==snap.channels&&
                 dst.snapshot.bluetoothDevices==snap.bluetoothDevices&&dst.snapshot.securityModes==snap.securityModes&&

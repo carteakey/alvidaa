@@ -404,6 +404,60 @@ int main(){
             self.assertEqual(result.returncode, 0, result.stderr)
             subprocess.run([str(binary)], check=True, timeout=5, capture_output=True, text=True)
 
+    def test_overlay_visible(self):
+        hooks = r'''
+static int overlay_type=1,overlay_value=0,overlay_status=0;
+static std::vector<int> overlay_writes;
+static bool overlay_key(void* access){return static_cast<Access*>(access)->key=="kilby.sl2.messages.ui.visible";}
+static int fake_overlay_type(void*,const std::string& key){
+ if(key=="kilby.sl2.messages.ui.visible")return overlay_type;
+ return key.find("action.source.switch")!=std::string::npos?5:key.find("str.source")!=std::string::npos?2:1;
+}
+static int fake_overlay_get(void* access){assert(overlay_key(access));return overlay_value;}
+static int fake_overlay_set(void* access,int value){
+ assert(overlay_key(access));overlay_writes.push_back(value);
+ if(!overlay_status)overlay_value=value;
+ return overlay_status;
+}
+extern "C" void* fake_open'''
+        main = r'''
+int main(){
+ int sink=open("/dev/null",O_WRONLY);assert(sink>=0);assert(dup2(sink,3)==3);if(sink!=3)close(sink);
+ {
+  NativeModelService api(nullptr,"");assert(api.healthy());
+  assert(api.set_overlay_visible(1)==0&&overlay_value==1&&overlay_writes==std::vector<int>({1}));
+  assert(api.set_overlay_visible(0)==1&&overlay_value==0);
+  // A leftover 1 is pulsed so that observers see the keyboard open.
+  overlay_value=1;overlay_writes.clear();
+  assert(api.set_overlay_visible(1)==1&&overlay_writes==std::vector<int>({0,1}));
+  overlay_status=-5;assert(api.set_overlay_visible(1)==-1);
+  overlay_status=0;overlay_type=0;overlay_writes.clear();
+  assert(api.set_overlay_visible(1)==-1&&overlay_writes.empty());
+  assert(api.healthy()&&connections==3);
+ }
+ assert(connections==0);
+}
+'''
+        fixture = (
+            SOURCE[:SOURCE.index('int main(){')]
+            .replace('extern "C" void* fake_open', hooks)
+            .replace('&type)', '&fake_overlay_type)')
+            .replace('&integer)', '&fake_overlay_get)')
+            .replace('&set_integer)', '&fake_overlay_set)')
+            + main
+        )
+        compiler = shutil.which('c++')
+        if not compiler:
+            self.skipTest('C++ compiler required')
+        with tempfile.TemporaryDirectory() as directory:
+            binary = Path(directory) / 'test'
+            result = subprocess.run([compiler, '-std=c++11', '-Wall', '-Wextra', '-Werror',
+                                     '-Wno-unused-function', '-pthread', '-I' + str(HERE),
+                                     '-x', 'c++', '-', '-ldl', '-o', str(binary)], input=fixture,
+                                    capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            subprocess.run([str(binary)], check=True, timeout=5, capture_output=True, text=True)
+
     def run_native_calls(self, fixture):
         compiler = shutil.which('c++')
         if not compiler:

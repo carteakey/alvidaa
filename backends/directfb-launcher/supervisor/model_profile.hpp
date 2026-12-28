@@ -62,6 +62,7 @@ struct ModelProfile {
     std::string reboot_command;   // rebootCommand (default /sbin/reboot)
     int side_loaded_tiles;        // sideLoadedTiles "off" | "local"
     bool apm_arrow_keys;          // apmArrowKeys: arrows arrive only via APM KeyArrive
+    bool stock_browser_handoff;   // stockBrowserHandoff: retain the vendor IME for app 16
     std::vector<std::string> resident_idle_status;  // residentIdleStatus "target:status"
 
     ModelProfile()
@@ -79,7 +80,8 @@ struct ModelProfile {
           restore_reboot(false),
           reboot_command("/sbin/reboot"),
           side_loaded_tiles(kSideLoadedTilesOff),
-          apm_arrow_keys(false) {}
+          apm_arrow_keys(false),
+          stock_browser_handoff(false) {}
 };
 
 inline bool is_safe_abs_path(const std::string& p, size_t max_len = 256) {
@@ -439,6 +441,14 @@ inline bool parse_model_profile_object(const picojson::object& o, ModelProfile& 
             return false;
         }
         p.apm_arrow_keys = arrows_it->second.get<bool>();
+    }
+    picojson::object::const_iterator browser_it = o.find("stockBrowserHandoff");
+    if (browser_it != o.end()) {
+        if (!browser_it->second.is<bool>() || (browser_it->second.get<bool>() && p.restore_reboot)) {
+            err = "stockBrowserHandoff must be a boolean and requires in-place restore";
+            return false;
+        }
+        p.stock_browser_handoff = browser_it->second.get<bool>();
     }
     picojson::object::const_iterator idle_it = o.find("residentIdleStatus");
     if (idle_it != o.end()) {

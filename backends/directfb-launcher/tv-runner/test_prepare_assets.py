@@ -31,6 +31,36 @@ def decode_fra(blob: bytes) -> tuple[int, int, bytes]:
 
 
 class PrepareAssetsTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which('c++'), 'C++ compiler required')
+    def test_native_app_icon_selection(self):
+        fixture = r"""
+#include "alvidaa/app_icons.hpp"
+#include <cassert>
+int main() {
+    using alvidaa::appIcon;
+    assert(appIcon(AT_FDCWD, "tile_home-assistant", "My house") == "app_tile_home-assistant");
+    assert(appIcon(AT_FDCWD, "tile_jellyfin-web", "Films") == "icon_jellyfin");
+    assert(appIcon(AT_FDCWD, "3", "Renamed") == "icon_youtube");
+    assert(appIcon(AT_FDCWD, "900", "YouTube Kids") == "icon_youtubekids");
+    assert(appIcon(AT_FDCWD, "900", "YouTube Clone").empty());
+    assert(appIcon(AT_FDCWD, "42", "Missing artwork").empty());
+    assert(appIcon(AT_FDCWD, "link", "Unsafe link").empty());
+    assert(appIcon(AT_FDCWD, "writable", "Unsafe permissions").empty());
+}
+"""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            for key in ('app_tile_home-assistant', 'icon_jellyfin', 'icon_youtube',
+                        'icon_youtubekids', 'app_writable'):
+                image = root / (key + '.rgba')
+                image.write_bytes(b'FRA2' + bytes(12))
+                image.chmod(0o644)
+            (root / 'app_link.rgba').symlink_to('icon_youtube.rgba')
+            (root / 'app_writable.rgba').chmod(0o666)
+            subprocess.run(['c++', '-std=c++11', '-Wall', '-Wextra', '-Werror', '-I', str(HERE.parent),
+                            '-x', 'c++', '-', '-o', 'icons'], cwd=root, input=fixture, text=True, check=True)
+            subprocess.run(['./icons'], cwd=root, check=True)
+
     def test_missing_rsvg_convert_raises_actionable_error(self) -> None:
         with patch('shutil.which', return_value=None):
             with self.assertRaisesRegex(SystemExit, 'librsvg2-bin'):
@@ -67,9 +97,14 @@ class PrepareAssetsTests(unittest.TestCase):
                 'fonts.list',
                 'wallpaper.rgba',
                 'wallpaper_fjord.rgba',
+                'wallpaper_fjord_day.rgba',
                 'wallpaper_waves.rgba',
                 'art_tv.rgba',
                 'hw_ps5.rgba',
+                'app_16.rgba',
+                'app_tile_home-assistant.rgba',
+                'app_tile_jellyfin-web.rgba',
+                'icon_max.rgba',
                 'LICENSE-alvidaa.txt',
                 'LICENSE-device-art.txt',
             ):
@@ -86,6 +121,8 @@ class PrepareAssetsTests(unittest.TestCase):
                     w, h, _ = decode_fra(blob)
                     self.assertGreater(w, 0)
                     self.assertGreater(h, 0)
+                    if name == 'icon_max.rgba':
+                        self.assertGreater(w, 2 * h)  # Wide wordmark, never stretched square.
 
             # If Node.js is available on this host, verify exact decoded-pixel parity with alvidaa/assets.cjs.
             if shutil.which('node') and summary['converter'] == 'go':

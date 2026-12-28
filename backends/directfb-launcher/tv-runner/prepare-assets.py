@@ -283,9 +283,10 @@ def check_rsvg_convert() -> str:
     return rsvg
 
 
-def render_svg_to_png(rsvg: str, svg_bytes: bytes, width: int, height: int) -> bytes:
+def render_svg_to_png(rsvg: str, svg_bytes: bytes, width: int, height: int, *, fit: bool = False) -> bytes:
+    options = ['--keep-aspect-ratio'] if fit else []
     proc = subprocess.run(
-        [rsvg, '-w', str(width), '-h', str(height)],
+        [rsvg, *options, '-w', str(width), '-h', str(height)],
         input=svg_bytes,
         capture_output=True,
         check=True,
@@ -371,7 +372,7 @@ def prepare_assets(
                 if not SAFE_ASSET_RE.match(key):
                     raise SystemExit(f'Unsafe asset name: {key}')
                 if rel.endswith('.svg'):
-                    tmp_png.write_bytes(render_svg_to_png(rsvg, data, 256, 256))
+                    tmp_png.write_bytes(render_svg_to_png(rsvg, data, 256, 256, fit=True))
                 else:
                     tmp_png.write_bytes(data)
                 converter.convert(tmp_png, output_dir / f'{key}.rgba', 256, 256)
@@ -392,18 +393,31 @@ def prepare_assets(
         write_file(output_dir / 'wallpaper.rgba', render_procedural_wallpaper_fra2())
 
         # 5. Gallery wallpapers (1920x1080 FRA2) and studio hardware PNGs (260x176 FRA2).
-        for filename, key in (('wallpaper-fjord.jpg', 'wallpaper_fjord'), ('wallpaper-waves.jpg', 'wallpaper_waves')):
+        for filename, key in (('wallpaper-fjord.jpg', 'wallpaper_fjord'), ('wallpaper-fjord-day.jpg', 'wallpaper_fjord_day'), ('wallpaper-waves.jpg', 'wallpaper_waves')):
             converter.convert(LANE3_ART_DIR / filename, output_dir / f'{key}.rgba', 1920, 1080)
 
         png_dir = LANE3_ART_DIR / 'png'
         for png_file in sorted(png_dir.glob('*.png')):
             converter.convert(png_file, output_dir / f'hw_{png_file.stem}.rgba', 260, 176)
 
+        app_icons = json.loads((ALVIDAA_DIR / 'app-icons.json').read_text(encoding='utf-8'))
+        for key, filename in app_icons.items():
+            converter.convert(ROOT / 'launcher/icons' / filename, output_dir / f'{key}.rgba', 256, 256)
+
+        for name in ('wifi', 'ethernet', 'bluetooth'):
+            converter.convert(ALVIDAA_DIR / 'status-icons' / f'{name}.png',
+                              output_dir / f'status_{name}.rgba', 256, 256)
+
         # 6. Licenses.
         write_file(output_dir / 'LICENSE-material-symbols.txt', read_upstream('symbols/LICENSE-material-symbols.txt'))
         write_file(output_dir / 'LICENSE-Free-My-TV.txt', (UPSTREAM_DIR.parent / 'LICENSE').read_bytes())
         write_file(output_dir / 'LICENSE-alvidaa.txt', (ALVIDAA_REF_DIR / 'LICENSE').read_bytes())
         write_file(output_dir / 'LICENSE-device-art.txt', (LANE3_ART_DIR / 'README.md').read_bytes())
+
+        # Public trust roots only, excluding local/private CAs from the host.
+        roots = sorted(Path('/usr/share/ca-certificates/mozilla').glob('*.crt'))
+        if roots:
+            write_file(output_dir / 'weather-ca.pem', b'\n'.join(root.read_bytes() for root in roots))
 
         # 7. Manifest (assets.json).
         files_meta: dict[str, dict[str, object]] = {}

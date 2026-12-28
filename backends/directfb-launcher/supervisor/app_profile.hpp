@@ -45,6 +45,33 @@ inline bool is_non_browser_id(const std::string& id) {
     return false;
 }
 
+// The vendor standalone web browser (TV Browser, appId 16). is_valid_engine_store_type(100)
+// is already true, but it is in is_non_browser_id, its catalogue url is the token "browser"
+// (not https), and it is listed as a package -- so the default browser path rejects it in
+// four places. A narrow exception admits exactly this app so the launcher issues the same
+// storeType-100 launchapp the stock UI uses to open Chromium.
+inline bool is_browser_app_id(const std::string& id) { return id == "16"; }
+
+// AccuWeather (15): the catalogue url is the token "accuweather"; stock apc-service
+// expands it to this hosted page and launches it as an ordinary storeType-99 web app.
+// Stock also appends the TV's MAC address and feature/region codes; the page treats
+// them as optional, so they are left out. The app config is the one its catalogue row
+// links to (downloaded by stock, so not in /opt/webengine/configs), fixed here so a
+// launch does not depend on a file the stock UI can rewrite.
+inline bool is_weather_app_id(const std::string& id) { return id == "15"; }
+static const char kWeatherToken[] = "accuweather";
+static const char kWeatherUrl[] =
+    "https://tvmodules-vidaa.vidaahub.com/AccuWeather/V1.0/index-accu-weather.html"
+    "?storeType=opera&dpi=1080p&verify=true&tvVersion=8.0&webappLogo=false&startMethod="
+    "&hotelMode=0&lmtinstall=true&isVidaa=true&screenMagnification=0&appName=accuweather_webapp";
+static const char kWeatherConfig[] =
+    "{\"ConfigVersion\":2,\"OpenType\":\"web\",\"OpenMode\":\"1080P\",\"Resolution\":\"1080\",\"NeedDownload\":true,"
+    "\"Preferences\":{\"mainWindow\":{\"service_worker_enabled\":\"true\"}},"
+    "\"Portals\":[{\"Id\":\"main\",\"StartCfg\":{\"SupportedPeripherals\":[\"pointing_remote\"]}}],"
+    "\"Permissions\":{\"APPMessage\":{\"appControl\":[\"startLocalApp\",\"startThirdApp\",\"openVidaaPlus\",\"updateAppState\"]},"
+    "\"Service\":{\"AppManager\":[\"*\"],\"Signature\":[\"*\"],\"LogReport\":[\"*\"],"
+    "\"Account\":[\"getCustomerID\",\"getRoleID\"]}}}";
+
 inline const NativeFamily* lookup_native_family(const std::string& app_id) {
     static const struct Entry {
         const char* id;
@@ -255,6 +282,8 @@ struct ResolvedApp {
     bool valid;
     bool is_native;
     bool is_side_loaded;
+    bool is_browser_shell;
+    bool is_weather;
     std::string app_id;
     std::string source_name;
     std::string url;
@@ -263,7 +292,8 @@ struct ResolvedApp {
     bool is_game_app;
 
     ResolvedApp()
-        : valid(false), is_native(false), is_side_loaded(false), store_type(0), is_game_app(false) {}
+        : valid(false), is_native(false), is_side_loaded(false), is_browser_shell(false),
+          is_weather(false), store_type(0), is_game_app(false) {}
 };
 
 inline ResolvedApp resolve_browser_launch_fields(const picojson::value& catalogue,
@@ -271,7 +301,8 @@ inline ResolvedApp resolve_browser_launch_fields(const picojson::value& catalogu
                                                  const picojson::value& packages,
                                                  const std::string& app_id) {
     ResolvedApp out;
-    if (!is_catalog_app_id(app_id)) return out;
+    const bool browser_app = is_browser_app_id(app_id);
+    if (!browser_app && !is_catalog_app_id(app_id)) return out;
     if (!catalogue.is<picojson::object>() || !index.is<picojson::array>() || !packages.is<picojson::array>()) return out;
     const picojson::object& cat_obj = catalogue.get<picojson::object>();
     picojson::object::const_iterator cols_it = cat_obj.find("columns");
@@ -301,7 +332,11 @@ inline ResolvedApp resolve_browser_launch_fields(const picojson::value& catalogu
     if (match_count != 1 || matched_app == nullptr) return out;
 
     std::string url;
-    if (!json_string(*matched_app, "url", url) || !is_valid_https_url(url)) return out;
+    if (!json_string(*matched_app, "url", url)) return out;
+    const bool browser_shell = browser_app && (url == "browser");
+    const bool weather = is_weather_app_id(app_id) && url == kWeatherToken;
+    if (weather) url = kWeatherUrl;
+    if (!browser_shell && !is_valid_https_url(url)) return out;
     picojson::object::const_iterator om = matched_app->find("openMode");
     if (om == matched_app->end()) return out;
     std::string om_str = json_stringify_id(om->second);
@@ -309,29 +344,35 @@ inline ResolvedApp resolve_browser_launch_fields(const picojson::value& catalogu
     if (!is_decimal_digits(om_str, 1, 4, false) || !parse_u64_strict(om_str, om_val)) return out;
     int store_type = static_cast<int>(om_val);
     if (!is_valid_engine_store_type(store_type)) return out;
+    if (browser_shell && store_type != 100) return out;
+    if (weather && store_type != 99) return out;
 
     picojson::object::const_iterator pkg_it = matched_app->find("packaged");
     picojson::object::const_iterator cfg_it = matched_app->find("configUrlDownload");
     if (pkg_it == matched_app->end() || !is_zero_flag(pkg_it->second)) return out;
-    if (cfg_it == matched_app->end() || !is_zero_flag(cfg_it->second)) return out;
+    if (!weather && (cfg_it == matched_app->end() || !is_zero_flag(cfg_it->second))) return out;
 
     const picojson::array& idx_arr = index.get<picojson::array>();
-    for (size_t i = 0; i < idx_arr.size(); ++i) {
+    for (size_t i = 0; !weather && i < idx_arr.size(); ++i) {
         if (!idx_arr[i].is<picojson::object>()) return out;
         const picojson::object& row = idx_arr[i].get<picojson::object>();
         picojson::object::const_iterator it = row.find("appId");
         if (it != row.end() && json_stringify_id(it->second) == app_id) return out;
     }
-    const picojson::array& pkg_arr = packages.get<picojson::array>();
-    for (size_t i = 0; i < pkg_arr.size(); ++i) {
-        if (!pkg_arr[i].is<picojson::object>()) return out;
-        const picojson::object& row = pkg_arr[i].get<picojson::object>();
-        picojson::object::const_iterator it = row.find("AppId");
-        if (it != row.end() && json_stringify_id(it->second) == app_id) return out;
+    if (!browser_shell) {
+        const picojson::array& pkg_arr = packages.get<picojson::array>();
+        for (size_t i = 0; i < pkg_arr.size(); ++i) {
+            if (!pkg_arr[i].is<picojson::object>()) return out;
+            const picojson::object& row = pkg_arr[i].get<picojson::object>();
+            picojson::object::const_iterator it = row.find("AppId");
+            if (it != row.end() && json_stringify_id(it->second) == app_id) return out;
+        }
     }
 
     out.valid = true;
     out.is_native = false;
+    out.is_browser_shell = browser_shell;
+    out.is_weather = weather;
     out.app_id = app_id;
     out.source_name = "browser";
     out.url = url;
@@ -475,7 +516,7 @@ public:
         if (lookup_native_family(app_id) != nullptr) {
             return resolve_native_launch_fields(catalogue, app_id);
         }
-        if (!is_catalog_app_id(app_id)) return ResolvedApp();
+        if (!is_catalog_app_id(app_id) && !is_browser_app_id(app_id)) return ResolvedApp();
         picojson::value index, packages;
         if (!read_json_file(paths_.config_index_path, index)) return ResolvedApp();
         if (!read_json_file(paths_.packages_path, packages)) return ResolvedApp();
@@ -548,7 +589,9 @@ public:
             out.app_id = app_id;
             out.source_name = "browser";
             out.url = tiles[i].url;
-            out.store_type = kSideLoadedTileStoreType;
+            // HiBrowser has its own remote-controlled virtual mouse.
+            // Qualify that engine with Home Assistant before using it elsewhere.
+            out.store_type = app_id == "tile_homeassistant" ? 100 : kSideLoadedTileStoreType;
         }
         return out;
     }
@@ -575,6 +618,20 @@ public:
         if (!fields.valid || fields.is_native ||
             fields.url != admitted.url || fields.store_type != admitted.store_type) {
             return false;
+        }
+        if (admitted.is_weather) {
+            if (!fields.is_weather) return false;
+            fields.config = kWeatherConfig;
+            fields.is_game_app = false;
+            out = fields;
+            return true;
+        }
+        if (admitted.is_browser_shell) {
+            if (!fields.is_browser_shell) return false;
+            fields.config = "{}";
+            fields.is_game_app = false;
+            out = fields;
+            return true;
         }
         FileReadPolicy policy;
         policy.max_bytes = 10240;
@@ -729,6 +786,8 @@ private:
     }
 
     bool eligible(const ResolvedApp& fields) const {
+        if (fields.is_weather) return fields.valid;  // Fixed config: no file can shadow it.
+        if (fields.is_browser_shell) return fields.valid && shadows_absent(fields.app_id);
         return fields.valid && shadows_absent(fields.app_id) && config_present(fields.app_id);
     }
 

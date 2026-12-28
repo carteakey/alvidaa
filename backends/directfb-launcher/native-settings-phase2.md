@@ -11,7 +11,7 @@ PIN/network recipes and suspend/close lifetime discussion.
 | --- | --- | --- |
 | Input locks | Firmware-source list, lock/unlock confirmation, fresh token-set update preserving unrelated locks | Only independently qualified uppercase source tokens; source ownership and parental/hotel authorization remain adapter checks |
 | PIN change | Abstract challenge UI and scoped-grant flow, new/repeated PIN entry, masked review; tested with a synthetic oracle only | Backend comparison exists, but scope/verdict correlation is unqualified. Concrete transport refuses PIN. No saved-PIN reads, local old-PIN comparisons, recovery, or fabricated grant |
-| Bluetooth audio | Discovery, device list, pair/connect/disconnect, forget, enable/disable, explicit numeric comparison consent | Only audio profiles 4/5 and stable device states 0/1/2; no remote-control OTA, accessory setup, or automatic challenge acceptance |
+| Bluetooth | Discovery, device list, pair/connect/disconnect, forget, enable/disable, explicit numeric comparison consent | Profiles 1–5 and 7, stable device states 0/1/2; bundled remote excluded from device actions |
 | Manual tuning | Australian DVB-T firmware channel selector, review, source-admission barrier, network/operator setup, channel-number setter, manual-start recipe | Requires confirmed AUS/DVB-T source 11; no guessed frequency units, satellite/cable or ISDB applicability |
 | Automatic tuning | Review of current Australian terrestrial configuration, source-admission barrier, operator setup and automatic-start recipe | Configured Australian DVB-T only; not a full regional installation wizard, CLM/FVP, satellite, cable or operator editor |
 | Channel editing | Service list, lock/unlock; additional supported skip/favourite operations by broadcast standard | DVB: lock only. ISDB: lock/skip. ATSC: lock/skip/favourite. No deletion, sorting, renumbering, DVB favourites or IP/OTT/FVP channel mutation |
@@ -121,7 +121,11 @@ controls. PIN reset/recovery is not implemented.
 ### Bluetooth lists and challenge response
 
 `Snapshot.bluetoothDevices` supplies current address/name/profile/state records.
-SDK profiles 4/5 are headphone/speaker; states 0/1/2 are undefined/paired/connected.
+TV Settings exposes a Bluetooth category directly below Network, with the existing Sound entry also available.
+SDK profiles 1/2/3 are keyboard/mouse/combo, 4/5 are headphone/speaker,
+and 7 is gamepad. Profile 6 is the bundled remote. States 0/1/2 are
+unpaired/paired/connected. The list decoder accepts both the flat four-field
+records and the stock SDK JSON device array.
 A `BluetoothSelect` request must match `expectedState` exactly, because the same
 `device.select([address])` action pairs, connects or disconnects according to state.
 `BluetoothDelete` uses `device.delete([address])`; it is not silently substituted

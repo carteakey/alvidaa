@@ -59,6 +59,7 @@ inline bool catalog_app_id(const std::string& id) {
     for(const char* native:{"42","1","2","3","4","16","38","188","190","193","2105","2359","165","364","365","370","44","34","206","369","1724","391"})if(id==native)return false;
     return true;
 }
+inline bool is_browser_app_id(const std::string& id) {return id=="16";}
 // Side-loaded web tile (Appinfo.json row with a non-numeric Id): "tile_" + Id,
 // [A-Za-z0-9_.-]{1,48}, not all digits. The root broker owns the Appinfo.json read
 // and the URL policy (sideLoadedTiles); see supervisor/app_profile.hpp.
@@ -127,10 +128,17 @@ inline std::string payload(const Profile& p,uint64_t timestamp,uint64_t uptime) 
 inline std::string launch_payload(const std::string& appId,const std::string& url,const std::string& type,
                                   const std::string& resolution,const std::string& appConfigs,bool isGameApp,
                                   uint64_t timestamp,uint64_t starttime) {
-    return "{\"id\":"+quote(appId)+",\"name\":\"browser\",\"pid\":\"206\",\"appType\":\"browserType\",\"url\":"+quote(url)+
+    // HiBrowser's headless style keeps its virtual mouse while omitting its UI.
+    const std::string style = appId == "tile_homeassistant" && type == "hibrowser"
+        ? ",\"style\":\"headless\"" : "";
+    // Keep the catalogue's browser token as the admission identity. Set the
+    // home page only in the actual Browser launch request.
+    const std::string launchUrl = appId == "16" && type == "hibrowser" && url == "browser"
+        ? "https://html.duckduckgo.com/html/" : url;
+    return "{\"id\":"+quote(appId)+",\"name\":\"browser\",\"pid\":\"206\",\"appType\":\"browserType\",\"url\":"+quote(launchUrl)+
         ",\"type\":"+quote(type)+",\"resolution\":"+quote(resolution)+",\"reason\":4,\"option\":{\"resolution\":"+quote(resolution)+
-        ",\"startby\":\"\",\"preload\":0,\"AppConfigs\":"+quote(appConfigs)+",\"appStartTime\":"+std::to_string(timestamp)+
-        "},\"issuer\":\"\",\"isGameApp\":"+(isGameApp?"true":"false")+",\"ExitBy\":\"\",\"starttime\":"+std::to_string(starttime)+"}";
+        ",\"startby\":\"\",\"preload\":0,\"AppConfigs\":"+quote(appConfigs)+",\"appStartTime\":"+std::to_string(timestamp)+style+
+        "}"+style+",\"issuer\":\"\",\"isGameApp\":"+(isGameApp?"true":"false")+",\"ExitBy\":\"\",\"starttime\":"+std::to_string(starttime)+"}";
 }
 // Launch fields for a catalog browser app, supplied by the root broker with the
 // launch command: store type and URL from AllAppsData, AppConfigs read from
@@ -153,7 +161,8 @@ inline bool catalog_launch(const std::string& appId,const std::string& store,con
     // why (optional): fixed diagnostic literal naming the failed check, never a value.
     auto fail=[&](const char* reason){if(why)*why=reason;return false;};
     const bool tile=side_loaded_tile_id(appId);
-    if(!catalog_app_id(appId)&&!tile)return fail("catalog-app");
+    const bool browser=is_browser_app_id(appId);
+    if(!catalog_app_id(appId)&&!tile&&!browser)return fail("catalog-app");
     if(store.empty()||store.size()>3||store.find_first_not_of("0123456789")!=std::string::npos)return fail("catalog-store");
     if(game!="0"&&game!="1")return fail("catalog-game");
     CatalogLaunch value;value.appId=appId;value.isGameApp=game=="1";
@@ -163,7 +172,9 @@ inline bool catalog_launch(const std::string& appId,const std::string& store,con
     // Store apps: https only. Tiles may also be file:/// pages or plain http (LAN by default, checked by the broker).
     const bool https=value.url.compare(0,8,"https://")==0;
     const bool tile_scheme=value.url.compare(0,8,"file:///")==0||value.url.compare(0,7,"http://")==0;
-    if((!https&&!(tile&&tile_scheme))||value.url.size()<=8)return fail("catalog-url-scheme");
+    if(browser){
+        if(value.url!="browser"||value.type!="hibrowser")return fail("catalog-browser-shell");
+    }else if((!https&&!(tile&&tile_scheme))||value.url.size()<=8)return fail("catalog-url-scheme");
     for(unsigned char c:value.url)if(c<=32||c==127)return fail("catalog-url-chars");
     out=std::move(value);return true;
 }
@@ -171,7 +182,7 @@ inline bool catalog_launch(const std::string& appId,const std::string& store,con
 // classes $e (Netflix), ze (YouTube/Kids/TV), Je (Prime) and ct (Freevee). Same
 // transport as the browser launch; only the payload differs. Refused natives:
 // Vudu 4 (url parser crashes on an empty url), Google Play Movies 188 (stock
-// sends no name: dead), TV Browser 16 / EPOS 190 / Yeelight 2359 (not on the
+// sends no name: dead), EPOS 190 / Yeelight 2359 (not on the
 // launcher bar path qualified here) and the it() system IDs (pages rendered by
 // hisenseUI itself, nothing to start without the stock UI).
 struct NativeFamily { const char* appId; const char* name; bool issuer; bool recordUrl; };
@@ -182,8 +193,16 @@ inline const NativeFamily* native_family(const std::string& id) {
     for(const auto& family:families)if(id==family.appId)return &family;
     return nullptr;
 }
-// IDs the launcher may start: catalog browser apps or a native family (not Plex 42).
-inline bool launch_app_id(const std::string& id){return catalog_app_id(id)||native_family(id)||side_loaded_tile_id(id);}
+// IDs the launcher may start: catalog browser apps, native families, side-loaded
+// tiles and the TV browser shell. Plex 42 has its own pinned route.
+inline bool launch_app_id(const std::string& id){return catalog_app_id(id)||native_family(id)||side_loaded_tile_id(id)||is_browser_app_id(id);}
+// Request-driven only. An app with a built-in keyboard need not send IME events.
+inline bool keyboard_app_id(const std::string& id){return launch_app_id(id)||id=="42";}
+inline bool keyboard_sender(const std::string& app,const std::string& sender){
+    const auto* family=native_family(app);
+    return keyboard_app_id(app)&&(sender=="browser"||sender==app||
+        (family&&sender==family->name)||(app=="42"&&sender=="plex"));
+}
 // Stock builder key order for a launcher-bar start (startMethod LAUNCHER_*, pid
 // 206). sendCMD appends reason 4 (natives never set it) and starttime. No option,
 // AppConfigs, resolution, isGameApp or ExitBy. YouTube 3 sends the fixed Cobalt
@@ -219,6 +238,13 @@ inline bool pair(const std::string& json,const std::string& key1,const std::stri
                  const std::string& key2,const std::string& value2) {
     std::map<std::string,std::string> fields;
     return alvidaa_model_record::decode(json,{key1,key2},fields)&&fields[key1]==value1&&fields[key2]==value2;
+}
+// Screen Sharing is a source path, not a physical input or catalogue app.
+inline const char* screen_share_id(){return "MIRACAST";}
+// Stock 537.js local-page start (he()) for the miracast source, then sdk.js::sendCMD.
+inline std::string screen_share_payload(uint64_t starttime) {
+    return "{\"name\":\"miracast\",\"id\":\"miracast\",\"pid\":\"206\",\"appType\":\"uiAppType\",\"url\":\"\",\"type\":\"\",\"reloadTV\":\"0\",\"reason\":4,\"starttime\":"+
+        std::to_string(starttime)+"}";
 }
 inline bool is_airplay_route(const std::string& id) { return id=="AirPlayBridge"; }
 inline bool valid_airplay_from(const std::string& from) {
