@@ -8,6 +8,7 @@
 #include "broker.hpp"
 #include "catalog.hpp"
 #include "hex_json.hpp"
+#include "gamepad.hpp"
 #include "launchers.hpp"
 #include "tvd_helper.hpp"
 #include "model_profile.hpp"
@@ -130,6 +131,7 @@ struct CliOptions {
     std::string gpu_swap_interval;
     std::string profile_path;
     std::string profile_id;
+    bool stock_browser_handoff = false;
     std::string profile_error;
     std::string ipc_queue;
     std::string model_rpc;
@@ -197,10 +199,60 @@ std::string discover_hotkey_config_path(const std::string& configured, const std
     return (configured == "auto") ? "" : configured;
 }
 
-// Wait while stock hisenseUI owns the TV during a temporary stock TV Settings
-// handoff. Never grabs /dev/input/event* (strictly read-only non-blocking
-// observer). Returns true to re-takeover Lane 4, false to exit cleanly.
-bool wait_for_stock_settings_return(const CliOptions& opt, std::string& trigger_out) {
+// After the normal restoration has proved stock ownership, start only the
+// fixed browser action. The child drops to the usual UI credentials and never
+// registers as launcher or acquires graphics while stock HisenseUI is active.
+pid_t start_stock_browser(const CliOptions& opt, const RestoreResult& restored, int& log_fd) {
+    BrowserApps apps(opt.app_paths);
+    ResolvedApp fields;
+    const auto stock = scan_processes_by_exes(opt.guard.proc_root, opt.guard.effective_stock_ui_exes());
+    if (!opt.stock_browser_handoff || opt.guard.restore_reboot || !restored.ok ||
+        !apps.check_browser_firmware() || !apps.launch_fields(apps.resolve("16"), fields) ||
+        !fields.is_browser_shell || stock.size() != 1 || stock[0].pid != restored.stock_pid ||
+        !stock[0].all_uids_equal(opt.guard.ui_uid) ||
+        (opt.guard.check_memory_floor && read_mem_available_kib(opt.guard.meminfo_path) < opt.guard.runtime_mem_kib)) {
+        emit_stage("stock-browser-launch-refused");
+        return -1;
+    }
+    int channel[2];
+    if (!make_pipe_cloexec(channel)) return -1;
+    if (!set_nonblock(channel[0])) { close(channel[0]); close(channel[1]); return -1; }
+    pid_t pid = fork();
+    if (pid != 0) {
+        close(channel[1]);
+        if (pid < 0) { close(channel[0]); return -1; }
+        log_fd = channel[0];
+        return pid;
+    }
+    close(channel[0]);
+    if (dup2(channel[1], 3) < 0) _exit(125);
+    if (fcntl(3, F_SETFD, 0) < 0) _exit(125);
+    if (channel[1] != 3) close(channel[1]);
+    long max_fd = sysconf(_SC_OPEN_MAX);
+    if (max_fd <= 0 || max_fd > 4096) max_fd = 1024;
+    for (int fd = 4; fd < max_fd; ++fd) close(fd);
+    std::string idle;
+    for (const auto& status : opt.resident_idle_status) {
+        if (!idle.empty()) idle += ',';
+        idle += status;
+    }
+    std::vector<std::string> env = {
+        "PATH=/usr/local/bin:/usr/sbin:/usr/bin:/basic/bin:/sbin:/bin",
+        "LD_LIBRARY_PATH=" + (opt.ld_library_path.empty() ? std::string("/lib:/usr/local/lib:/basic/lib:/vendor/lib/directfb:/mslib:/vendor/lib") : opt.ld_library_path),
+        "DB_HOME=/var/tvservice", "ALVIDAA_IPC_QUEUE=" + opt.ipc_queue,
+        "ALVIDAA_MODEL_RPC=" + opt.model_rpc, "ALVIDAA_RESIDENT_IDLE=" + idle
+    };
+    std::vector<char*> envp;
+    for (auto& item : env) envp.push_back(&item[0]);
+    envp.push_back(nullptr);
+    char* const argv[] = {const_cast<char*>(opt.ui_binary.c_str()), const_cast<char*>("--replacement-stock-browser"), nullptr};
+    execve(opt.ui_binary.c_str(), argv, envp.data());
+    _exit(127);
+}
+
+// Wait while stock HisenseUI owns the TV, observing input read-only without
+// grabbing devices. Returns true to re-takeover, false to exit cleanly.
+bool wait_for_stock_settings_return(const CliOptions& opt, std::string& trigger_out, pid_t browser_child = -1, int browser_log = -1) {
     const std::string ret_file = opt.return_file.empty()
         ? (opt.guard.runtime_dir + "/return-from-stock")
         : opt.return_file;
@@ -219,15 +271,49 @@ bool wait_for_stock_settings_return(const CliOptions& opt, std::string& trigger_
         }
     }
 
+    std::string browser_pending;
+    auto drain_browser_log = [&]() {
+        if(browser_log<0)return;
+        char buffer[4096];ssize_t n;
+        while((n=read(browser_log,buffer,sizeof(buffer)))>0){
+            browser_pending.append(buffer,size_t(n));
+            size_t newline;
+            while((newline=browser_pending.find('\n'))!=std::string::npos){
+                picojson::value value;
+                if(parse_json(browser_pending.substr(0,newline),value)&&value.is<picojson::object>())
+                    emit_json(value.get<picojson::object>());
+                browser_pending.erase(0,newline+1);
+            }
+            if(browser_pending.size()>16384)browser_pending.clear();
+        }
+    };
     auto close_ev = [&]() {
         for (size_t i = 0; i < ev_fds.size(); ++i) {
             if (ev_fds[i] >= 0) close(ev_fds[i]);
         }
         ev_fds.clear();
+        if (browser_child > 0) {
+            kill(browser_child, SIGTERM);
+            for (int i=0; i<20; ++i) {
+                if (waitpid(browser_child, nullptr, WNOHANG) == browser_child) { browser_child=-1; break; }
+                sleep_ms(50);
+            }
+            if (browser_child > 0) { kill(browser_child, SIGKILL); waitpid(browser_child,nullptr,0); }
+        }
+        drain_browser_log();
+        if(browser_log>=0)close(browser_log);
     };
 
     const uint64_t started_ms = monotonic_ms();
     while (true) {
+        drain_browser_log();
+        if (browser_child > 0) {
+            int status=0;
+            if (waitpid(browser_child,&status,WNOHANG)==browser_child) {
+                emit_stage(WIFEXITED(status)&&WEXITSTATUS(status)==0?"stock-browser-active":"stock-browser-launch-failed");
+                browser_child=-1;
+            }
+        }
         if (g_stop_signal != 0) {
             trigger_out = "stop-signal";
             close_ev();
@@ -354,6 +440,7 @@ bool parse_args(int argc, char** argv, CliOptions& opt) {
         apply_model_profile(prof, opt.guard, opt.app_paths, opt.catalog_paths);
         opt.profile_path = pre_profile;
         opt.profile_id = prof.id;
+        opt.stock_browser_handoff = prof.stock_browser_handoff;
         opt.ipc_queue = prof.ipc_queue;
         opt.model_rpc = prof.model_rpc;
         opt.proc_name = prof.proc_name;
@@ -1173,6 +1260,7 @@ int run_supervisor(const CliOptions& opt) {
         failure_reason.clear();
         frame_ms = 0;
         bool stock_settings_handoff = false;
+        bool stock_browser_requested = false;
         pid_t ui_pid = -1;
         int fd1_r = -1, fd2_r = -1, fd3_r = -1, fd4_w = -1, fd6_w = -1, fd8_r = -1;
 
@@ -1564,6 +1652,9 @@ int run_supervisor(const CliOptions& opt) {
             for (int fd = 11; fd < static_cast<int>(max_fd); ++fd) close(fd);
 
             std::vector<std::string> env_strs = build_common_env();
+            if (opt.stock_browser_handoff && !opt.guard.restore_reboot) {
+                env_strs.push_back("ALVIDAA_STOCK_BROWSER=1");
+            }
             std::vector<char*> envp;
             for (size_t i = 0; i < env_strs.size(); ++i) envp.push_back(const_cast<char*>(env_strs[i].c_str()));
             envp.push_back(nullptr);
@@ -1611,6 +1702,7 @@ int run_supervisor(const CliOptions& opt) {
         bool registered = false;
         bool first_frame = false;
         bool native_drawing = false;
+        GamepadNavigation gamepads;
         bool child_exited = is_failure;
         bool swap_requested = false;
         std::string swap_target_id;
@@ -2196,9 +2288,10 @@ int run_supervisor(const CliOptions& opt) {
                         }
                         if (line.size() <= 16384 && parse_json(line, ev) && ev.is<picojson::object>() &&
                             json_string(ev.get<picojson::object>(), "stage", stg) &&
-                            stg == "stock-settings-request" && ready && native_drawing) {
+                            (stg == "stock-settings-request" || (stg == "stock-browser-request" && opt.stock_browser_handoff && !opt.guard.restore_reboot)) && ready && native_drawing) {
                             stock_settings_handoff = true;
-                            emit_stage("stock-settings-handoff");
+                            stock_browser_requested = stg == "stock-browser-request";
+                            emit_stage(stock_browser_requested?"stock-browser-handoff":"stock-settings-handoff");
                             break;
                         }
                         if (line.size() <= 16384 && parse_json(line, ev) && ev.is<picojson::object>() &&
@@ -2302,6 +2395,14 @@ int run_supervisor(const CliOptions& opt) {
                 }
                 next_catalog_ms = now + opt.guard.catalog_refresh_ms;
             }
+
+            gamepads.tick(now, !opt.trial_deadline_ms && ready && first_frame && native_drawing &&
+                          !broker.is_native() && !native_runner.is_active(),
+                [&](const char* key) {
+                    if (write_all_best_effort(fd6_w, std::string("gamepad-key ") + key + "\n"))
+                        emit_stage("gamepad-key", key);
+                },
+                [&](const std::string& path) { emit_stage("gamepad-connected", path); });
 
             std::vector<struct pollfd> pfds;
             int idx1 = -1, idx2 = -1, idx3 = -1, idx8 = -1;
@@ -2421,10 +2522,11 @@ int run_supervisor(const CliOptions& opt) {
                             native_drawing = ready && registered;
                         } else if (stage == "graphics-released" || stage == "shutdown-starting") {
                             native_drawing = false;
-                        } else if (stage == "stock-settings-request") {
+                        } else if (stage == "stock-settings-request" || (stage == "stock-browser-request" && opt.stock_browser_handoff && !opt.guard.restore_reboot)) {
                             if (ready && native_drawing) {
                                 stock_settings_handoff = true;
-                                emit_stage("stock-settings-handoff");
+                                stock_browser_requested = stage == "stock-browser-request";
+                                emit_stage(stock_browser_requested?"stock-browser-handoff":"stock-settings-handoff");
                                 break;
                             }
                         } else if (stage == "launcher-swap-request") {
@@ -2537,6 +2639,10 @@ int run_supervisor(const CliOptions& opt) {
                             }
                         } else if ((stage == "focus-gained" || stage == "focus-lost" ||
                                     stage == "ui-ready-notified" ||
+                                    stage == "browser-ime-request" || stage == "browser-back-observed" ||
+                                    stage == "browser-ime-grabs" || stage == "browser-ime-input" ||
+                                    stage == "browser-ime-focus-lost" || stage == "browser-ime-send-failed" ||
+                                    stage == "browser-ime-close" || stage == "browser-ime-cancel" ||
                                     stage.compare(0, 4, "str-") == 0 ||
                                     stage.compare(0, 8, "airplay-") == 0) &&
                                    stage.size() <= 48 && ui_lifecycle_logs < kMaxUiLifecycleLogs) {
@@ -2712,8 +2818,16 @@ int run_supervisor(const CliOptions& opt) {
         }
     }
 
-    // Always restore stock hisenseUI cleanly.
-    restored = restore_stock_gui(opt.guard, plan);
+    // This opt-in, voluntary browser handoff needs stock HisenseUI for its
+    // keyboard. Give automatic respawn a brief chance before explicitly
+    // starting it; the usual longer recovery wait remains for failures.
+    GuardConfig restore_guard = opt.guard;
+    if (stock_browser_requested && stock_settings_handoff && !is_failure &&
+        opt.stock_browser_handoff && !opt.guard.restore_reboot) {
+        restore_guard.stock_wait_before_explicit_ms =
+            std::min<uint64_t>(restore_guard.stock_wait_before_explicit_ms, 2000);
+    }
+    restored = restore_stock_gui(restore_guard, plan);
     if (ui_pid > 0) {
         int st = 0;
         waitpid(ui_pid, &st, WNOHANG);
@@ -2738,7 +2852,10 @@ int run_supervisor(const CliOptions& opt) {
         emit_json(active_ev);
 
         std::string trigger;
-        bool should_return = wait_for_stock_settings_return(opt, trigger);
+        int browser_log=-1;
+        pid_t browser_child=stock_browser_requested?start_stock_browser(opt,restored,browser_log):-1;
+        if(stock_browser_requested&&browser_child<0)emit_stage("stock-browser-launch-failed");
+        bool should_return = wait_for_stock_settings_return(opt, trigger, browser_child, browser_log);
         if (!should_return) {
             failure_reason = "stop-during-stock-settings";
             break;

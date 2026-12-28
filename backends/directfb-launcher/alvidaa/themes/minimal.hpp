@@ -18,11 +18,11 @@ inline void drawHome(Canvas& c, const View& v) {
   for (const InputView& in : inputs)
     if (in.connected && !v.snapshot) ++liveCount;
 
-  // Flat-dark top bar
-  c.rect(80, 62, 10, 10, liveCount > 0 ? 0xff34d399 : 0xff525866, 5);
-  c.text("ALVIDAA", 102, 54, 300, 20, 0xff8b92a0, 600);
-  c.text(v.timeText, 1320, 44, 520, 52, 0xfff3f4f6, 400, 2);
-  c.text(v.dateText, 1320, 104, 520, 16, 0xff7b8290, 500, 2);
+  // Flat-dark top bar — clock on the left, clear of the right-side widgets
+  c.text(v.timeText, 80, 40, 520, 52, 0xfff3f4f6, 400);
+  c.text(v.dateText, 82, 100, 440, 16, 0xff7b8290, 500);
+  c.rect(1104, 62, 10, 10, liveCount > 0 ? 0xff34d399 : 0xff525866, 5);
+  c.text("ALVIDAA", 1126, 54, 300, 20, 0xff8b92a0, 600);
   c.rect(80, 148, 1760, 1, 0xff1e222b);
 
   // Section 1: Inputs (flat matte tiles)

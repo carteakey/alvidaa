@@ -18,11 +18,16 @@ struct Hooks {
     bool settingsTrial=false;
     // Journey trial: the normal production UI plus Shell::appTrial.
     bool journeyTrial=false;
+    bool guardBootApp=false;
+    std::string bootIdentity;
     void *context=nullptr;
     // Data cannot grant authority. The integration checks ownership and policy.
     bool (*action)(void *,Action,const std::string &,bool physical)=nullptr;
     void (*announce)(void *,const std::string &)=nullptr;
     bool (*setting)(void *,unsigned,int &,int &,int &)=nullptr;
+    // A volume or mute step settled. True when the integration shows its own
+    // slider, which replaces the text toast.
+    bool (*volume)(void *,int level,bool muted)=nullptr;
 };
 class Shell {
 public:

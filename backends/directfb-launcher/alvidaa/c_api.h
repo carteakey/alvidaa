@@ -10,8 +10,12 @@ typedef int (*alvidaa_action)(void *,int,const char *,int);
 typedef void (*alvidaa_announce)(void *,const char *);
 typedef int (*alvidaa_setting_reader)(void *,unsigned,int *,int *,int *);
 void alvidaa_ui_set_settings_reader(struct alvidaa_ui *,alvidaa_setting_reader);
+typedef int (*alvidaa_volume)(void *,int level,int muted);
+// Called when a volume or mute step settles; nonzero replaces the text toast.
+void alvidaa_ui_set_volume(struct alvidaa_ui *,alvidaa_volume);
 void alvidaa_ui_set_announce(struct alvidaa_ui *,alvidaa_announce);
 struct alvidaa_ui *alvidaa_ui_open(int assets,int state,alvidaa_action,void *context);
+struct alvidaa_ui *alvidaa_ui_open_boot(int assets,int state,alvidaa_action,void *context);
 struct alvidaa_ui *alvidaa_ui_open_navigation(int assets,int state);
 struct alvidaa_ui *alvidaa_ui_open_plex_trial(int assets,int state,alvidaa_action,void *context);
 // The same finite trial for any catalog app tile; app "42" is the Plex trial.

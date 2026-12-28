@@ -1,4 +1,5 @@
 """Executable host-only navigation regressions; never loads vendor libraries."""
+import re
 import json
 import subprocess
 import tempfile
@@ -118,7 +119,12 @@ class NativeNavigationTests(unittest.TestCase):
     def test_production_has_no_legacy_scalar_write_bypass(self):
         source = (HERE / 'native_replacement.cpp').read_text()
         action = source.split('static int native_action(', 1)[1].split('\n}\n', 1)[0]
-        self.assertNotIn('adjust_setting(', source)
+        self.assertNotIn('adjust_setting(', action)
+        # Volume and mute keys while the launcher UI is suspended (an app or a
+        # screen share) cannot use its settings adapter. Nothing else may bypass it.
+        self.assertEqual(source.count('adjust_setting('), 2)
+        self.assertEqual(len(re.findall(
+            r'adjust_setting\((?:hk\.)?kind==(?:native_hotkeys::)?Kind::Mute\?1:0,', source)), 2)
         self.assertIn('if(kind!=0||!native_gesture||', action)
 
     def test_exact_sequence(self):

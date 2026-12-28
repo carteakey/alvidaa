@@ -5,6 +5,11 @@
 namespace native_settings {
 struct InputSource {std::string id,label;bool operator==(const InputSource& b)const{return id==b.id&&label==b.label;}};
 struct BluetoothDevice {std::string address,label;int profile=0,state=0;bool operator==(const BluetoothDevice& b)const{return address==b.address&&label==b.label&&profile==b.profile&&state==b.state;}};
+// VIDAA SDK Bluetooth device profiles. The bundled remote has its own profile.
+inline bool manageableBluetoothProfile(int profile){return (profile>=1&&profile<=5)||profile==7;}
+inline const char* bluetoothProfileName(int profile){
+ switch(profile){case 1:return "Keyboard";case 2:return "Mouse";case 3:return "Keyboard / mouse";case 4:return "Headphones";case 5:return "Speaker";case 6:return "TV remote";case 7:return "Game controller";default:return "Bluetooth device";}
+}
 enum class BroadcastStandard { Unknown, DVB, ATSC, ISDB };
 enum class ChannelAttribute { Lock, Skip, Favourite };
 struct BroadcastChannel {

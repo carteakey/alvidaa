@@ -146,6 +146,15 @@ class NativeModelService {
     std::function<void(unsigned,const std::string&,const std::string&)> exit_profile_;
     struct AirPlayLaunch { bool active=false; std::string from,sessionid; };
     AirPlayLaunch airplay_;
+    void* share_stop_=nullptr;uint64_t share_timestamp_=0;
+    static const char* share_stop_key(){return "kilby.sl2.action.miracast.stop";}
+    static bool share_source(const std::string& current) {
+        return current.find("\"sourceName\":\"miracast\"")!=std::string::npos;
+    }
+    static uint64_t wall_ms() {
+        timespec t={};if(clock_gettime(CLOCK_REALTIME,&t))return 0;
+        return uint64_t(t.tv_sec)*1000+uint64_t(t.tv_nsec)/1000000;
+    }
     static const char* current_key(){return "kilby.sl2.str.source.app.current";}
     static const char* status_key(){return "kilby.sl2.str.source.app.status";}
     static const char* action_key(){return "kilby.sl2.action.source.switch";}
@@ -206,6 +215,7 @@ public:
         std::lock_guard<std::recursive_mutex> rpc_lock(rpc_mutex_);
         borrowed_root_->revoke(); // Drain/retire borrowers before destroying the sole root.
         if(!root_)return;
+        if(share_stop_)symbols_.disconnect_observer(root_,share_stop_key(),&action_observer_.dual.lo,&action_observer_.dual.ki,share_stop_);
         if(action_)symbols_.disconnect_observer(root_,action_key(),&action_observer_.dual.lo,&action_observer_.dual.ki,action_);
         if(status_)symbols_.disconnect_observer(root_,status_key(),&status_observer_.dual.lo,&status_observer_.dual.ki,status_);
         if(current_)symbols_.disconnect_observer(root_,current_key(),&current_observer_.dual.lo,&current_observer_.dual.ki,current_);
@@ -261,6 +271,14 @@ public:
         std::lock_guard<std::mutex> lock(mutex_);return route_fields(true);
     }
     bool healthy(){std::lock_guard<std::mutex> lock(mutex_);return root_&&current_&&status_&&action_&&!invalid_;}
+    // Used by the one-shot stock browser launcher after HisenseUI has resumed.
+    bool stock_browser_started(uint64_t timestamp) {
+        std::lock_guard<std::recursive_mutex> rpc_lock(rpc_mutex_);
+        if(!healthy())return false;
+        std::string current,status;get_(current_,current);get_(status_,status);
+        return native_browser::pair(current,"sessionId",std::to_string(timestamp),"sourceName","browser")&&
+            native_browser::pair(status,"appId","16","appStatus","started");
+    }
     // P1015 SDK source vectors, verified by the bounded read-only device query.
     // This supplies display metadata only; callers still need fresh action policy.
     bool source_inputs(std::string& json) {
@@ -304,7 +322,58 @@ public:
             if(i)out+=',';
             out+="{\"id\":"+quote(id)+",\"name\":"+quote(name)+",\"deviceName\":"+quote(device)+",\"connected\":"+(inputs[i+1]=="2"?"true":"false")+",\"locked\":"+(locked?"true":"false")+"}";
         }
+        // Offered only where the firmware exposes the Miracast receiver, so
+        // other models keep their current input list.
+        if(type_(root_,"kilby.sl2.i32.miracast.status")==1&&type_(root_,share_stop_key())==5){
+            if(!inputs.empty())out+=',';
+            out+="{\"id\":"+quote(native_browser::screen_share_id())+",\"name\":\"Screen Sharing\",\"deviceName\":\"\",\"connected\":false,\"locked\":false}";
+        }
         out+=']';if(!healthy())return false;json=std::move(out);return true;
+    }
+    // Screen Sharing (Miracast). The receiver lives in tvmain; the UI only starts
+    // the source, reveals the video plane and stops it. Wi-Fi is down meanwhile.
+    bool share_active() {
+        std::lock_guard<std::recursive_mutex> rpc_lock(rpc_mutex_);
+        if(!healthy())return false;
+        std::string current;get_(current_,current);return share_source(current);
+    }
+    int share_status() {
+        std::lock_guard<std::recursive_mutex> rpc_lock(rpc_mutex_);
+        int value=-1;return healthy()&&integer("kilby.sl2.i32.miracast.status",value)?value:-1;
+    }
+    bool share_start(std::string& input) {
+        std::lock_guard<std::recursive_mutex> rpc_lock(rpc_mutex_);
+        if(!policy())return refuse("share","policy",0);
+        if(idle_apps_&&!idle_apps_())return refuse("share","idle-apps",0);
+        std::string last;
+        if(!source_profile(last,input)||!native_source::physical(input))return refuse("share","input",0);
+        std::string current;get_(current_,current);
+        if(current.find("\"sourceName\":\"None\"")==std::string::npos)return refuse("share","source-busy",0);
+        // Never start what cannot be stopped.
+        if(!share_stop_&&!attach(share_stop_key(),5,&action_observer_.dual.lo,&action_observer_.dual.ki,share_stop_))return refuse("share","stop-action",0);
+        timespec up={};const uint64_t now=wall_ms();
+        if(!now||clock_gettime(CLOCK_BOOTTIME,&up))return refuse("share","clock",0);
+        share_timestamp_=now;unsigned request=0;
+        symbols_.invoke_action(action_,request,{{0,std::to_string(now)},{1,"4"},
+            {2,native_browser::screen_share_payload(uint64_t(up.tv_sec)*1000+uint64_t(up.tv_nsec)/1000000)}});
+        return true;
+    }
+    bool share_stop() {
+        std::lock_guard<std::recursive_mutex> rpc_lock(rpc_mutex_);
+        if(!healthy())return false;
+        if(!share_stop_&&!attach(share_stop_key(),5,&action_observer_.dual.lo,&action_observer_.dual.ki,share_stop_))return false;
+        unsigned request=0;symbols_.invoke_action(share_stop_,request,{{0,"3"}});return true;
+    }
+    // No policy() here: the network is still down just after a stop.
+    bool share_restore(const std::string& input) {
+        std::lock_guard<std::recursive_mutex> rpc_lock(rpc_mutex_);
+        std::string target=input,last;
+        if(!healthy()||(target.empty()&&!source_profile(last,target))||!native_source::physical(target))return false;
+        uint64_t now=wall_ms();if(now<=share_timestamp_)now=share_timestamp_+1;
+        share_timestamp_=now;unsigned request=0;
+        symbols_.invoke_action(action_,request,{{0,std::to_string(now)},{1,"9"},{2,target},{3,"1"},
+            {4,"{\"ExitBy\":\"exitKey\",\"startAppFrom\":\"201\"}"}});
+        return true;
     }
     // Read-only signal check for an active physical input. Matches stock
     // sdk.js::ja() (status == "2" in source.input.name) and also honors
@@ -430,6 +499,21 @@ public:
         }
         if(changed_mask)*changed_mask=changed;
         return ok&&healthy();
+    }
+    // Stock HisenseUI sets this while one of its overlays needs the remote, and
+    // clears it again for a full-screen app. Returns the previous value, or -1.
+    int set_overlay_visible(int value) {
+        std::lock_guard<std::recursive_mutex> rpc_lock(rpc_mutex_);
+        const char* key="kilby.sl2.messages.ui.visible";
+        if(!healthy()||!symbols_.set_int||type_(root_,key)!=1)return -1;
+        void* access=nullptr;
+        if(!attach_none(key,1,access))return -1;
+        const int previous=integer_(access);
+        // A leftover 1 would make the write a no-op. Produce a real transition.
+        bool ok=!(value && previous) || symbols_.set_int(access,0)==0;
+        ok=symbols_.set_int(access,value)==0 && ok;
+        disconnect_none(key,access);
+        return ok && previous>=0?previous:-1;
     }
     bool policy() {
         std::lock_guard<std::recursive_mutex> rpc_lock(rpc_mutex_);

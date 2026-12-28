@@ -19,17 +19,17 @@ inline void drawHome(Canvas& c, const View& v) {
   for (const InputView& in : inputs)
     if (in.connected && !v.snapshot) ++liveCount;
 
-  // Top-left status pill
-  c.rect(96, 52, 310, 44, 0x8c121722, 22);
-  c.rect(116, 69, 10, 10, liveCount > 0 ? 0xff34d399 : 0xff64748b, 5);
+  // Top-left date & clock (kept clear of the right-side weather widget)
+  c.text(v.timeText, 96, 44, 440, 62, 0xfff8fafc, 300);
+  c.text(v.dateText, 98, 120, 440, 18, 0xff94a3b8, 600);
+
+  // Status pill, under the clock
+  c.rect(96, 152, 310, 44, 0x8c121722, 22);
+  c.rect(116, 169, 10, 10, liveCount > 0 ? 0xff34d399 : 0xff64748b, 5);
   std::string pill = liveCount > 0
       ? (std::to_string(liveCount) + " LIVE  ·  " + std::to_string(v.appsCount) + " APPS")
       : (std::to_string(v.appsCount) + " APPS  ·  " + std::to_string(inputs.size()) + " INPUTS");
-  c.text(pill, 136, 61, 254, 18, 0xffcbd5e1, 600);
-
-  // Top-right tvOS date & clock
-  c.text(v.dateText, 1200, 52, 624, 18, 0xff94a3b8, 600, 2);
-  c.text(v.timeText, 1200, 78, 624, 62, 0xfff8fafc, 300, 2);
+  c.text(pill, 136, 161, 254, 18, 0xffcbd5e1, 600);
 
   // Hero for whichever band has focus
   int scCount = static_cast<int>(shortcuts.size());

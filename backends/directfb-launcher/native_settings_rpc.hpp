@@ -3,6 +3,10 @@
 #include "native_model_service.hpp"
 #include "native_settings_contracts.hpp"
 #include "native_settings_capabilities.hpp"
+#ifndef PICOJSON_USE_LOCALE
+#define PICOJSON_USE_LOCALE 0
+#endif
+#include "alvidaa/vendor/picojson.h"
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
@@ -625,6 +629,7 @@ public:
             std::string status=label?std::string(label):("Status "+std::to_string(out.value));
             int mode=0;
             if(number("kilby.sl2.i32.network.enum.networking",mode)){
+                out.networkMode=mode;
                 if(mode==1)status="Ethernet: "+status;
                 else if(mode==2){
                     std::string ssid;
@@ -672,7 +677,25 @@ public:
             out.value=status;
             out.display=status==0?"On":status==1?"Off":status==2?"Starting":"Not ready";
             std::vector<std::string> raw;
-            if(!strings("kilby.sl2.vstr.bluetooth.device.list",raw,512,160)||raw.size()%4)return false;
+            if(!strings("kilby.sl2.vstr.bluetooth.device.list",raw,512,65536))return false;
+            // The stock SDK accepts either a flat four-field vector or a
+            // single JSON array containing named device records.
+            if(raw.size()==1){
+                picojson::value parsed;
+                if(!picojson::parse(parsed,raw.front()).empty()||!parsed.is<picojson::array>())return false;
+                const auto& records=parsed.get<picojson::array>();
+                if(records.size()>128)return false;
+                raw.clear();
+                for(const auto& record:records){
+                    if(!record.is<picojson::object>())return false;
+                    const auto& name=record.get("deviceName");const auto& address=record.get("deviceAddr");
+                    const auto& profile=record.get("deviceType");const auto& state=record.get("deviceStatus");
+                    if(!name.is<std::string>()||!address.is<std::string>()||
+                       !(profile.is<std::string>()||profile.is<double>())||!(state.is<std::string>()||state.is<double>()))continue;
+                    raw.insert(raw.end(),{name.get<std::string>(),address.get<std::string>(),profile.to_str(),state.to_str()});
+                }
+            }
+            if(raw.size()%4)return false;
             for(size_t i=0;i+3<raw.size();i+=4){
                 const std::string& label=raw[i];const std::string& addr=raw[i+1];
                 int profile=-1,state=-1;

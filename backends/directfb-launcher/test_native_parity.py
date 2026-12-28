@@ -11,6 +11,8 @@ HERE = Path(__file__).resolve().parent
 HARNESS = r'''
 #define FMTV_HOST_PBUFFER
 #include "alvidaa/shell.hpp"
+#include "alvidaa/bluetooth_status.hpp"
+#include <sstream>
 #include "alvidaa/vendor/picojson.h"
 #include <cassert>
 #include <cstdint>
@@ -185,7 +187,7 @@ int main(int argc, char** argv) {
             tap(ui, Down, now);
             tap(ui, Right, now); tap(ui, Right, now); tap(ui, Right, now);
             tap(ui, Select, now);
-            // Rows without only-list: 0=auto, 1=apps, 2=inputs, 3=idle, 4=clock, 5=wallpaper, 6=boot_input, 7=recent, 8=groups.
+            // Rows without only-list: 0=auto, 1=apps, 2=inputs, 3=idle, 4=clock, 5=wallpaper, 6=boot_input, 7=boot_app, 8=recent, 9=groups.
             tap(ui, Down, now); tap(ui, Down, now); tap(ui, Down, now); tap(ui, Down, now);
             assert(spoken == "Clock format 24-hour");
 
@@ -299,6 +301,24 @@ int main(int argc, char** argv) {
         assert(std::make_pair(g_texts[0].x, g_texts[0].y) == origin);
 
         close(afd); close(sfd);
+    }
+
+    {
+        const std::string dir=state_root+"/wallpaper_day_night";
+        assert(mkdir(dir.c_str(),0700)==0);
+        const int afd=open(assets_dir.c_str(),O_RDONLY|O_DIRECTORY);
+        const int sfd=open(dir.c_str(),O_RDONLY|O_DIRECTORY);
+        std::ofstream(assets_dir+"/wallpaper_fjord_day.rgba") << "test-day-texture";
+        Shell ui(afd,sfd);
+        const int64_t midnight=1796256000000LL; // 2026-12-03 00:00 UTC
+        ui.resume(1000,midnight+6*3600000);
+        assert(ui.render()&&has_image("wallpaper_fjord"));
+        assert(ui.tick(2000,midnight+7*3600000));
+        assert(ui.render()&&has_image("wallpaper_fjord_day"));
+        assert(ui.tick(3000,midnight+19*3600000));
+        assert(ui.render()&&has_image("wallpaper_fjord"));
+        unlink((assets_dir+"/wallpaper_fjord_day.rgba").c_str());
+        close(afd);close(sfd);
     }
 
     // 4. Curated gallery backdrops (Nordic Fjord -> Obsidian Waves -> Minimal Dark) + validation.
@@ -812,13 +832,30 @@ int main(int argc, char** argv) {
             "{\"apps\":[{\"id\":\"42\",\"name\":\"Plex\",\"launchable\":true}],"
             "\"inputs\":[{\"id\":\"HDMI1\",\"name\":\"HDMI 1\",\"connected\":true}]}";
         assert(ui.catalog(cat_none));
-        // Open Home settings and verify no Sideloaded apps row when no native_* apps exist.
+        // Open Home settings; weather is opt-in and Sideloaded apps is absent.
         tap(ui, Down, now); tap(ui, Right, now); tap(ui, Right, now); tap(ui, Select, now);
-        for (int i = 0; i < 8; ++i) tap(ui, Down, now);
-        assert(ctx.spoken == "App groups 0");
+        for (int i = 0; i < 20; ++i) tap(ui, Down, now);
+        assert(ctx.spoken == "Weather forecast Off");
+        tap(ui, Select, now);
+        assert(read_prefs(sdir).get("alvidaa_show_weather").get<bool>());
         tap(ui, Down, now);
-        assert(ctx.spoken == "Launcher theme Alvidaa Classic");
-        tap(ui, Up, now);
+        assert(ctx.spoken == "Weather server Internet (automatic)");
+        tap(ui, Select, now);
+        int keyboardIndex = 0;
+        for (char ch : std::string("10.0.0.1:1")) {
+            int target = ch == '.' ? 10 : ch == ':' ? 11 : ch - '0';
+            while (keyboardIndex != target) {
+                tap(ui, keyboardIndex < target ? Right : Left, now);
+                keyboardIndex += keyboardIndex < target ? 1 : -1;
+            }
+            tap(ui, Select, now);
+        }
+        while (keyboardIndex < 14) { tap(ui, Right, now); ++keyboardIndex; }
+        tap(ui, Select, now);
+        assert(read_prefs(sdir).get("alvidaa_weather_server").get<std::string>() == "10.0.0.1:1");
+        tap(ui, Up, now); tap(ui, Select, now);
+        assert(!read_prefs(sdir).get("alvidaa_show_weather").get<bool>());
+        for (int i = 0; i < 4; ++i) tap(ui, Up, now);
         assert(ctx.spoken == "App groups 0");
 
         // Reload catalog with two native_* apps -> Sideloaded apps row appears right after App groups.
@@ -926,6 +963,93 @@ int main(int argc, char** argv) {
         assert(ui.status().find("\"page\":3") != std::string::npos);
 
         close(afd); close(sfd);
+    }
+
+    // Default boot app: selection, power-on and STR wake, cancel and missing app.
+    {
+        const std::string sdir = state_root + "/boot-app";
+        assert(mkdir(sdir.c_str(), 0700) == 0);
+        std::ofstream(sdir + "/alvidaa-prefs.json") << R"({"alvidaa_boot_input":"HDMI1"})";
+        assert(chmod((sdir + "/alvidaa-prefs.json").c_str(), 0600) == 0);
+        int afd = open(assets_dir.c_str(), O_RDONLY | O_DIRECTORY);
+        int sfd = open(sdir.c_str(), O_RDONLY | O_DIRECTORY);
+        struct Ctx { int launches=0, switches=0; std::string app, spoken; Shell* ui=nullptr; } ctx;
+        Hooks hooks;
+        hooks.context = &ctx;
+        hooks.guardBootApp=true;
+        hooks.bootIdentity="test-boot";
+        hooks.announce = [](void* p, const std::string& text) { static_cast<Ctx*>(p)->spoken=text; };
+        hooks.action = [](void* p, Action what, const std::string& id, bool physical) {
+            auto& c=*static_cast<Ctx*>(p);
+            if(what==Launch){assert(!physical);++c.launches;c.app=id;if(c.ui)assert(c.ui->suspend());return true;}
+            if(what==Input){++c.switches;return true;}
+            return false;
+        };
+        const char* catalog=R"({"apps":[{"id":"z","name":"Zulu","launchable":true},{"id":"a","name":"Alpha","launchable":true},{"id":"blocked","name":"Blocked"},{"id":"locked","name":"Locked","locked":true,"launchable":true}],"inputs":[{"id":"HDMI1","name":"HDMI 1","connected":true}]})";
+        uint64_t now=1000;
+        const int64_t wall=1796216700000LL;
+        {
+            Shell ui(afd,sfd,hooks);
+            ui.resume(now,wall);
+            assert(ui.catalog(catalog));
+            tap(ui,Home,now); // cancel existing boot input
+            tap(ui,Down,now);tap(ui,Right,now);tap(ui,Right,now);tap(ui,Select,now);
+            for(int i=0;i<7;++i)tap(ui,Down,now);
+            assert(ctx.spoken=="Default boot app Off");
+            tap(ui,Select,now);
+            assert(ctx.spoken=="Default boot app Alpha");
+            assert(read_prefs(sdir).get("alvidaa_boot_app").get<std::string>()=="a");
+            tap(ui,Right,now);
+            assert(ctx.spoken=="Default boot app Zulu");
+            tap(ui,Left,now);
+            assert(ctx.spoken=="Default boot app Alpha");
+        }
+        {
+            Shell ui(afd,sfd,hooks);
+            ctx.ui=&ui;
+            now=10000;
+            ui.resume(now,wall);
+            assert(ui.catalog(R"({"apps":[],"inputs":[]})"));
+            assert(ui.catalog(catalog));
+            ui.tick(now+2999,wall+2999);
+            assert(ctx.launches==0&&ctx.switches==0);
+            assert(!ui.tick(now+3000,wall+3000));
+            assert(ctx.launches==1&&ctx.app=="a"&&ctx.switches==0);
+            now+=4000;
+            ui.resume(now,wall);
+            assert(ui.catalog(catalog));
+            ui.tick(now+5000,wall);
+            assert(ctx.launches==1);
+            now+=6000;
+            ui.onStrResume(now);
+            assert(!ui.tick(now+3000,wall));
+            assert(ctx.launches==2);
+            now+=4000;
+            ui.resume(now,wall);
+            ui.onStrResume(now);
+            tap(ui,Down,now);
+            ui.tick(now+5000,wall);
+            assert(ctx.launches==2);
+            ctx.ui=nullptr;
+        }
+        {
+            Shell ui(afd,sfd,hooks);
+            now=50000;
+            ui.resume(now,wall);
+            assert(ui.catalog(R"({"apps":[],"inputs":[{"id":"HDMI1","name":"HDMI 1"}]})"));
+            assert(ui.catalog(catalog));
+            ui.tick(now+5000,wall);
+            assert(ctx.launches==2&&ctx.switches==0);
+        }
+        {
+            hooks.bootIdentity="next-boot";
+            Shell ui(afd,sfd,hooks);
+            ui.resume(now,wall);
+            assert(ui.catalog(catalog));
+            ui.tick(now+3000,wall);
+            assert(ctx.launches==3);
+        }
+        close(afd);close(sfd);
     }
 
     // 8. STR standby resume boot-input re-trigger vs ordinary Home/resume.
@@ -1194,12 +1318,11 @@ int main(int argc, char** argv) {
         close(afd); close(sfd);
     }
 
-    // 11. First-frame favorite placeholders + View-2 horizontal paging + View-1/View-2 hero cues + non-overflowing Apps (no scrollbar).
+    // 11. Vertically animated favorites-only first screen and bundled input/shortcut second screen.
     {
         const std::string sdir = state_root + "/shortcuts-ux";
         assert(mkdir(sdir.c_str(), 0700) == 0);
         std::ofstream(sdir + "/alvidaa-prefs.json") << R"({"alvidaa_favorites":["a1","a2"]})";
-        assert(chmod((sdir + "/alvidaa-prefs.json").c_str(), 0600) == 0);
         int afd = open(assets_dir.c_str(), O_RDONLY | O_DIRECTORY);
         int sfd = open(sdir.c_str(), O_RDONLY | O_DIRECTORY);
         struct Ctx { int launches = 0; std::string last; } ctx;
@@ -1213,93 +1336,204 @@ int main(int argc, char** argv) {
         uint64_t now = 1000;
         const int64_t wall = 1796216700000LL;
         ui.resume(now, wall);
-
-        // Before catalog arrives (!payload), Shortcuts shows 2 placeholder slots so TV settings & Home settings don't shift.
-        tap(ui, Down, now);
-        now += 350; ui.tick(now, wall + 350);
         assert(ui.render());
-        auto text_x = [&](const std::string& needle) -> int {
-            for (const auto& t : g_texts) if (t.text == needle) return t.x;
+        auto text_y = [&](const std::string& needle) -> int {
+            for (const auto& t : g_texts) if (t.text == needle) return t.y;
             return -1;
         };
-        const int tv_x_before = text_x("TV settings");
-        const int home_x_before = text_x("Home settings");
-        assert(tv_x_before == 112 + 3 * 284 + 8);
-        assert(home_x_before == 112 + 4 * 284 + 8);
-
-        // Placeholder slot is non-launchable while !payload.
-        tap(ui, Right, now);
+        auto settle = [&](){now += 350;ui.tick(now,wall+now);assert(ui.render());};
+        assert(text_y("FAVORITES") == 812);
+        assert(text_y("INPUTS & SOURCES") == -1 && text_y("TV settings") == -1);
+        // Pending favorites cannot launch.
         tap(ui, Select, now);
         assert(ctx.launches == 0);
-
-        // Once catalog arrives, TV settings & Home settings stay at the exact same x coordinates and favorites launch.
         assert(ui.catalog(R"({"apps":[
             {"id":"a1","name":"Netflix","launchable":true},
             {"id":"a2","name":"YouTube","launchable":true},
             {"id":"a3","name":"Stan","launchable":true},
             {"id":"a4","name":"Kayo","launchable":true},
-            {"id":"a5","name":"Plex","launchable":true}
+            {"id":"a5","name":"Plex","launchable":true},
+            {"id":"a6","name":"Moonlight","launchable":true},
+            {"id":"a7","name":"Jellyfin","launchable":true},
+            {"id":"a8","name":"Browser","launchable":true}
         ],"inputs":[
             {"id":"HDMI2","name":"HDMI 2","deviceName":"PlayStation 5","connected":true},
             {"id":"TV1","name":"Antenna TV","connected":true}
         ]})"));
         assert(ui.render());
-        assert(text_x("TV settings") == tv_x_before);
-        assert(text_x("Home settings") == home_x_before);
-        assert(has_text_substr("Pinned favorite  ·  OK to open"));
+        assert(text_y("Netflix") == 974);
+        assert(text_y("INPUTS & SOURCES") == -1 && text_y("TV settings") == -1);
         tap(ui, Select, now);
         assert(ctx.launches == 1 && ctx.last == "a1");
-
-        // View 1 hero okCue + port tag, and "OK to watch" on Antenna TV.
-        tap(ui, Home, now);
-        now += 350; ui.tick(now, wall + 700);
-        assert(ui.render());
+        tap(ui, Down, now); // Input row, animate the outgoing favorite row upwards.
+        now += 150;ui.tick(now,wall+now);assert(ui.render());
+        assert(text_y("Netflix") >= 0 && text_y("Netflix") < 974);
+        assert(text_y("INPUTS & SOURCES") >= 0);
+        settle();
+        assert(text_y("FAVORITES") == -1 && text_y("TV settings") == 598);
+        assert(text_y("INPUTS & SOURCES") == 196);
         assert(has_text_substr("connected  ·  HDMI 2  ·  OK to switch"));
         tap(ui, Right, now);
         assert(ui.render());
         assert(has_text_substr("connected  ·  OK to watch"));
-
-        // Non-overflowing Apps grid (5 apps) shows header subtitle and NO vertical scrollbar.
-        tap(ui, Down, now);
-        tap(ui, Left, now);
-        tap(ui, Select, now);
+        tap(ui, Down, now); // Permanent shortcuts
+        settle();
+        const int tv_y = text_y("TV settings"), home_y = text_y("Home settings");
+        assert(tv_y == 598 && home_y == tv_y);
+        assert(text_y("INPUTS & SOURCES") == 196 && text_y("FAVORITES") == -1);
+        tap(ui, Select, now); // Apps
         assert(ui.render());
-        assert(has_text_substr("1 of 5"));
+        assert(has_text_substr("1 of 8"));
         for (const auto& r : g_rects) assert(!(r.x == 1828 && r.w == 4 && r.y == 208 && r.h == 744));
 
-        // Pin 3 more apps (total 5 favorites -> 8 shortcut tiles) and verify View-2 horizontal paging keeps 264x180 tiles.
         tap(ui, Back, now);
-        tap(ui, Right, now); tap(ui, Right, now); tap(ui, Right, now); tap(ui, Right, now);
-        tap(ui, Select, now); // SettingsRoot
-        tap(ui, Down, now); tap(ui, Select, now); // SettingsApps
-        tap(ui, Down, now); tap(ui, Down, now); tap(ui, Right, now); // a3
-        tap(ui, Down, now); tap(ui, Right, now); // a4
-        tap(ui, Down, now); tap(ui, Right, now); // a5
-        assert(read_prefs(sdir).get("alvidaa_favorites").get<picojson::array>().size() == 5);
-
-        tap(ui, Back, now); tap(ui, Back, now); // Shortcuts
-        for (int i = 0; i < 6; ++i) tap(ui, Left, now); // Ensure shortcut == 0 (page 1)
-        now += 350; ui.tick(now, wall + 700);
-        assert(ui.render());
-        assert(has_text("›") && !has_text("‹"));
+        tap(ui, Right, now); tap(ui, Right, now);
+        tap(ui, Select, now); // Home settings
+        tap(ui, Down, now); tap(ui, Select, now); // Apps settings
+        tap(ui, Down, now); tap(ui, Down, now);
+        for(int i=2;i<8;++i){tap(ui, Right, now);if(i<7)tap(ui, Down, now);}
+        assert(read_prefs(sdir).get("alvidaa_favorites").get<picojson::array>().size() == 8);
+        tap(ui, Home, now);
+        settle();
         assert(has_text_substr("1–6 of 8"));
-        // Tile gradients all have w == 264 and h == 180 (not shrunk!).
-        int tile264 = 0;
-        for (const auto& g : g_grads) if (g.w == 264 && g.h == 180) ++tile264;
-        assert(tile264 == 6);
-
-        // Move right 6 times to TV settings (index 6) -> flips to page 2 with ‹ arrow and 264x180 tiles.
-        for (int i = 0; i < 6; ++i) tap(ui, Right, now);
+        assert(text_y("TV settings") == -1);
+        for(int i=0;i<7;++i)tap(ui, Right, now);
         assert(ui.render());
-        assert(has_text("‹") && !has_text("›"));
         assert(has_text_substr("7–8 of 8"));
-        assert(has_text("TV settings"));
-        assert(has_text_substr("Picture, audio & system  ·  OK to open"));
-        tile264 = 0;
-        for (const auto& g : g_grads) if (g.w == 264 && g.h == 180) ++tile264;
-        assert(tile264 == 2);
+        assert(text_y("Browser") == 974);
+        assert(text_y("TV settings") == -1 && text_y("INPUTS & SOURCES") == -1);
+        assert(ui.saveView(sfd));
+        tap(ui, Home, now);
+        assert(ui.restoreView(sfd));
+        tap(ui, Select, now);
+        assert(ctx.launches == 2 && ctx.last == "a8");
 
+        // Holding OK opens a tile menu without launching, including repeat keydown.
+        now+=10;assert(ui.key(Select,true,now));
+        assert(ctx.launches==2);
+        ui.tick(now+649,wall+now+649);assert(ui.render());assert(!has_text("Rearrange"));
+        assert(!ui.key(Select,true,now+649));
+        now+=650;ui.tick(now,wall+now);assert(ui.render());
+        assert(has_text("Rearrange")&&ctx.launches==2);
+        ui.key(Select,false,now+1);
+        assert(ctx.launches==2);
+        tap(ui,Back,now);assert(ui.render());assert(!has_text("Rearrange"));
+
+        // The release path also recognizes a long press when no tick intervenes.
+        now+=10;assert(ui.key(Select,true,now));
+        now+=700;assert(ui.key(Select,false,now));assert(ui.render());
+        assert(has_text("Rearrange"));
+        tap(ui,Select,now);assert(ui.render());
+        assert(has_text_substr("Move app"));
+        tap(ui,Left,now);tap(ui,Left,now);settle();
+        assert(has_text_substr("1–6 of 8")&&text_y("Browser")==974);
+        auto order=read_prefs(sdir).get("alvidaa_favorites").get<picojson::array>();
+        assert(order[5].get<std::string>()=="a8");
+        assert(order[6].get<std::string>()=="a6"&&order[7].get<std::string>()=="a7");
+        tap(ui,Right,now);tap(ui,Right,now);settle();
+        assert(has_text_substr("7–8 of 8"));
+        assert(read_prefs(sdir).get("alvidaa_favorites").get<picojson::array>()[7].get<std::string>()=="a8");
+        tap(ui,Select,now);assert(ui.render());assert(!has_text_substr("Move app"));
+        assert(ctx.launches==2);
+        // Normal OK still launches the moved tile on release.
+        now+=10;assert(ui.key(Select,true,now));assert(ctx.launches==2);
+        assert(ui.key(Select,false,now+1));assert(ctx.launches==3&&ctx.last=="a8");
+        // Moving focus before release cancels the pending launch.
+        now+=10;assert(ui.key(Select,true,now));tap(ui,Left,now);
+        ui.key(Select,false,now+1);assert(ctx.launches==3);
+        tap(ui,Right,now);
+
+        auto open_menu=[&](){
+            now+=10;assert(ui.key(Select,true,now));now+=700;
+            ui.tick(now,wall+now);ui.key(Select,false,now+1);
+            assert(ui.render()&&has_text("Rearrange"));
+        };
+        // Add, clear, and replace the saved boot app through the tile menu.
+        open_menu();assert(has_text("Remove from favorites")&&has_text("Set as default boot app"));
+        tap(ui,Down,now);tap(ui,Down,now);tap(ui,Select,now);
+        assert(read_prefs(sdir).get("alvidaa_boot_app").get<std::string>()=="a8");
+        ui.tick(now+3000,wall+now+3000);assert(ctx.launches==3);
+        now+=3000;
+        open_menu();assert(has_text("Clear default boot app"));
+        tap(ui,Down,now);tap(ui,Down,now);tap(ui,Select,now);
+        assert(read_prefs(sdir).get("alvidaa_boot_app").get<std::string>().empty());
+        open_menu();tap(ui,Down,now);tap(ui,Down,now);tap(ui,Select,now);
+        tap(ui,Left,now);
+        open_menu();tap(ui,Down,now);tap(ui,Down,now);tap(ui,Select,now);
+        assert(read_prefs(sdir).get("alvidaa_boot_app").get<std::string>()=="a7");
+        // Remove the neighboring favorite, leaving the app and boot preference available.
+        tap(ui,Right,now);open_menu();tap(ui,Down,now);tap(ui,Select,now);
+        auto pinned=read_prefs(sdir).get("alvidaa_favorites").get<picojson::array>();
+        assert(pinned.size()==7&&pinned.back().get<std::string>()=="a7");
+        assert(read_prefs(sdir).get("alvidaa_boot_app").get<std::string>()=="a7");
+        assert(ui.status().find("\"apps\":8")!=std::string::npos);
+        assert(ctx.launches==3);
+        // Down once to the bundled input and shortcut view, then select bottom row directly.
+        tap(ui, Down, now);settle();
+        assert(text_y("TV settings") == tv_y && text_y("Home settings") == home_y);
+        open_menu();assert(has_text("Hide input")&&has_text("Set as default boot input"));
+        assert(text_y("Rearrange")>=0&&text_y("Set as default boot input")<1080);
+        tap(ui,Back,now);settle();
+        assert(ui.pointer(416, 520, false, ui.revision(), now));
+        assert(ui.status().find("\"page\":1") != std::string::npos);
+        tap(ui, Select, now);
+        assert(ui.status().find("\"page\":7") != std::string::npos);
+        // Removing the final favorite returns to the input screen without removing apps.
+        tap(ui,Home,now);settle();
+        for(int i=0;i<7;++i){
+            open_menu();
+            tap(ui,Down,now);tap(ui,Select,now);
+        }
+        settle();
+        assert(read_prefs(sdir).get("alvidaa_favorites").get<picojson::array>().empty());
+        assert(read_prefs(sdir).get("alvidaa_boot_app").get<std::string>()=="a7");
+        assert(ui.status().find("\"apps\":8")!=std::string::npos);
+        assert(ui.status().find("\"page\":0")!=std::string::npos);
+        assert(ctx.launches==3);
         close(afd); close(sfd);
+    }
+
+    // Input tile menu: shared hold gesture, visible-neighbor ordering, hide, boot and short OK.
+    {
+        const std::string sdir=state_root+"/input-menu";
+        assert(mkdir(sdir.c_str(),0700)==0);
+        std::ofstream(sdir+"/alvidaa-prefs.json") << R"({"alvidaa_hidden_inputs":["HDMI2"]})";
+        assert(chmod((sdir+"/alvidaa-prefs.json").c_str(),0600)==0);
+        int afd=open(assets_dir.c_str(),O_RDONLY|O_DIRECTORY),sfd=open(sdir.c_str(),O_RDONLY|O_DIRECTORY);
+        struct Ctx{int switches=0;std::string id;} ctx;
+        Hooks hooks;hooks.context=&ctx;
+        hooks.action=[](void* p,Action what,const std::string& id,bool physical){
+            assert(what==Input&&physical);auto& c=*static_cast<Ctx*>(p);++c.switches;c.id=id;return true;
+        };
+        Shell ui(afd,sfd,hooks);
+        uint64_t now=1000;const int64_t wall=1796216700000LL;
+        ui.resume(now,wall);
+        assert(ui.catalog(R"({"apps":[],"inputs":[{"id":"HDMI1","name":"HDMI 1"},{"id":"HDMI2","name":"HDMI 2"},{"id":"HDMI3","name":"HDMI 3"}]})"));
+        auto open_menu=[&](){
+            now+=10;assert(ui.key(Select,true,now));now+=700;
+            ui.tick(now,wall+now);ui.key(Select,false,now+1);
+            assert(ui.render()&&has_text("Rearrange"));
+        };
+        open_menu();assert(has_text("Hide input")&&has_text("Set as default boot input"));
+        tap(ui,Select,now);tap(ui,Right,now);assert(ui.render()&&has_text_substr("Move input"));
+        auto order=read_prefs(sdir).get("alvidaa_input_order").get<picojson::array>();
+        assert(order[0].get<std::string>()=="HDMI3"&&order[1].get<std::string>()=="HDMI2"&&order[2].get<std::string>()=="HDMI1");
+        tap(ui,Back,now);
+        open_menu();tap(ui,Down,now);tap(ui,Down,now);tap(ui,Select,now);
+        assert(read_prefs(sdir).get("alvidaa_boot_input").get<std::string>()=="HDMI1");
+        open_menu();assert(has_text("Clear default boot input"));
+        tap(ui,Down,now);tap(ui,Down,now);tap(ui,Select,now);
+        assert(read_prefs(sdir).get("alvidaa_boot_input").get<std::string>().empty());
+        assert(ctx.switches==0);
+        now+=10;assert(ui.key(Select,true,now));assert(ctx.switches==0);
+        assert(ui.key(Select,false,now+1));assert(ctx.switches==1&&ctx.id=="HDMI1");
+        open_menu();tap(ui,Down,now);tap(ui,Select,now);
+        auto hidden=read_prefs(sdir).get("alvidaa_hidden_inputs").get<picojson::array>();
+        assert(hidden.size()==2&&hidden[1].get<std::string>()=="HDMI1");
+        open_menu();tap(ui,Down,now);tap(ui,Select,now);
+        assert(read_prefs(sdir).get("alvidaa_hidden_inputs").get<picojson::array>().size()==2);
+        tap(ui,Back,now);tap(ui,Select,now);assert(ctx.switches==2&&ctx.id=="HDMI3");
+        close(afd);close(sfd);
     }
 
     // 12. View 1 hero BOOT pill when boot input is focused.
@@ -1319,6 +1553,64 @@ int main(int argc, char** argv) {
         close(afd); close(sfd);
     }
 
+    // Weather cache and live connection type render without a vendor runtime.
+    {
+        const std::string dir = state_root + "/s_widgets";
+        assert(mkdir(dir.c_str(), 0700) == 0);
+        const int afd = open(assets_dir.c_str(), O_RDONLY | O_DIRECTORY);
+        const int sfd = open(dir.c_str(), O_RDONLY | O_DIRECTORY);
+        const int64_t wall = 1796216700000LL;
+        std::ofstream(dir + "/alvidaa-prefs.json") << R"({"alvidaa_show_weather":true,"alvidaa_weather_server":"127.0.0.1:1"})";
+        std::ofstream(dir + "/weather-cache.json") << R"({"endpoint":"127.0.0.1:1","forecast":{"city":"Lakeside","temperature":7,"code":2,"daylight":true,"updated":1796216700,"days":[{"day":"Sat","code":2,"high":9,"low":1},{"day":"Sun","code":61,"high":6,"low":0},{"day":"Mon","code":0,"high":8,"low":-2}]}})";
+        chmod((dir + "/alvidaa-prefs.json").c_str(), 0600);
+        chmod((dir + "/weather-cache.json").c_str(), 0600);
+        int mode = 2;
+        native_settings::Adapter adapter;
+        adapter.context = &mode;
+        adapter.read = [](void* context, native_settings::Contract id, native_settings::Snapshot& snapshot) {
+            if (id != native_settings::Contract::NetworkStatus) return false;
+            snapshot.available = true;
+            snapshot.networkMode = *static_cast<int*>(context);
+            snapshot.value = 0;
+            return true;
+        };
+        Shell ui(afd, sfd);
+        assert(ui.settingsAdapter(adapter));
+        ui.resume(1000, wall);
+        assert(ui.tick(1000, wall));
+        assert(ui.render());
+        assert(has_text("Lakeside") && has_text("7°") && has_text("Today"));
+        assert(has_image("symbol_partly_cloudy_day", 0xffe2e8f0));
+        assert(has_image("status_wifi", 0xff34d399));
+        assert(has_image("symbol_rainy", 0xffcbd5e1));
+        mode = 1;
+        assert(ui.tick(2000, wall + 1000));
+        assert(ui.render());
+        assert(has_image("status_ethernet", 0xff34d399));
+        assert(ui.tick(3000, wall + 86401000));
+        assert(ui.render());
+        assert(has_text("Waiting for forecast") && !has_text("Lakeside"));
+        close(afd); close(sfd);
+    }
+
+    {
+        std::istringstream input(
+            "I: Bus=0005 Vendor=000d Product=3838 Version=0111\nU: Uniq=AA:BB:CC:00:11:22\n"
+            "I: Bus=0005 Vendor=1949\nU: Uniq=AA:BB:CC:00:11:33\n"
+            "I: Bus=0005 Vendor=1949\nU: Uniq=AA:BB:CC:00:11:33\n");
+        auto device = [](const char* address, int profile, int state) {
+            native_settings::BluetoothDevice d; d.address=address;d.profile=profile;d.state=state;return d;
+        };
+        std::vector<native_settings::BluetoothDevice> devices={
+            device("aa-bb-cc-00-11-22",6,2), device("aabbcc001133",6,2),
+            device("aabbcc001122",4,2),
+            device("AA:BB:CC:00:11:44",4,1), device("AA:BB:CC:00:11:55",6,2),
+            device("AA:BB:CC:00:11:66",5,2), device("aabbcc001166",4,2)};
+        assert(alvidaa::connectedBluetoothDevices(input,true,devices)==2);
+        std::istringstream remoteOnly(
+            "I: Bus=0005 Vendor=000d Product=3838 Version=0111\nU: Uniq=AA:BB:CC:00:11:22\n");
+        assert(alvidaa::connectedBluetoothDevices(remoteOnly,false,{})==0);
+    }
     // 13. Theme switcher (all 5 launcher variants) and Native TV settings UI toggle.
     {
         const std::string sdir = state_root + "/themes-and-settings";
@@ -1353,9 +1645,9 @@ int main(int argc, char** argv) {
             assert(ui.status().find("\"theme\":\"alvidaa\"") != std::string::npos);
             assert(ui.status().find("\"nativeSettings\":true") != std::string::npos);
 
-            // Open Home settings -> Launcher theme (row 9 without sideloaded apps).
+            // Open Home settings -> Launcher theme (row 10 without sideloaded apps).
             tap(ui, Down, now); tap(ui, Right, now); tap(ui, Right, now); tap(ui, Select, now);
-            for (int i = 0; i < 9; ++i) tap(ui, Down, now);
+            for (int i = 0; i < 10; ++i) tap(ui, Down, now);
             assert(ctx.spoken == "Launcher theme Alvidaa Classic");
 
             // Cycle through all 5 themes and render each one cleanly.
@@ -1367,7 +1659,7 @@ int main(int argc, char** argv) {
             assert(has_text("APPS & DESTINATIONS"));
 
             tap(ui, Down, now); tap(ui, Right, now); tap(ui, Right, now); tap(ui, Select, now);
-            for (int i = 0; i < 9; ++i) tap(ui, Down, now);
+            for (int i = 0; i < 10; ++i) tap(ui, Down, now);
             tap(ui, Select, now);
             assert(ctx.spoken == "Launcher theme Deskbox Console");
             assert(read_prefs(sdir).get("alvidaa_theme").get<std::string>() == "deskbox");
@@ -1376,7 +1668,7 @@ int main(int argc, char** argv) {
             assert(has_text("DESKBOX  ·  ALVIDAA"));
 
             tap(ui, Down, now); tap(ui, Right, now); tap(ui, Right, now); tap(ui, Select, now);
-            for (int i = 0; i < 9; ++i) tap(ui, Down, now);
+            for (int i = 0; i < 10; ++i) tap(ui, Down, now);
             tap(ui, Select, now);
             assert(ctx.spoken == "Launcher theme Free My TV");
             assert(read_prefs(sdir).get("alvidaa_theme").get<std::string>() == "fmtv");
@@ -1389,7 +1681,7 @@ int main(int argc, char** argv) {
             assert(has_text("SHELF"));
 
             tap(ui, Down, now); tap(ui, Right, now); tap(ui, Right, now); tap(ui, Select, now);
-            for (int i = 0; i < 9; ++i) tap(ui, Down, now);
+            for (int i = 0; i < 10; ++i) tap(ui, Down, now);
             tap(ui, Select, now);
             assert(ctx.spoken == "Launcher theme Minimal Flat");
             assert(read_prefs(sdir).get("alvidaa_theme").get<std::string>() == "minimal");
@@ -1398,9 +1690,9 @@ int main(int argc, char** argv) {
             assert(has_text("APPS & SHORTCUTS"));
             assert(!has_image("wallpaper_fjord") && !has_image("wallpaper_waves"));
 
-            // Toggle Native TV settings Off (row 10).
+            // Toggle Native TV settings Off (row 11).
             tap(ui, Down, now); tap(ui, Right, now); tap(ui, Right, now); tap(ui, Select, now);
-            for (int i = 0; i < 10; ++i) tap(ui, Down, now);
+            for (int i = 0; i < 11; ++i) tap(ui, Down, now);
             assert(ctx.spoken == "Native TV settings On");
             tap(ui, Select, now);
             assert(ctx.spoken == "Native TV settings Off (Stock)");
@@ -1485,9 +1777,9 @@ int main(int argc, char** argv) {
             assert(ui.catalog(catalog));
             assert(ui.status().find("\"launcher\":\"default\"") != std::string::npos);
 
-            // Home settings -> row 11 (right after Native TV settings).
+            // Home settings -> row 12 (right after Native TV settings).
             tap(ui, Down, now); tap(ui, Right, now); tap(ui, Right, now); tap(ui, Select, now);
-            for (int i = 0; i < 11; ++i) tap(ui, Down, now);
+            for (int i = 0; i < 12; ++i) tap(ui, Down, now);
             assert(ctx.spoken == "Launcher Built-in (Alvidaa)");
             tap(ui, Select, now);
             assert(ctx.spoken == "No additional executable launchers installed");
@@ -1620,6 +1912,7 @@ class NativeParityTests(unittest.TestCase):
             )
             expected = [
                 'wallpaper_fjord.rgba',
+                'wallpaper_fjord_day.rgba',
                 'wallpaper_waves.rgba',
                 'hw_apple-tv.rgba',
                 'hw_audio.rgba',

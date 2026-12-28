@@ -21,6 +21,9 @@ runtime.
 It implements the `alvidaa` Home layout (inputs dock, second view, 7-column
 Apps grid, Home settings, scalar TV settings) in C++ (`backends/directfb-launcher/alvidaa/`)
 using the same visual design as `tools/launcher-host/native-alvidaa.js`.
+The Home header shows network type, the connected Bluetooth device count and
+optionally the local three-day forecast. See [network and weather widgets](NETWORK-WEATHER-WIDGETS.md)
+for direct internet weather, the settings toggle and controller navigation.
 
 ![DirectFB native alvidaa launcher dock rendered by the C/C++ software TV emulator](../img/directfb-launcher-dock.png)
 
@@ -228,6 +231,25 @@ Minimal `app.json` (`schema: 1`):
   a status token (`spawn-failed[:errno]`, `exit:<code>`, `signal:<sig>`) on
   `native-app-return` and `alvidaa-ui` shows an actionable toast pointing to
   `app-<id>.log`.
+- **Rearrange favorites:** hold OK for about 650 ms on a pinned Home tile,
+  choose Rearrange, then move it with Left/Right. Each move saves the favorite
+  order, including across pages. OK or Back exits rearrangement. A short OK
+  still opens that app on key release. The menu also offers Remove from
+  favorites and Set as default boot app (or Clear default boot app when it
+  is already selected). Removing a favorite leaves it available in Apps.
+- **Input tile options:** hold OK on any input tile to rearrange visible
+  inputs, hide the selected input or set/clear its default boot selection.
+  Left/Right moves the selected input; OK or Back finishes. Hidden inputs
+  can be shown again in Home settings → Inputs. At least one input stays
+  visible. The default boot app takes priority over the default boot input.
+- **Default boot app:** Home settings → Default boot app cycles through
+  visible, launchable apps in alphabetical order with Left/Right or OK.
+  Off restores the existing default-input and auto-switch behavior. The
+  selected app opens after a three-second cancellable countdown when the
+  launcher starts on a new kernel boot or receives a standby-wake notification
+  while it owns Home. The startup attempt is recorded before the countdown,
+  so a launcher restart during the same boot cannot repeat it. Returning from
+  an app or pressing Home does not re-arm the countdown.
 - **In-UI management:** when one or more sideloaded apps are installed,
   **Home settings → Sideloaded apps** lists them; selecting an app opens its
   management screen showing `id`, `runAs`, and `homeKey` metadata, **View last

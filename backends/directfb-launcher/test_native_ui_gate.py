@@ -40,6 +40,22 @@ int main() {
  h=g.observe_hotkey(4,9000);assert(!g.select(3,h,9001,true));assert(!g.select(4,h,9002,true));
  h=g.observe_hotkey(4,9500);g.observe(4,LAUNCH_RIGHT,1,9501);assert(!g.select(4,h,9502,true));
  h=g.observe_hotkey(4,9600);g.invalidate();assert(!g.select(4,h,9601,true));
+ // The owned boot countdown has the same one-use token and lifecycle bounds.
+ assert(!g.authorize_boot_app(5,10000,false));
+ auto boot=g.authorize_boot_app(5,10000,true);assert(boot);
+ assert(g.select(5,boot,10001,true));assert(!g.select(5,boot,10002,true));
+ boot=g.authorize_boot_app(5,11000,true);assert(!g.select(6,boot,11001,true));
+ boot=g.authorize_boot_app(6,12000,true);assert(!g.select(6,boot,13501,true));
+ // Native favorites defer activation until OK release, using the original token.
+ auto press=g.observe(7,LAUNCH_SELECT,1,14000,true);assert(press);
+ assert(!g.observe(7,LAUNCH_SELECT,1,14100,true));
+ auto release=g.observe(7,LAUNCH_SELECT,0,14200,true);assert(release==press);
+ assert(g.select(7,release,14200,true));assert(!g.select(7,release,14201,true));
+ assert(!g.observe(7,LAUNCH_SELECT,0,14202,true));
+ press=g.observe(7,LAUNCH_SELECT,1,15000,true);
+ g.observe(7,LAUNCH_LEFT,1,15100,true);
+ assert(!g.observe(7,LAUNCH_SELECT,0,15200,true));
+ assert(!g.select(7,press,15200,true));
 }
 '''
         with tempfile.TemporaryDirectory() as directory:

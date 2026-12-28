@@ -23,8 +23,12 @@ function prepareAssets(directory,{catalog,artRoot}={}){
   execFileSync(path.join(directory,'image-asset'),['--compress',wallpaper,path.join(directory,'wallpaper.rgba'),'1920','1080'],{timeout:10000});
  }finally{fs.rmSync(wallpaper,{force:true});}
  const lane3Art=path.resolve(__dirname,'../../../tools/launcher-host/input-art');
- for(const [file,key] of [['wallpaper-fjord.jpg','wallpaper_fjord'],['wallpaper-waves.jpg','wallpaper_waves']]){
+ for(const [file,key] of [['wallpaper-fjord.jpg','wallpaper_fjord'],['wallpaper-fjord-day.jpg','wallpaper_fjord_day'],['wallpaper-waves.jpg','wallpaper_waves']]){
   execFileSync(path.join(directory,'image-asset'),['--compress',path.join(lane3Art,file),path.join(directory,key+'.rgba'),'1920','1080'],{timeout:10000});
+ }
+ for(const [key,file] of Object.entries(require('./app-icons.json'))){
+  const source=path.resolve(__dirname,'../../../launcher/icons',file);
+  execFileSync(path.join(directory,'image-asset'),['--compress',source,path.join(directory,key+'.rgba'),'256','256'],{timeout:5000});
  }
  const pngDir=path.join(lane3Art,'png');
  for(const file of fs.readdirSync(pngDir).filter(n=>n.endsWith('.png')).sort()){
@@ -36,6 +40,14 @@ function prepareAssets(directory,{catalog,artRoot}={}){
   const result=require('./catalog.cjs').prepareCatalog(catalog,directory,{artRoot});
   fs.writeFileSync(path.join(directory,'catalog.json'),JSON.stringify(result.catalog)+'\n',{mode:0o600});
   fs.writeFileSync(path.join(directory,'catalog-import.json'),JSON.stringify({warnings:result.warnings,artworkBytes:result.artworkBytes})+'\n',{mode:0o600});
+ }
+ for(const name of ['wifi','ethernet','bluetooth']){
+  execFileSync(path.join(directory,'image-asset'),['--compress',path.join(__dirname,'status-icons',name+'.png'),path.join(directory,'status_'+name+'.rgba'),'256','256'],{timeout:5000});
+ }
+ const caDir='/usr/share/ca-certificates/mozilla';
+ if(fs.existsSync(caDir)){
+  const certs=fs.readdirSync(caDir).filter(n=>n.endsWith('.crt')).sort();
+  if(certs.length)fs.writeFileSync(path.join(directory,'weather-ca.pem'),certs.map(n=>fs.readFileSync(path.join(caDir,n),'utf8')).join('\n'));
  }
  const manifest=JSON.parse(fs.readFileSync(path.join(directory,'assets.json'),'utf8'));
  for(const name of fs.readdirSync(directory).filter(n=>n!=='assets.json')){const b=fs.readFileSync(path.join(directory,name));manifest.files[name]={bytes:b.length,sha256:digest(b)};}

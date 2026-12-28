@@ -20,7 +20,7 @@ struct Mock {
 };
 struct Settle {Controller& ui;~Settle(){assert(ui.suspend());}};
 static size_t find(const Controller& ui,const std::string& label){auto rows=ui.rows();for(size_t i=0;i<rows.size();++i)if(rows[i].label==label)return i;assert(false);return 0;}
-static void open(Controller& ui,Category c,const std::string& label){ui.enter(1000);ui.activate(unsigned(c));ui.activate(find(ui,label));}
+static void open(Controller& ui,Category c,const std::string& label){ui.enter(1000);ui.activate(find(ui,categoryName(c)));ui.activate(find(ui,label));}
 static void type(Controller& ui,const std::string& s){for(char c:s){auto n=ui.keyboard().find(c);assert(n!=std::string::npos);ui.activate(n);}ui.activate(ui.keyboardSize()-1);}
 int main(){
  // All fixed IDs have one descriptor; destructive contracts never generate a recipe.
@@ -62,7 +62,7 @@ int main(){
   Mock m;m.canCancel=false;Controller ui(m.adapter());Settle settle{ui};open(ui,Category::Sound,"Volume");ui.activate(0);ui.activate(0);assert(ui.pending());ui.tick(122000);assert(ui.pending()&&m.cancelled==1);ui.tick(122001);assert(m.cancelled==1);ui.suspend();assert(ui.pending());ui.enter(122002);assert(ui.screen()==Controller::Screen::Pending);assert(!ui.adapter(m.adapter()));m.canCancel=true;ui.back();assert(!ui.pending());assert(ui.adapter(m.adapter()));
  }
  {
-  Mock m;Controller ui(m.adapter());Settle settle{ui};open(ui,Category::Network,"Wireless setup");ui.activate(0);type(ui,"test-ap");ui.activate(1);type(ui,"00:11:22:33:44:55");ui.activate(3);ui.activate(2);for(char c:std::string("testpass"))ui.activate(ui.keyboard().find(c));assert(ui.editorDisplay()=="********");ui.activate(ui.keyboardSize()-1);assert(ui.rows()[2].value=="Entered");ui.activate(4);assert(ui.screen()==Controller::Screen::Confirm);ui.activate(0);assert(m.submitted==1&&m.last==Contract::WifiConnect&&m.sawSecret);ui.cancel();ui.enter(2000);ui.activate(unsigned(Category::Network));ui.activate(find(ui,"Wireless setup"));assert(ui.rows()[2].value=="Not entered");
+  Mock m;Controller ui(m.adapter());Settle settle{ui};open(ui,Category::Network,"Wireless setup");ui.activate(0);type(ui,"test-ap");ui.activate(1);type(ui,"00:11:22:33:44:55");ui.activate(3);ui.activate(2);for(char c:std::string("testpass"))ui.activate(ui.keyboard().find(c));assert(ui.editorDisplay()=="********");ui.activate(ui.keyboardSize()-1);assert(ui.rows()[2].value=="Entered");ui.activate(4);assert(ui.screen()==Controller::Screen::Confirm);ui.activate(0);assert(m.submitted==1&&m.last==Contract::WifiConnect&&m.sawSecret);ui.cancel();ui.enter(2000);ui.activate(find(ui,categoryName(Category::Network)));ui.activate(find(ui,"Wireless setup"));assert(ui.rows()[2].value=="Not entered");
  }
  {
   Mock m;Controller ui(m.adapter());Settle settle{ui};open(ui,Category::Network,"Ethernet (manual IPv4)");const char* fields[]={"192.168.1.2","255.255.255.0","192.168.1.1","192.168.1.1","0.0.0.0"};for(int i=0;i<5;++i){ui.activate(i);type(ui,fields[i]);}ui.activate(5);assert(m.submitted==0);ui.activate(0);assert(m.submitted==1&&m.last==Contract::WiredStatic);

@@ -136,6 +136,7 @@ public:
           browser_apps_(browser_apps),
           allow_exit_(allow_exit),
           qda_idle_profile_(profile_id == "mtk9602-hisenseui" || profile_id == "auto-hisenseui"),
+          standby_idle_profile_(profile_id == "mtk9602-hisenseui-09f"),
           route_("42"),
           app_id_("42"),
           source_name_("browser"),
@@ -506,6 +507,12 @@ private:
 
     bool is_bg_app(const std::string& st_app_id) const {
         return !st_app_id.empty() && bg_apps_.find(st_app_id) != bg_apps_.end();
+    }
+
+    // App states that never hold the screen. "started"/"resumed" and unknown states are not here.
+    static bool is_passive_status(const std::string& st) {
+        return st == "registered" || st == "paused" || st == "background" || st == "finish_suspend" ||
+               st == "stopped" || st == "failed";
     }
 
     // While our app runs the TV's single app-status record is also written by others: a
@@ -1041,7 +1048,13 @@ private:
                               (qda_idle_profile_ &&
                                (cur_map["sourceName"] == "None" || cur_map["sourceName"] == "dmp") &&
                                st_id == "ginga" && st_st == "started") ||
-                              (st_st == "paused" && browser_apps_ != nullptr && is_native_family_status_id(st_id));
+                              (st_st == "paused" && browser_apps_ != nullptr && is_native_family_status_id(st_id)) ||
+                              // P0930: with no active source, the shared slot only holds the last app that
+                              // reported anything: a suspended browser or teletext after STR wake, YouTube
+                              // registering in the background after boot. A passive state there owns nothing.
+                              // Still requires the independent resident-app idle query.
+                              (standby_idle_profile_ && cur_map["sourceName"] == "None" && idle_apps_stopped &&
+                               is_passive_status(st_st));
             }
             admitted_ = decoded_ok && policy && profile_provided && idle_apps_stopped &&
                         (!source_matches(cur_map["sourceName"]) || is_airplay_route(route_)) && idle_status &&
@@ -1209,6 +1222,7 @@ private:
     const BrowserApps* browser_apps_;
     bool allow_exit_;
     const bool qda_idle_profile_;
+    const bool standby_idle_profile_;
     std::set<std::string> bg_apps_;
 
     ResolvedApp catalog_app_;

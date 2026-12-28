@@ -24,7 +24,7 @@ input; it does not implement the launcher layout. It uses the **same `shell.cpp`
 are stand-ins, not ARM or MediaTek emulation. No TV connection is made.
 
 - Arrows navigate; Enter selects; Escape/Backspace goes back; Home opens the dock.
-- Down from the input dock opens Apps, favorites, TV settings and Home settings.
+- Home opens the favorites-only first screen when favorites exist. Down scrolls to the TV inputs and permanent Apps, TV settings and Home settings shortcuts together on the second screen; Down again focuses the shortcuts. Up reverses that navigation. With no favorites, the combined input and shortcut screen opens directly. Left/Right moves within each row; favorites page horizontally with six tiles at a time, and every available app can be pinned.
 - App visibility/pinning, input naming and the on-screen keyboard are native.
 - Home settings → App groups creates/renames groups with the native keyboard,
   edits membership, and deletes groups after confirmation. The entry is appended
@@ -63,7 +63,9 @@ changes survive restart. An ephemeral view checkpoint of a group editor returns
 to the group list, intentionally discarding drafts/confirmation rather than
 restoring a potentially stale group index. No second preference store is used.
 
-Apps rows show **effective visibility**. A nonempty `alvidaa_only_apps` list
+Apps rows show **effective visibility**. Shown apps appear first in catalog
+order, followed by hidden apps sorted by name without regard to capitalization.
+Focus follows the selected app when its visibility changes. A nonempty `alvidaa_only_apps` list
 matches IDs or case-insensitive names and overrides `alvidaa_hidden_apps`.
 While active, visibility edits are blocked for both included and excluded apps;
 Home settings → Only-list active → Clear is the explicit way to remove it.
@@ -118,3 +120,18 @@ The CLI import itself is a startup snapshot, not an external-file watcher.
 See the [current port ledger](../../../docs/models/55A7KAU/V0000.09.09O.P1015/findings/141-directfb-port-ledger.md)
 and [native-apps TV results](../../../docs/models/55A7KAU/V0000.09.09O.P1015/findings/144-native-apps-on-tv.md)
 for the latest TV and host verification results on `candidate023`.
+
+## App tile images
+
+The native Apps grid and pinned row use the catalog's explicit `iconKey` first.
+Otherwise they look for `app_<id>.rgba` in the asset pack, then a bundled
+logo by known ID or exact normalized name. Missing artwork falls back to
+the colored initial. These images require no bridge, HTTP requests or TV-side
+image conversion.
+
+To add a local PNG, put it in `launcher/icons/` and add a mapping to
+[app-icons.json](app-icons.json). For example, the sideloaded Home Assistant
+tile uses `app_tile_home-assistant` because its runtime ID is
+`tile_home-assistant`. Use letters, digits, underscores and hyphens for the
+ID (76 characters maximum). Rebuild the assets alongside the native UI.
+To revert custom artwork, remove its mapping and rebuild into a clean directory.

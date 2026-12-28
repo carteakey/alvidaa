@@ -212,6 +212,7 @@ int main() {
         app_wake_symbol = 0;
         app_pending_hotkey = 0;
         app_hotkey_armed = true;
+        app_input_armed = true;
 
         // Same-app hotkey (YouTube 0xF082) is ignored, not intercepted.
         DFBInputEvent yt_down(DIET_KEYPRESS, 0xF082, 761);
@@ -222,7 +223,41 @@ int main() {
 
         // Volume keys are not in-app switches.
         DFBInputEvent vol_down(DIET_KEYPRESS, 0xF04C, 761);
-        assert(app.onKeyEvent(&vol_down) == -1);
+        native_hotkeys::Kind step;
+        for(const char* id:{"3","42","16","tile_homeassistant","native_demo"}){
+            app_hotkey_selection = id;
+            app_hotkey_armed = !is_native_app_route(id);
+            assert(app.onKeyEvent(&vol_down) == 0);
+            assert(take_app_audio(7, now_ms(), step) && step==native_hotkeys::Kind::VolumeUp);
+            for(int key:{0xF046,0xF047}){
+                DFBInputEvent press(DIET_KEYPRESS,key,761), release(DIET_KEYRELEASE,key,761);
+                assert(app.onKeyEvent(&press)==-1 && app.onKeyEvent(&release)==-1);
+                assert(!take_app_audio(7,now_ms(),step) && !app_pending_hotkey.load());
+            }
+        }
+        app_hotkey_armed = true;
+
+        // Jellyfin keeps focus. Volume repeats, mute does not, and a
+        // pending key cannot cross a session generation boundary.
+        app_hotkey_selection = "tile_jellyfin";
+        DFBInputEvent quieter(DIET_KEYPRESS, 0xF04D, 761 | native_hotkeys::kRepeatFlag);
+        DFBInputEvent mute(DIET_KEYPRESS, 0xF04E, 761);
+        DFBInputEvent held(DIET_KEYPRESS, 0xF04E, 761 | native_hotkeys::kRepeatFlag);
+        DFBInputEvent released(DIET_KEYRELEASE, 0xF04E, 761);
+        assert(app.onKeyEvent(&vol_down) == 0);
+        assert(app.onKeyEvent(&quieter) == 0);
+        assert(app.onKeyEvent(&mute) == 0);
+        assert(app.onKeyEvent(&held) == 0);
+        assert(app.onKeyEvent(&released) == 0);
+        native_hotkeys::Kind audio;
+        assert(take_app_audio(7, now_ms(), audio) && audio == native_hotkeys::Kind::VolumeUp);
+        assert(take_app_audio(7, now_ms(), audio) && audio == native_hotkeys::Kind::VolumeDown);
+        assert(take_app_audio(7, now_ms(), audio) && audio == native_hotkeys::Kind::Mute);
+        assert(!take_app_audio(7, now_ms(), audio));
+        assert(app.onKeyEvent(&mute) == 0 && !take_app_audio(8, now_ms(), audio));
+        assert(app.onKeyEvent(&quieter) == 0 && !take_app_audio(7, now_ms()+500, audio));
+        assert(app_pending_hotkey.load() == 0);
+        app_hotkey_selection = "3";
 
         // MTK9602 press + repeat + release for Netflix (0xF081, id "1") triggers switch.
         DFBInputEvent nf_down(DIET_KEYPRESS, 0xF081, 761);
@@ -248,6 +283,7 @@ int main() {
         assert(app_pending_hotkey.load() == 0 && app_wake_symbol.load() == 0);
 
         app_hotkey_armed = false;
+        app_input_armed = false;
         capture_routes = false;
         close(8);
         char buf[4096] = {};
@@ -504,6 +540,41 @@ int main(int argc, char** argv) {
     shell.notifyText("Volume +", 460);
     assert(shell.status().find("\"toast\":\"Volume +\"") != std::string::npos);
 
+    // With a slider hook, settled steps use it in place of the toast but are
+    // still spoken; other notices remain text.
+    {
+        static int level, muted, shows;
+        static std::string spoken;
+        static bool accept;
+        level = muted = -1; shows = 0; accept = true;
+        assert(shell.suspend());
+        char other[] = "/tmp/alvidaa-volume-XXXXXX";
+        assert(mkdtemp(other));
+        int state3 = open(other, O_RDONLY | O_DIRECTORY);
+        {
+            alvidaa::Hooks with = hooks;
+            with.volume = [](void*, int l, bool m) { level = l; muted = m; ++shows; return accept; };
+            with.announce = [](void*, const std::string& text) { spoken = text; };
+            alvidaa::Shell slider(assets, state3, with);
+            MockAdapter device;
+            assert(slider.settingsAdapter(device.callbacks()));
+            assert(slider.hotkey(int(native_hotkeys::Kind::VolumeUp), nullptr, "Volume +", 300));
+            slider.tick(310, 1700000000000LL);
+            assert(shows == 1 && level == 16 && muted == 0 && spoken == "Volume 16");
+            assert(slider.status().find("Volume 16") == std::string::npos);
+            assert(slider.hotkey(int(native_hotkeys::Kind::Mute), nullptr, "Mute", 320));
+            slider.tick(330, 1700000000000LL);
+            assert(shows == 2 && level == 16 && muted == 1 && spoken == "Mute On");
+            accept = false; // The window could not open.
+            assert(slider.hotkey(int(native_hotkeys::Kind::VolumeUp), nullptr, "Volume +", 340));
+            slider.tick(350, 1700000000000LL);
+            assert(slider.status().find("\"toast\":\"Volume 17\"") != std::string::npos);
+            assert(slider.suspend());
+        }
+        close(state3);
+        assert(system((std::string("rm -r ") + other).c_str()) == 0);
+    }
+
     // navigationOnly refuses hotkeys and notifyText.
     {
         alvidaa::Hooks nav;
@@ -517,6 +588,105 @@ int main(int argc, char** argv) {
     close(assets);
     close(state);
     return 0;
+}
+'''
+
+
+VOLUME_FIXTURE = r'''
+#include <cassert>
+#include <directfb.h>
+static DFBResult create_graphics(IDirectFB**);
+#include "app_volume_window.hpp"
+using OSD=AppVolumeWindow;
+static uint32_t screen[OSD::height+1][OSD::width+8];
+static int created,released,destroyed,flips,opacity,refuse_alpha,alpha_window;
+static IDirectFB dfb;static IDirectFBDisplayLayer layer;
+static IDirectFBWindow window;static IDirectFBSurface surface;
+static DFBResult create_graphics(IDirectFB** out){++created;*out=&dfb;return DFB_OK;}
+
+static void pixels(){
+    std::vector<uint32_t> base(OSD::card_width*OSD::card_height);
+    OSD::paint_base(base.data());
+    for(int level=0;level<=100;++level)for(bool muted:{false,true}){
+        auto card=base;
+        OSD::paint_level(card.data(),level,level,muted);
+        // The fill grows from the bottom, to within the antialiased round end.
+        const uint32_t color=muted?0xff8b98acu:0xff5fe2c0u;
+        const int bottom=OSD::track_top+OSD::track_height,top=bottom-OSD::track_height*level/100;
+        for(int y=OSD::track_top+7;y<bottom-7;++y){
+            const auto pixel=card[y*OSD::card_width+OSD::card_width/2];
+            if(y>top+1)assert(pixel==color);
+            if(y<top-1)assert(pixel==0xff36445au);
+        }
+        // Transparent corners and a smooth, premultiplied outline.
+        assert(card.front()==0&&card.back()==0);
+        bool soft=false;
+        for(auto pixel:card){
+            const uint32_t alpha=pixel>>24;
+            soft|=alpha>0&&alpha<255;
+            for(int shift=0;shift<24;shift+=8)assert((pixel>>shift&255)<=alpha);
+        }
+        assert(soft);
+    }
+}
+static void run(OSD& osd,uint64_t& now,unsigned ms){for(const auto end=now+ms;now<end;){now+=20;osd.tick(now);}}
+int main(){
+    pixels();
+    dfb.Release=[](IDirectFB*){++released;return DFB_OK;};
+    dfb.GetDisplayLayer=[](IDirectFB*,DFBDisplayLayerID,IDirectFBDisplayLayer** out){*out=&layer;return DFB_OK;};
+    layer.Release=[](IDirectFBDisplayLayer*){return DFB_OK;};
+    layer.CreateWindow=[](IDirectFBDisplayLayer*,const DFBWindowDescription* d,IDirectFBWindow** out){
+        const bool alpha=d->flags&DWDESC_CAPS;
+        assert(d->options&DWOP_GHOST);
+        assert(d->posx>960&&d->posx+d->width<=1920&&d->posy>=0&&d->posy+d->height<=1080);
+        if(alpha&&refuse_alpha){*out=reinterpret_cast<IDirectFBWindow*>(1);return DFB_FAILURE;}
+        alpha_window=alpha;*out=&window;return DFB_OK;};
+    window.Release=[](IDirectFBWindow*){return DFB_OK;};
+    window.Destroy=[](IDirectFBWindow*){++destroyed;return DFB_OK;};
+    window.GetSurface=[](IDirectFBWindow*,IDirectFBSurface** out){*out=&surface;return DFB_OK;};
+    window.SetOpacity=[](IDirectFBWindow*,u8 value){opacity=value;return DFB_OK;};
+    surface.Release=[](IDirectFBSurface*){return DFB_OK;};
+    surface.GetSize=[](IDirectFBSurface*,int* w,int* h){*w=OSD::width;*h=OSD::height;return DFB_OK;};
+    surface.GetPixelFormat=[](IDirectFBSurface*,DFBSurfacePixelFormat* f){*f=DSPF_ARGB;return DFB_OK;};
+    surface.Lock=[](IDirectFBSurface*,DFBSurfaceLockFlags,void** out,int* pitch){*out=screen;*pitch=sizeof screen[0];return DFB_OK;};
+    surface.Unlock=[](IDirectFBSurface*){return DFB_OK;};
+    surface.Flip=[](IDirectFBSurface*,const DFBRegion*,DFBSurfaceFlipFlags){++flips;return DFB_OK;};
+
+    // App session: the window owns its DirectFB instance.
+    OSD osd;uint64_t now=1000;
+    assert(!osd.show(101,false,now)&&!osd.window);
+    assert(osd.show(30,false,now)&&created==1&&alpha_window);
+    run(osd,now,100);
+    assert(osd.animating()&&opacity>0);
+    run(osd,now,300);
+    assert(!osd.animating()&&opacity==245);
+    const int settled=flips;
+    run(osd,now,200);
+    assert(flips==settled); // No drawing while it rests.
+    // At rest the card is copied one to one.
+    assert(!std::memcmp(&screen[OSD::margin+200][OSD::margin],&osd.card[200*OSD::card_width],OSD::card_width*4));
+    // A new step glides there, reuses the window and extends its life.
+    assert(osd.show(60,false,now)&&created==1);
+    run(osd,now,40);
+    assert(osd.shown>30&&osd.shown<60);
+    run(osd,now,1500);
+    assert(osd.shown==60&&osd.window&&!osd.animating());
+    // A step during the fade brings it back.
+    run(osd,now,340);
+    assert(osd.window&&opacity<245);
+    assert(osd.show(60,true,now));
+    run(osd,now,400);
+    assert(opacity==245&&!osd.animating());
+    run(osd,now,2100);
+    assert(!osd.window&&destroyed==1&&released==1&&opacity==0);
+
+    // Launcher: a borrowed instance is never configured or released here.
+    refuse_alpha=1;
+    assert(osd.show(5,false,now,&dfb)&&created==1&&!alpha_window);
+    osd.close();
+    assert(destroyed==2&&released==1);
+    for(auto& row:screen)for(int x=OSD::width;x<OSD::width+8;++x)assert(row[x]==0);
+    for(auto pixel:screen[OSD::height])assert(pixel==0);
 }
 '''
 
@@ -539,6 +709,18 @@ class NativeHotkeyTests(unittest.TestCase):
             result = subprocess.run(command, capture_output=True, text=True, timeout=30)
             self.assertEqual(result.returncode, 0, result.stderr)
             subprocess.run([str(root / 'fixture')], check=True, timeout=10)
+
+    def test_volume_window(self):
+        compiler = shutil.which('g++')
+        if not compiler:
+            self.skipTest('g++ required')
+        with tempfile.TemporaryDirectory() as directory:
+            binary = Path(directory) / 'volume'
+            subprocess.run([compiler, '-std=c++11', '-Wall', '-Wextra', '-Werror', '-O1',
+                            '-fsanitize=address,undefined', '-fno-sanitize-recover=all',
+                            '-I' + str(HERE), '-I' + str(HERE / 'dfb_abi/include'), '-x', 'c++', '-',
+                            '-o', str(binary)], input=VOLUME_FIXTURE, text=True, check=True, timeout=60)
+            subprocess.run([str(binary)], check=True, timeout=30)
 
     def test_shell_hotkey_routing_and_volume_step(self):
         compiler = shutil.which('g++')

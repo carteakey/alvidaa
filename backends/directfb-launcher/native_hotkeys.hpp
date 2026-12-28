@@ -296,6 +296,9 @@ inline size_t load_apm_ini_file(const char* path) {
 }
 
 inline Hotkey lookup(int key_symbol) {
+    // DIKS_CHANNEL_UP/DOWN belong to the foreground app, even if an INI
+    // entry tries to assign them to launcher shortcuts.
+    if(key_symbol==0xF046||key_symbol==0xF047)return {};
     const Hotkey builtin = default_lookup(key_symbol);
     if (builtin.kind != Kind::None && builtin.kind != Kind::App) {
         return builtin;
