@@ -150,6 +150,7 @@
         clampFocus(); saveCache(); draw();
       } else if (m.t === "apps") {
         S.apps = m.apps || S.apps || [];
+        S.shortcuts = m.shortcuts || S.shortcuts || [];
         preloadIcons(); clampFocus(); saveCache(); draw();
       }
     };

@@ -50,6 +50,23 @@ RECON_FILE = os.path.join(HERE, "recon-report.json")
 HOMEBREW_CATALOG_FILE = os.path.join(HERE, "..", "tools", "homebrew", "catalog.json")
 CONFIG_WRITE_LOCK = threading.Lock()
 WATCHER_DELAY_MAX = 60
+SHORTCUT_NAME_MAX = 60
+SHORTCUT_URL_MAX = 2048
+SHORTCUT_GLYPH_MAX = 8
+# Only tiles created through /api/shortcuts carry this flag, so the API can
+# edit and remove what it owns without touching hand-configured shortcuts
+# (Doom, Root Status) that were in config.json before the endpoint existed.
+SHORTCUT_CUSTOM_FLAG = "custom"
+
+
+class ShortcutError(Exception):
+    """A rejected custom web app edit; ``status`` is the HTTP status to answer."""
+
+    def __init__(self, message, status=400):
+        super().__init__(message)
+        self.status = status
+
+
 def _resolve_port(argv=None, env=None):
     args = sys.argv if argv is None else argv
     environ = os.environ if env is None else env
@@ -361,6 +378,151 @@ def update_watcher_settings(action, delay=None):
         new_text = json.dumps(config, indent=2) + "\n"
         _write_config_file(CONFIG_FILE, new_text, previous_text)
         return watcher_settings()
+
+
+def _read_server_config():
+    with open(CONFIG_FILE, encoding="utf-8") as f:
+        config = json.load(f)
+    if not isinstance(config, dict):
+        raise ValueError("server/config.json must contain a JSON object")
+    return config
+
+
+def _shortcut_entries(config):
+    entries = config.get("shortcuts", [])
+    if not isinstance(entries, list):
+        raise ValueError("shortcuts in server/config.json must be a JSON array")
+    return entries
+
+
+def _shortcut_field(value, field, limit):
+    if not isinstance(value, str):
+        raise ShortcutError(f"{field} is required")
+    text = value.strip()
+    if not text:
+        raise ShortcutError(f"{field} is required")
+    if len(text) > limit:
+        raise ShortcutError(f"{field} must be at most {limit} characters")
+    if any(ch < " " or ch == "\x7f" for ch in text):
+        raise ShortcutError(f"{field} must not contain control characters")
+    return text
+
+
+def validate_shortcut_url(raw):
+    """Return the trimmed URL, or raise ShortcutError for anything but http(s)."""
+    url = _shortcut_field(raw, "url", SHORTCUT_URL_MAX)
+    if any(ch.isspace() for ch in url):
+        raise ShortcutError("url must not contain spaces")
+    try:
+        parts = urllib.parse.urlsplit(url)
+        hostname = parts.hostname
+        parts.port  # raises ValueError on a malformed port, like hostname does on bad IPv6
+    except ValueError:
+        raise ShortcutError("url has an invalid host or port") from None
+    if parts.scheme.lower() not in ("http", "https"):
+        raise ShortcutError("url must start with http:// or https://")
+    if not (hostname or "").strip():
+        raise ShortcutError("url must include a host, for example https://example.com/")
+    return url
+
+
+def _shortcut_glyph(value):
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise ShortcutError("glyph must be text")
+    return _shortcut_field(value, "glyph", SHORTCUT_GLYPH_MAX) if value.strip() else ""
+
+
+def _shortcut_rows(entries):
+    """Normalize stored shortcuts for the API and the launcher clients."""
+    rows = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        name, url = entry.get("name"), entry.get("url")
+        if not isinstance(name, str) or not isinstance(url, str):
+            continue
+        if not name.strip() or not url.strip():
+            continue
+        row = {"name": name, "url": url,
+               SHORTCUT_CUSTOM_FLAG: entry.get(SHORTCUT_CUSTOM_FLAG) is True}
+        glyph = entry.get("glyph")
+        if isinstance(glyph, str) and glyph:
+            row["glyph"] = glyph
+        rows.append(row)
+    return rows
+
+
+def _find_shortcut(entries, key):
+    for index, entry in enumerate(entries):
+        if isinstance(entry, dict):
+            name = entry.get("name")
+            if isinstance(name, str) and name.strip().casefold() == key:
+                return index
+    return None
+
+
+def _save_server_config(config):
+    previous_text = None
+    try:
+        with open(CONFIG_FILE, encoding="utf-8") as f:
+            previous_text = f.read()
+    except OSError:
+        previous_text = None
+    _write_config_file(CONFIG_FILE, json.dumps(config, indent=2) + "\n", previous_text)
+
+
+def list_shortcuts():
+    with CONFIG_WRITE_LOCK:
+        return _shortcut_rows(_shortcut_entries(_read_server_config()))
+
+
+def upsert_shortcut(name, url, glyph=None):
+    """Add or update one user-added web app tile; returns every shortcut row."""
+    clean_name = _shortcut_field(name, "name", SHORTCUT_NAME_MAX)
+    clean_url = validate_shortcut_url(url)
+    clean_glyph = _shortcut_glyph(glyph)
+    entry = {"name": clean_name, "url": clean_url}
+    if clean_glyph:
+        entry["glyph"] = clean_glyph
+    entry[SHORTCUT_CUSTOM_FLAG] = True
+    with CONFIG_WRITE_LOCK:
+        config = _read_server_config()
+        entries = _shortcut_entries(config)
+        index = _find_shortcut(entries, clean_name.casefold())
+        if index is None:
+            entries.append(entry)
+        else:
+            existing = entries[index]
+            if existing.get(SHORTCUT_CUSTOM_FLAG) is not True:
+                raise ShortcutError(
+                    f"'{existing.get('name')}' is a built-in shortcut; choose another name",
+                    409)
+            entries[index] = entry
+        config["shortcuts"] = entries
+        _save_server_config(config)
+    return _shortcut_rows(entries)
+
+
+def remove_shortcut(name):
+    """Remove one user-added web app tile; returns the remaining shortcut rows."""
+    key = _shortcut_field(name, "name", SHORTCUT_NAME_MAX).casefold()
+    with CONFIG_WRITE_LOCK:
+        config = _read_server_config()
+        entries = _shortcut_entries(config)
+        index = _find_shortcut(entries, key)
+        if index is None:
+            raise ShortcutError(f"no shortcut named '{name.strip()}'", 404)
+        existing = entries[index]
+        if existing.get(SHORTCUT_CUSTOM_FLAG) is not True:
+            raise ShortcutError(
+                f"'{existing.get('name')}' is a built-in shortcut; remove it from "
+                "server/config.json", 409)
+        del entries[index]
+        config["shortcuts"] = entries
+        _save_server_config(config)
+    return _shortcut_rows(entries)
 
 
 def _write_config_file(path, new_text, previous_text=None):
@@ -1023,11 +1185,37 @@ class Handler(SimpleHTTPRequestHandler):
         return parsed.scheme in ("http", "https") and bool(host) \
             and parsed.netloc.lower() == host.lower()
 
+    def _json_object_body(self, limit):
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            raise ShortcutError("invalid Content-Length") from None
+        if n <= 0 or n > limit:
+            raise ShortcutError(f"request body must be 1-{limit} bytes")
+        try:
+            data = json.loads(self.rfile.read(n).decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            raise ShortcutError("invalid JSON body") from None
+        if not isinstance(data, dict):
+            raise ShortcutError("JSON body must be an object")
+        return data
+
+    def _broadcast_shortcuts(self, rows):
+        """Push new tiles to open launcher pages over their existing "apps" event."""
+        bridge = getattr(self, "bridge", None)
+        if bridge is None:
+            return
+        try:
+            bridge._emit({"t": "apps",
+                          "shortcuts": [r for r in rows if r.get("name") and r.get("url")]})
+        except Exception:
+            pass
+
     def do_OPTIONS(self):
         # CORS preflight — Cobalt sends it for cross-origin POSTs from file://
         self.send_response(200)
         self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
         self.send_header("Content-Length", "0")
         self.end_headers()
@@ -1043,6 +1231,12 @@ class Handler(SimpleHTTPRequestHandler):
         if u.path == "/api/watcher":
             try:
                 return self._json({"ok": True, **watcher_settings()})
+            except (OSError, ValueError) as e:
+                return self._json({"ok": False, "error": str(e)}, 500)
+
+        if u.path == "/api/shortcuts":
+            try:
+                return self._json({"ok": True, "shortcuts": list_shortcuts()})
             except (OSError, ValueError) as e:
                 return self._json({"ok": False, "error": str(e)}, 500)
 
@@ -1251,6 +1445,19 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"ok": False, "error": str(e)}, 500)
             return self._json({"ok": True, **settings})
 
+        if u.path == "/api/shortcuts":
+            if not self._same_origin():
+                return self._json({"ok": False, "error": "same-origin request required"}, 403)
+            try:
+                data = self._json_object_body(4096)
+                rows = upsert_shortcut(data.get("name"), data.get("url"), data.get("glyph"))
+            except ShortcutError as e:
+                return self._json({"ok": False, "error": str(e)}, e.status)
+            except (OSError, ValueError) as e:
+                return self._json({"ok": False, "error": str(e)}, 500)
+            self._broadcast_shortcuts(rows)
+            return self._json({"ok": True, "shortcuts": rows})
+
         if u.path == "/api/probe":
             n = int(self.headers.get("Content-Length") or 0)
             raw = self.rfile.read(n) if n else b"{}"
@@ -1278,6 +1485,22 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"ok": True, "bytes": len(raw)})
             except OSError as e:
                 return self._json({"ok": False, "error": str(e)})
+        self.send_error(404)
+
+    def do_DELETE(self):
+        u = urllib.parse.urlparse(self.path)
+        if u.path == "/api/shortcuts":
+            if not self._same_origin():
+                return self._json({"ok": False, "error": "same-origin request required"}, 403)
+            q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
+            try:
+                rows = remove_shortcut(q.get("name", ""))
+            except ShortcutError as e:
+                return self._json({"ok": False, "error": str(e)}, e.status)
+            except (OSError, ValueError) as e:
+                return self._json({"ok": False, "error": str(e)}, 500)
+            self._broadcast_shortcuts(rows)
+            return self._json({"ok": True, "shortcuts": rows})
         self.send_error(404)
 
 def main():
