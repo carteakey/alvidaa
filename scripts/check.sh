@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Repo health check — read-only, safe to run any time.
 #
-#   1. generated tables match their JSON sources (inventory, exploits),
-#      and the inventory generator passes its tests
+#   1. generated tables and the contributor list match their JSON sources
+#      (inventory, exploits), and the inventory generator passes its tests
 #   2. every tracked python file parses
 #   3. every tracked shell script passes `bash -n`
 #   4. every relative markdown link resolves
@@ -23,7 +23,7 @@ fail=0
 
 step() { printf '\n==> %s\n' "$*"; }
 
-step "1/10 generated tables vs JSON sources"
+step "1/10 generated tables and contributors vs JSON sources"
 python3 scripts/gen-inventory.py --check || fail=1
 python3 scripts/gen-exploits.py --check || fail=1
 python3 scripts/test_gen_inventory.py || fail=1
