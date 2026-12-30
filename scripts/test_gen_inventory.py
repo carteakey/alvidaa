@@ -13,9 +13,12 @@ gen = runpy.run_path(str(GEN))
 is_verified = gen["is_verified"]
 split_firmwares = gen["split_firmwares"]
 tested_models_block = gen["tested_models_block"]
+parse_contributor = gen["parse_contributor"]
+contributors = gen["contributors"]
+contributors_block = gen["contributors_block"]
 
 
-def row(model="TV1", firmware="09.Q01", **capabilities):
+def row(model="TV1", firmware="09.Q01", tested_by=None, **capabilities):
     return {
         "id": firmware,
         "model": model,
@@ -24,7 +27,7 @@ def row(model="TV1", firmware="09.Q01", **capabilities):
         "vidaa_os": "U09.60",
         "transport_protocol": "3290",
         "browser": "Chromium 111",
-        "tested_by": ["gh:fixture"],
+        "tested_by": ["gh:fixture"] if tested_by is None else tested_by,
         "capabilities": capabilities,
     }
 
@@ -101,6 +104,102 @@ class MatrixBlockTests(unittest.TestCase):
             gen["sync_counts"]("no markers here", {"BUILDS": 7})
 
 
+class ContributorIdentityTests(unittest.TestCase):
+    """The `tested_by` spellings the inventory skill allows are one person each."""
+
+    def identity(self, entry):
+        return parse_contributor(entry)[0]
+
+    def test_github_spellings_are_one_person(self):
+        for entry in ("gh:alice", "github:alice", "@alice", "@Alice", "alice",
+                      {"github": "alice"}, {"name": "@alice"},
+                      {"name": "Alice", "url": "https://github.com/alice"},
+                      "https://github.com/alice/"):
+            with self.subTest(entry=entry):
+                self.assertEqual(self.identity(entry), ("github", "alice"))
+
+    def test_reddit_spellings_are_one_person(self):
+        for entry in ("reddit:bob", "u/bob", "u/Bob", {"reddit": "bob"},
+                      {"name": "u/bob"}, "https://reddit.com/user/bob",
+                      "https://www.reddit.com/u/bob/"):
+            with self.subTest(entry=entry):
+                self.assertEqual(self.identity(entry), ("reddit", "bob"))
+
+    def test_the_same_handle_on_two_platforms_is_two_people(self):
+        self.assertNotEqual(self.identity("gh:dave"), self.identity("reddit:dave"))
+
+    def test_anonymous_entries_merge_on_their_label(self):
+        self.assertEqual(self.identity({"name": "unit owner"}),
+                         self.identity({"name": "unit owner",
+                                        "url": "https://example.invalid/report"}))
+        self.assertNotEqual(self.identity({"name": "unit owner"}),
+                            self.identity({"name": "LO (unit owner)"}))
+
+    def test_label_is_the_rendering_the_matrix_uses(self):
+        self.assertEqual(parse_contributor("gh:alice")[1],
+                         "[@alice](https://github.com/alice)")
+        self.assertEqual(parse_contributor("u/bob")[1],
+                         "[u/bob](https://reddit.com/user/bob)")
+        self.assertEqual(parse_contributor({"name": "n", "url": "https://x.invalid"})[1],
+                         "[n](https://x.invalid)")
+        self.assertEqual(parse_contributor({"name": "unit owner"})[1], "unit owner")
+
+
+class ContributorsBlockTests(unittest.TestCase):
+    def test_each_reporter_gets_one_row_with_the_builds_that_credit_them(self):
+        text = contributors_block([
+            row(model="A-TV", firmware="09.Q01", tested_by=["gh:alice"]),
+            row(model="B-TV", firmware="09.Q02", tested_by=["gh:alice"]),
+            row(model="C-TV", firmware="09.Q03", tested_by=["u/bob"]),
+        ])
+        self.assertIn("**2 reporters.**", text)
+        self.assertIn("| [@alice](https://github.com/alice) | 2 | A-TV — 09.Q01; B-TV — 09.Q02 |", text)
+        self.assertIn("| [u/bob](https://reddit.com/user/bob) | 1 | C-TV — 09.Q03 |", text)
+        self.assertLess(text.index("alice"), text.index("bob"))
+
+    def test_a_row_credits_a_person_once(self):
+        people = contributors([row(tested_by=["gh:alice", "@alice"])])
+        self.assertEqual(len(people), 1)
+        self.assertEqual(len(people[0][2]), 1)
+
+    def test_a_pipe_inside_a_model_stays_in_its_cell(self):
+        text = contributors_block([row(model="A|B", tested_by=["gh:alice"])])
+        self.assertIn("A\\|B — 09.Q01", text)
+
+    def test_order_is_independent_of_input_order(self):
+        rows = [row(model="A", firmware="09.Q01", tested_by=["gh:carol"]),
+                row(model="B", firmware="09.Q02", tested_by=["gh:alice"]),
+                row(model="C", firmware="09.Q03", tested_by=["gh:bob"]),
+                row(model="D", firmware="09.Q04", tested_by=["gh:alice"]),
+                row(model="E", firmware="09.Q05", tested_by=[{"name": "unit owner"}]),
+                row(model="F", firmware="09.Q06", tested_by=["@alice"])]
+        forward = [(label, [build["model"] for build in builds])
+                   for _identity, label, builds in contributors(rows)]
+        backward = [(label, [build["model"] for build in builds])
+                    for _identity, label, builds in contributors(list(reversed(rows)))]
+        self.assertEqual(forward, backward)
+        self.assertEqual(forward[0], ("[@alice](https://github.com/alice)", ["B", "D", "F"]))
+        self.assertEqual(forward[-1][0], "unit owner")
+
+    def test_a_second_spelling_of_one_person_adds_no_row(self):
+        rows = [row(model="A", firmware="09.Q01", tested_by=["gh:alice"]),
+                row(model="B", firmware="09.Q02", tested_by=["@alice"]),
+                row(model="C", firmware="09.Q03", tested_by=["@Alice"])]
+        people = contributors(rows)
+        self.assertEqual(len(people), 1)
+        # the spelling most reports use wins, so display never depends on order
+        self.assertEqual(people[0][1], "[@alice](https://github.com/alice)")
+        self.assertEqual([build["model"] for build in people[0][2]], ["A", "B", "C"])
+
+    def test_anonymous_placeholders_rank_after_named_reporters(self):
+        text = contributors_block([
+            row(model="A", firmware="09.Q01", tested_by=[{"name": "unit owner"}]),
+            row(model="B", firmware="09.Q02", tested_by=[{"name": "unit owner"}]),
+            row(model="C", firmware="09.Q03", tested_by=["gh:alice"]),
+        ])
+        self.assertLess(text.index("[@alice]"), text.index("unit owner"))
+
+
 class CommandLineTests(unittest.TestCase):
     """End-to-end: regenerate a fixture tree, then prove --check catches drift."""
 
@@ -139,6 +238,19 @@ The classification legend stays hand written.
 <!-- INVENTORY:START -->
 <!-- INVENTORY:END -->
 """
+    FIXTURE_CONTRIBUTORS = """# Contributors
+
+## Maintainers
+
+| Maintainer | Focus |
+| --- | --- |
+| [@maintainer](https://github.com/maintainer) | the hand curated part |
+
+## Model reporters
+
+<!-- CONTRIBUTORS:START -->
+<!-- CONTRIBUTORS:END -->
+"""
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="gen-inventory-"))
@@ -151,6 +263,7 @@ The classification legend stays hand written.
         self.write("README.md", self.FIXTURE_README)
         self.write("docs/research/TESTED-MODELS.md", self.FIXTURE_TESTED)
         self.write("docs/research/10-patched-firmware-playbook.md", self.FIXTURE_PLAYBOOK)
+        self.write("CONTRIBUTORS.md", self.FIXTURE_CONTRIBUTORS)
 
     def write(self, rel, text):
         (self.tmp / rel).write_text(text, encoding="utf-8")
@@ -176,6 +289,13 @@ The classification legend stays hand written.
         readme = self.read("README.md")
         self.assertIn("<!-- COUNT:BUILDS -->2<!-- /COUNT:BUILDS -->", readme)
         self.assertIn("<!-- COUNT:VERIFIED -->1<!-- /COUNT:VERIFIED -->", readme)
+
+        contributors_md = self.read("CONTRIBUTORS.md")
+        self.assertIn("**1 reporter.**", contributors_md)
+        self.assertIn("| [@fixture](https://github.com/fixture) | 2 | "
+                      "UNCONFIRMED-TV — 09.Q02; VERIFIED-TV — 09.Q01 |", contributors_md)
+        self.assertIn("| [@maintainer](https://github.com/maintainer) | the hand curated part |",
+                      contributors_md)
 
         checked = self.run_script("--check")
         self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
@@ -204,6 +324,27 @@ The classification legend stays hand written.
         stale = self.run_script("--check")
         self.assertEqual(stale.returncode, 1)
         self.assertIn("README.md", stale.stdout)
+
+    def test_check_fails_on_a_hand_edited_contributor_row(self):
+        self.assertEqual(self.run_script().returncode, 0)
+        contributors_md = self.read("CONTRIBUTORS.md")
+        self.write("CONTRIBUTORS.md", contributors_md.replace("| 2 |", "| 1 |", 1))
+
+        stale = self.run_script("--check")
+        self.assertEqual(stale.returncode, 1)
+        self.assertIn("CONTRIBUTORS.md", stale.stdout)
+
+        self.assertEqual(self.run_script().returncode, 0)
+        self.assertEqual(self.run_script("--check").returncode, 0)
+
+    def test_missing_contributor_markers_fail_cleanly_and_write_nothing(self):
+        self.write("CONTRIBUTORS.md", "# Contributors\n\nNo markers here.\n")
+
+        failed = self.run_script("--check")
+        self.assertEqual(failed.returncode, 1)
+        self.assertIn("CONTRIBUTORS:START", failed.stderr)
+        self.assertNotIn("Traceback", failed.stderr)
+        self.assertIn("<!-- COUNT:BUILDS -->0<!-- /COUNT:BUILDS -->", self.read("README.md"))
 
 
 if __name__ == "__main__":

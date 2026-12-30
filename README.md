@@ -100,5 +100,7 @@ Community research and third-party projects built on top of alvidaa:
 
 Built something open-source on alvidaa? Open a PR to add it here.
 
-See [maintainers, contributors and prior work](CONTRIBUTORS.md) for the people
-and projects behind alvidaa. Released under the [MIT license](LICENSE).
+See [maintainers, model reporters and prior work](CONTRIBUTORS.md) for the
+people and projects behind alvidaa — the model reporter list there is generated
+from the compatibility inventory, so it cannot drift. Released under the
+[MIT license](LICENSE).

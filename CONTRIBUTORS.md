@@ -64,22 +64,83 @@ See the full live list on [GitHub Contributors](https://github.com/carteakey/alv
 
 ---
 
-## Additional model reporters
+## Model reporters
 
-[@SayanthD](https://github.com/SayanthD),
-[@crazz](https://github.com/crazz),
-[@Bakanda07](https://github.com/Bakanda07),
-[@SiMo3373](https://github.com/SiMo3373),
-[@SGNight](https://github.com/SGNight),
-[@JavToscano](https://github.com/JavToscano),
-[@GabrielRoc](https://github.com/GabrielRoc),
-[@elshorbagy38](https://github.com/elshorbagy38),
-[@Eisenfisch](https://github.com/Eisenfisch),
-[@fernandesyuri33](https://github.com/fernandesyuri33),
-[@krisstakos](https://github.com/krisstakos),
-[@MacRib](https://github.com/MacRib).
+Every report in the [compatibility table](docs/research/TESTED-MODELS.md) credits
+the person who sent it. The table below is generated from `tested_by` in
+[`docs/research/inventory.json`](docs/research/inventory.json) by
+`scripts/gen-inventory.py` — add or correct a credit in the JSON, never here.
 
-See the [compatibility table](docs/research/TESTED-MODELS.md) for all reports and their authors.
+<!-- CONTRIBUTORS:START -->
+**60 reporters.**
+
+| Reporter | Reports | Builds |
+| --- | --- | --- |
+| [@jasimancas](https://github.com/jasimancas) | 2 | 65U70QEVS (65U7QE) — V0000.09.60I.Q0804; VS1140FE2_0407 (Toshiba-Vestel, brand tve) — V0000.09.09R.Q0107 |
+| [@oOHiyoriOo](https://github.com/oOHiyoriOo) | 2 | 100U7Q (100U70QEVS) — V0000.09.60I.Q0813; HE40E5600FFWTS — V0100.01.00A.N0410 |
+| [@SGNight](https://github.com/SGNight) | 2 | 55M650ME — V0000.09.09C.P0930 (55M650ME); 55M650ME — V0000.09.62Q.Q1012 |
+| [@aadnaane](https://github.com/aadnaane) | 1 | 50A6Q (50A60QXVT) — V0000.09.61B.Q0721 |
+| [@aleskxyz](https://github.com/aleskxyz) | 1 | 75U7KQ; 65E86GEVS; 65A67GEVS (75U63KAVS / 65E8GE / 65A67GEVS_0002) — V0000.09.09O.P0930 |
+| [@AlexBsrd](https://github.com/AlexBsrd) | 1 | 43E7HQ (internal 43A56FEVS) — V0000.09.09G.P0930 |
+| [@am1re](https://github.com/am1re) | 1 | 55U61KEVS; 75E86GAVS (retail 75U8KQTUK); 75E7KQ Pro; 65U6KE; 55E86GEVS (retail 55U8KQ) — V0000.09.62C.Q0924 |
+| [@antmagl](https://github.com/antmagl) | 1 | 43A5LE (internal 43A60LEVS_0002) — V0000.09.60A.Q0707 |
+| [@Bakanda07](https://github.com/Bakanda07) | 1 | 55A56FEVS — V0000.06.12K.N1213 |
+| [@carteakey](https://github.com/carteakey) | 1 | 50A51HUV — 09.01O.P0813 |
+| [@crazz](https://github.com/crazz) | 1 | 55U70QEVS (serial type 55U7QE) — V0000.09.60I.Q0804 (55U70QEVS) |
+| [@damiennnnn](https://github.com/damiennnnn) | 1 | 55E7QTUK (internal 55E70QEVS_0002, serial type 55E7QE) — V0000.09.09D.P1001 (UK) |
+| [@davidfeldner](https://github.com/davidfeldner) | 1 | 55U61KEVS — V0000.07.50T.N1222 |
+| [@Eisenfisch](https://github.com/Eisenfisch) | 1 | 55S7SA (internal 55S7SAVS_01, serial type 55S7SA) — V0000.09.60E.Q0516 (55S7SA) |
+| [@elshorbagy38](https://github.com/elshorbagy38) | 1 | 50A53FEVS_0006 (HAAM / Welcome OEM, brand=wel) — V0000.09.09F.P0930 |
+| [@EmoFa](https://github.com/EmoFa) | 1 | 32A35HUV — V0000.09.01O.P0814 |
+| [@EvzenP](https://github.com/EvzenP) | 1 | 75UR9S — V0000.09.60W.Q0624 |
+| [@fernandesyuri33](https://github.com/fernandesyuri33) | 1 | 75A61GEVS — V0000.09.09A.P0930 (75A61GEVS) |
+| [@FloGerber](https://github.com/FloGerber) | 1 | 75U7KQ; 65E86GEVS; 65A67GEVS (75U63KAVS / 65E8GE / 65A67GEVS_0002) — V0000.09.09O.P0930 |
+| [@GabrielRoc](https://github.com/GabrielRoc) | 1 | 70A6K (internal 70A51HSV) — V0000.09.09K.P1124 |
+| [@gitgost-sa2](https://github.com/gitgost-sa2) | 1 | 43A5FE — V0010.09.09A.P0930 |
+| [@gonzule](https://github.com/gonzule) | 1 | 50A7HAU (internal 50A6GA) — V0000.06.12X.N1212 |
+| [@gwerneckp](https://github.com/gwerneckp) | 1 | 55U65QEVS (retail 55U7QTUK; serial type 55U6QE) — V0000.09.60A.Q0602 (55U65QEVS) |
+| [@Hlushok](https://github.com/Hlushok) | 1 | 43A6K (internal 43A53FEVS_0011) — V0000.09.09C.P0930 |
+| [@JacksonDCollins](https://github.com/JacksonDCollins) | 1 | 55A7KAU (internal 55U66GAVT) — V0000.09.09O.P1015 |
+| [@JavToscano](https://github.com/JavToscano) | 1 | 50A6GV — V0015.09.01X.P0819 |
+| [@jaypaulb](https://github.com/jaypaulb) | 1 | 55U61KEVS; 75E86GAVS (retail 75U8KQTUK); 75E7KQ Pro; 65U6KE; 55E86GEVS (retail 55U8KQ) — V0000.09.62C.Q0924 |
+| [@JustSchwendi](https://github.com/JustSchwendi) | 1 | 55U61KEVS; 75E86GAVS (retail 75U8KQTUK); 75E7KQ Pro; 65U6KE; 55E86GEVS (retail 55U8KQ) — V0000.09.62C.Q0924 |
+| [@kingpandacc](https://github.com/kingpandacc) | 1 | 75U8QTUK — V0000.09.60I.Q0813 (UK) |
+| [@krisstakos](https://github.com/krisstakos) | 1 | 43A5FE — V0000.09.09F.P0930 (43A5FE) |
+| [@LastThylacine](https://github.com/LastThylacine) | 1 | 65A85QEVS — V0000.09.60A.Q0602 |
+| [@lhenr1que](https://github.com/lhenr1que) | 1 | 43Q60QUV (retail 43Q6QV) — V0000.09.60L.Q0623 (43Q60QUV) |
+| [@MacRib](https://github.com/MacRib) | 1 | 65Q70QEVS_0002 — V0000.09.60A.Q0602 (65Q70QEVS_0002) |
+| [@Malifer1](https://github.com/Malifer1) | 1 | 55U77SL (internal 55U73SEVS_26, serial type 55U7SE) — V0000.09.60B.Q0516 |
+| [@mattiacolombomc](https://github.com/mattiacolombomc) | 1 | 43E7DS (43Q60SEVS_02, serial type 43E7SE) — 09.60W.Q0612 |
+| [@MewX](https://github.com/MewX) | 1 | 65U8HAU (65E83GAVT, serial type 65U8H / intl 65U8HQ) — V0000.06.29X.P0813 (AU) |
+| [@miramaki](https://github.com/miramaki) | 1 | 55U61KEVS; 75E86GAVS (retail 75U8KQTUK); 75E7KQ Pro; 65U6KE; 55E86GEVS (retail 55U8KQ) — V0000.09.62C.Q0924 |
+| [@mustafaGlobal](https://github.com/mustafaGlobal) | 1 | 55E75LEVS — V0000.09.61B.Q0704 |
+| [@noctonca](https://github.com/noctonca) | 1 | 75U7KQ; 65E86GEVS; 65A67GEVS (75U63KAVS / 65E8GE / 65A67GEVS_0002) — V0000.09.09O.P0930 |
+| [@phaltmea](https://github.com/phaltmea) | 1 | 55U61KEVS; 75E86GAVS (retail 75U8KQTUK); 75E7KQ Pro; 65U6KE; 55E86GEVS (retail 55U8KQ) — V0000.09.62C.Q0924 |
+| [@ponciusz](https://github.com/ponciusz) | 1 | 65U7NQTUK — 09.61B.Q0704 |
+| [@PureBreadBagel](https://github.com/PureBreadBagel) | 1 | VS1165UD1_0400 (Toshiba/Vestel; retail model unconfirmed) — V0000.06.10S.N1222 |
+| [@roelven](https://github.com/roelven) | 1 | 50U7DSE (internal 50U73SEVS_01, serial type 50U7SE) — V0000.09.62N.Q0923 |
+| [@rtype-cpu](https://github.com/rtype-cpu) | 1 | 100U7SAU (SSDP modelName 100U7QE) — V02.09.50U.Q0311 |
+| [@ryjr2ddznn-lab](https://github.com/ryjr2ddznn-lab) | 1 | 43E7DS (43Q60SEVS_02, serial type 43E7SE) — 09.60W.Q0612 |
+| [@SayanthD](https://github.com/SayanthD) | 1 | 43E70QEVS (retail 43Q6Q) — V0000.09.60W.Q0612 (43E70QEVS) |
+| [@SiMo3373](https://github.com/SiMo3373) | 1 | 32A4Q — V0008.09.60U.Q0609 |
+| [@TioLen](https://github.com/TioLen) | 1 | 55A6NV (platform model 55A60QUV) — V0000.09.60L.Q0623 |
+| [@VaheSaroyan](https://github.com/VaheSaroyan) | 1 | 65C350LE (Toshiba-branded) — V0000.09.09H.P0930 |
+| [@vitokornelio](https://github.com/vitokornelio) | 1 | 85U75LEVS (serial type 85U7LE) — V0000.09.61B.Q0704 (EU_B) |
+| [@vsinh14](https://github.com/vsinh14) | 1 | 85U7SE — V0000.09.62M.Q0921 |
+| [u/____dls](https://reddit.com/user/____dls) | 1 | ? — 09.60V.Q0612 (build date unconfirmed) |
+| [u/Affectionate-End-601](https://reddit.com/user/Affectionate-End-601) | 1 | 55A60LEVS — 09.60V.Q0612 (2026-07 EU_A) |
+| [u/pavanjadhaw](https://reddit.com/user/pavanjadhaw) | 1 | 65U7H (board 65A65GAVT) — V0000.06.29X.P0813 (IN) |
+| [u/possibly_matt](https://reddit.com/user/possibly_matt) | 1 | 55S7NEVS (MT9618 unit; S7N board family — same build covers 55U75LEVS / 65S7NAVS / 75S7NAVS) — 09.60X.Q0609 (2026-06) |
+| [u/sl3yr84](https://reddit.com/user/sl3yr84) | 1 | 65A70LAVT (serial type 65A7NA) — V0000.09.60A.Q0707 (65A70LAVT) |
+| [u/Sufficient_Damage541](https://reddit.com/user/Sufficient_Damage541) | 1 | 43A6KTUK (internal 43A53FEVS_0011) — V0011.09.09C.P0930 |
+| [u/Wing-Tsit-Chong](https://reddit.com/user/Wing-Tsit-Chong) | 1 | 43A60LEVS — 09.60V.Q0612 (2026-07) |
+| unit owner | 3 | 43A60LEVS — 09.60V.Q0612 (2026-07); 55U67LEVS (55U6LE series) — V0000.09.60A.Q0707 (55U67LEVS); 65UR9S — V0000.09.60V.Q0618 |
+| LO (unit owner) | 1 | 43E7NQ — V0002.09.60A.Q0707 |
+<!-- CONTRIBUTORS:END -->
+
+Reporters who contributed code, docs or reviews instead of a report are credited
+under [Contributors](#contributors) above, and the full live list is on
+[GitHub Contributors](https://github.com/carteakey/alvidaa/graphs/contributors).
 
 ## Acknowledgements
 
