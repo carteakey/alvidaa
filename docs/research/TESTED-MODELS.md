@@ -1,6 +1,6 @@
 # Tested models & how to report yours
 
-[Search and filter reports](../compatibility.md) or browse the table below.
+[Search and filter reports](../compatibility.md) or browse the tables below.
 Match the **model and full firmware string** in the table, then check the
 [model guide](../models/README.md) and the evidence below before installing.
 A missing row means we lack a report for that build.
@@ -22,14 +22,34 @@ on your own LAN.
 
 ## The full matrix
 
+Every row comes from [`inventory.json`](inventory.json) and is rendered by
+`scripts/gen-inventory.py`. One rule splits the rows into two tables:
+
+- **Verified** — the row names a concrete model and firmware, and at least one
+  capability on that exact build is a confirmed positive: `working` or
+  `achieved`. A verified row is verified only for the capabilities it lists, so
+  a build confirmed for pairing alone still shows `untested` in the launcher
+  columns.
+- **Unconfirmed** — every other row: the model or firmware is `?`, the report
+  itself flags that identity as unconfirmed (its model or firmware string
+  carries `unconfirmed`, `not read` or `not probed`), or no capability was
+  confirmed, so the row carries only `untested`, `trial`, `partial`, `blocked`,
+  or a neutral observation (`open`, `closed`, `gated`, `armed`, `n-a`).
+
+A successful `trial` never verifies a build. The same rule drives the
+verified/unconfirmed filter in the [Compatibility Explorer](../compatibility.md).
+
 <!-- INVENTORY:START -->
+### Verified
+
+**54 builds.**
+
 | Model | Region | SoC | VIDAA OS | Firmware | `transport_protocol` | Browser | External Launcher | Native Launcher (DirectFB) | Legacy Native Home | Root chain | Tested by |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 50A51HUV | US/CAN | MTK9602 | U09.01 | 09.01O.P0813 | 3290 | Chromium 111 "odin" | working | working | working | achieved | [@carteakey](https://github.com/carteakey) |
 | 55S7NEVS (MT9618 unit; S7N board family — same build covers 55U75LEVS / 65S7NAVS / 75S7NAVS) | EU | MTK9618 | U09.60 | 09.60X.Q0609 (2026-06) | ? | Chromium 111 | untested | untested | untested | achieved | [u/possibly_matt](https://reddit.com/user/possibly_matt) |
 | 55A60LEVS | EU_A | MTK9603 | 9.0 | 09.60V.Q0612 (2026-07 EU_A) | 3290 | Chromium 111.5563.5.1 | untested | untested | untested | blocked | [u/Affectionate-End-601](https://reddit.com/user/Affectionate-End-601) |
 | 43A60LEVS | EU_A (ITA) | MTK9603 | U09.60 | 09.60V.Q0612 (2026-07) | 3290 | Chromium 111 (armv7l; UA SurfMaster/7.1.10) | working | untested | untested | untested | [u/Wing-Tsit-Chong](https://reddit.com/user/Wing-Tsit-Chong), unit owner |
-| ? | ? | MTK9603 | 9.0 | 09.60V.Q0612 (build date unconfirmed) | ? | ? | untested | untested | untested | untested | [u/____dls](https://reddit.com/user/____dls) |
 | 65U8HAU (65E83GAVT, serial type 65U8H / intl 65U8HQ) | AU (EM_C / AUS, SSDP region 0) | MTK9900 (aarch64) | U06.29 | V0000.06.29X.P0813 (AU) | 3160 | Chrome 88.0.4324.182 (Linux aarch64, Odin) | working | untested | untested | blocked | [@MewX](https://github.com/MewX) |
 | 65U7H (board 65A65GAVT) | India (EM_C, countryID IND) | MTK9900 (aarch64) | U06.29 | V0000.06.29X.P0813 (IN) | 3160 | Chrome 88.0.4324.182 (Linux aarch64, Odin) | untested | untested | untested | blocked | [u/pavanjadhaw](https://reddit.com/user/pavanjadhaw) |
 | HE40E5600FFWTS | ? (EU, German-language docs) | MT53xx / MT5863 class (armv7 Cortex-A53) | pre-9 (Linux 3.18.25, glibc 2.18, BusyBox 1.18.5, sysvinit) | V0100.01.00A.N0410 | untested (vector did not use MQTT) | hisenseUI (Chromium 59.0.3071.115, opera4x) + hisense_browser (separate process, DevTools 9224, --disable-web-security) | untested | untested | untested | achieved | [@oOHiyoriOo](https://github.com/oOHiyoriOo) |
@@ -44,13 +64,11 @@ on your own LAN.
 | 43A5FE | EU | MTK9602 | U07.51 | V0010.09.09A.P0930 | 3290 | Chromium 111 "odin" | untested | untested | untested | achieved | [@gitgost-sa2](https://github.com/gitgost-sa2) |
 | 55E7QTUK (internal 55E70QEVS_0002, serial type 55E7QE) | UK (GBR; bridge region EU_A; SSDP blob region=0) | MTK9603 | U09.09 | V0000.09.09D.P1001 (UK) | 3290 | Chromium 111 "odin" (armv7l UA, Odin/111.5563.5.1, api 3.0.1) | working | untested | untested | achieved | [@damiennnnn](https://github.com/damiennnnn) |
 | 32A35HUV | CAN | MTK9602 | U09.01 | V0000.09.01O.P0814 | 3290 | Chromium 111 | working | untested | untested | achieved | [@EmoFa](https://github.com/EmoFa) |
-| 50A7HAU (internal 50A6GA) | AU (Australia) | MTK9602 | U06.12 | V0000.06.12X.N1212 | 3290 | Chromium 88.0.4324.182 (armv7l) | untested | untested | untested | untested | [@gonzule](https://github.com/gonzule) |
 | 55E75LEVS | EU_A (BIH) | MTK9618 (mt5879; aarch64 kernel, armhf userland) | U09.61 | V0000.09.61B.Q0704 | 3290 | Chromium 111 "odin" (ViewPort/5.2.20, aarch64 UA) | untested | untested | working | achieved | [@mustafaGlobal](https://github.com/mustafaGlobal) |
 | 55U61KEVS; 75E86GAVS (retail 75U8KQTUK); 75E7KQ Pro; 65U6KE; 55E86GEVS (retail 55U8KQ) | EU_A (DEU); EU_A (HUN); AT/EU; EU_A (UKR) | MTK9618 (aarch64 kernel, armhf userland) | U09.62 | V0000.09.62C.Q0924 | 3290 | Chromium 111 "odin" (aarch64 UA) | untested | untested | working | achieved | [@miramaki](https://github.com/miramaki), [@jaypaulb](https://github.com/jaypaulb), [@JustSchwendi](https://github.com/JustSchwendi), [@phaltmea](https://github.com/phaltmea), [@am1re](https://github.com/am1re) |
 | 43A6K (internal 43A53FEVS_0011) | EU_A (SSDP region 0) | MTK9602 (DevKit platform MTK9602_EU_A; armv7l) | U09.09 | V0000.09.09C.P0930 | 3290 | Chromium 111.0.0.0 UA / odin (armv7l; exact patch unconfirmed) | working | untested | working | achieved | [@Hlushok](https://github.com/Hlushok) |
 | 65C350LE (Toshiba-branded) | ? | ? | U09.09 | V0000.09.09H.P0930 | not-exposed-over-SSDP (dd.xml stub on :3366 carrying only friendlyName/manufacturer/modelName; pairing handled by Sidee, profile 'modern', brand 'tos') | ? | untested | untested | untested | untested | [@VaheSaroyan](https://github.com/VaheSaroyan) |
 | 50U7DSE (internal 50U73SEVS_01, serial type 50U7SE) | EU_A (DEU) | MTK9618 (mt16587/mt5879; aarch64 kernel, armhf userland) | U09.62 | V0000.09.62N.Q0923 | 3290 | Chromium 111 "odin" (multi-shell UA: Weblayer/1.2.1, WebNavigator/6.1.10; aarch64) | untested | untested | working | achieved | [@roelven](https://github.com/roelven) |
-| VS1165UD1_0400 (Toshiba/Vestel; retail model unconfirmed) | EU_A (DevKit platform MT9602_EU_A; country unconfirmed) | MTK9602 (MT9602_EU_A; armv7l) | U06.10 | V0000.06.10S.N1222 | 2140 | Chromium 88 (armv7l) | untested | untested | untested | untested | [@PureBreadBagel](https://github.com/PureBreadBagel) |
 | 65A85QEVS | EU_A (Czech Republic) | MTK9618 (aarch64 kernel, 32-bit ARM userland) | U09.60 | V0000.09.60A.Q0602 | untested (SSDP silent; 36669/7000 only) | odin resources present; UA not recorded | untested | untested | working | achieved | [@LastThylacine](https://github.com/LastThylacine) |
 | 55U67LEVS (55U6LE series) | EU_A | MTK9603 | U09.60 | V0000.09.60A.Q0707 (55U67LEVS) | ? | Chromium 111.5563.5.1 "Odin" (armv7l) | untested | untested | untested | achieved | [unit owner](https://github.com/carteakey/alvidaa) |
 | 75U7KQ; 65E86GEVS; 65A67GEVS (75U63KAVS / 65E8GE / 65A67GEVS_0002) | EU_A (CZE); EM_B (65E86GEVS); EU_A (DEU) (65A67GEVS) | MTK9618 (mt5879; aarch64 kernel, armhf userland) | U09.09 | V0000.09.09O.P0930 | 3290 | Chromium 111 "odin" (api 3.0.1) | untested | untested | working | achieved | [@noctonca](https://github.com/noctonca), [@aleskxyz](https://github.com/aleskxyz), [@FloGerber](https://github.com/FloGerber) |
@@ -82,6 +100,16 @@ on your own LAN.
 | 43A5FE | EU_A | MTK9602 | U09.09 | V0000.09.09F.P0930 (43A5FE) | 3290 | Chromium 111 "odin" | untested | working | untested | achieved | [@krisstakos](https://github.com/krisstakos) |
 | 65Q70QEVS_0002 | EU (country not probed) | MTK9618 (aarch64 kernel 5.4.302, 32-bit ARM userland) | U09.60 | V0000.09.60A.Q0602 (65Q70QEVS_0002) | untested (not probed) | Chromium 111 | untested | partial | untested | achieved | [@MacRib](https://github.com/MacRib) |
 | 43A6KTUK (internal 43A53FEVS_0011) | ? | ? | U09.09 (build family; Hisense_GetOSVersion not read) | V0011.09.09C.P0930 | ? | ? | untested | untested | working | achieved | [u/Sufficient_Damage541](https://reddit.com/user/Sufficient_Damage541) |
+
+### Unconfirmed
+
+**3 builds.**
+
+| Model | Region | SoC | VIDAA OS | Firmware | `transport_protocol` | Browser | External Launcher | Native Launcher (DirectFB) | Legacy Native Home | Root chain | Tested by |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| ? | ? | MTK9603 | 9.0 | 09.60V.Q0612 (build date unconfirmed) | ? | ? | untested | untested | untested | untested | [u/____dls](https://reddit.com/user/____dls) |
+| 50A7HAU (internal 50A6GA) | AU (Australia) | MTK9602 | U06.12 | V0000.06.12X.N1212 | 3290 | Chromium 88.0.4324.182 (armv7l) | untested | untested | untested | untested | [@gonzule](https://github.com/gonzule) |
+| VS1165UD1_0400 (Toshiba/Vestel; retail model unconfirmed) | EU_A (DevKit platform MT9602_EU_A; country unconfirmed) | MTK9602 (MT9602_EU_A; armv7l) | U06.10 | V0000.06.10S.N1222 | 2140 | Chromium 88 (armv7l) | untested | untested | untested | untested | [@PureBreadBagel](https://github.com/PureBreadBagel) |
 <!-- INVENTORY:END -->
 
 ## What each token means on each unit
