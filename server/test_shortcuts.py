@@ -101,6 +101,7 @@ class ShortcutConfigTests(unittest.TestCase):
             (("X", "file:///var/etc/passwd", None), "url must start with http"),
             (("X", "data:text/html,<b>hi</b>", None), "url must start with http"),
             (("X", "example.com", None), "url must start with http"),
+            (("X", "http:example.com", None), "url must include a host"),
             (("X", "http://exa mple.com/", None), "url must not contain spaces"),
             (("X", "http://", None), "url must include a host"),
             (("X", "http://[::1", None), "invalid host or port"),

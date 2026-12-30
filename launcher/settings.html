@@ -323,14 +323,13 @@ function moveFocus(step) {
 }
 
 document.addEventListener("keydown", function (event) {
-  if (event.key === "Escape" || event.key === "Backspace" ||
-      event.key === "GoBack" || event.key === "BrowserBack" || event.key === "Back") {
+  var active = document.activeElement;
+  if (CA.leavesPage(event.key, active && active.tagName)) {
     event.preventDefault();
     location.href = "/";
     return;
   }
 
-  var active = document.activeElement;
   if (event.key === "Enter" && (active === nameInput || active === urlInput || active === glyphInput)) {
     event.preventDefault();
     addTile();

@@ -34,6 +34,11 @@
     if (checked.error) return checked;
     var text = checked.value;
     if (/\s/.test(text)) return { error: "url must not contain spaces" };
+    // new URL() accepts "http:example.com" without the "//" and infers no host,
+    // which the server rejects; require the scheme separator up front.
+    if (!/^https?:\/\//i.test(text)) {
+      return { error: "url must start with http:// or https://" };
+    }
     var parsed;
     try {
       parsed = new URL(text);
@@ -80,6 +85,17 @@
     return { custom: custom, configured: configured };
   }
 
+  /* Which keys leave the settings page. The TV remote's back buttons always
+   * do, but Backspace is also "delete a character" while typing, so it only
+   * leaves the page when focus is not in a text field. */
+  var BACK_KEYS = ["Escape", "Backspace", "GoBack", "BrowserBack", "Back"];
+
+  function leavesPage(key, activeTagName) {
+    if (BACK_KEYS.indexOf(key) < 0) return false;
+    if (key !== "Backspace") return true;
+    return activeTagName !== "INPUT" && activeTagName !== "TEXTAREA";
+  }
+
   /* The launcher draws installed TV apps first, then config shortcuts, then
    * user-added web apps. Each row carries the badge the settings page shows so
    * a user can tell the three sources apart. */
@@ -108,6 +124,7 @@
     validateUrl: validateUrl,
     validateDraft: validateDraft,
     partition: partition,
+    leavesPage: leavesPage,
     tileRows: tileRows
   };
 }));

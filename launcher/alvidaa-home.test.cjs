@@ -106,13 +106,19 @@ function loadCommonJs(relName) {
 test("custom web app drafts reject unsafe or incomplete addresses (#43)", () => {
   const custom = loadCommonJs("custom-apps.js");
 
-  for (const bad of ["javascript:alert(1)", "file:///var/etc/passwd",
-                     "data:text/html,<b>x</b>", "example.com", "http://",
-                     "http://exa mple.com/", ""]) {
-    assert.equal(custom.validateDraft({ name: "X", url: bad }).error,
-      bad.includes(" ") ? "url must not contain spaces"
-        : (bad === "" ? "url is required" : "url must start with http:// or https://"),
-      `url ${JSON.stringify(bad)} must be rejected`);
+  const rejected = [
+    ["javascript:alert(1)", "url must start with http:// or https://"],
+    ["file:///var/etc/passwd", "url must start with http:// or https://"],
+    ["data:text/html,<b>x</b>", "url must start with http:// or https://"],
+    ["example.com", "url must start with http:// or https://"],
+    ["http:example.com", "url must start with http:// or https://"],
+    ["http://", "url must start with http:// or https://"],
+    ["http://exa mple.com/", "url must not contain spaces"],
+    ["", "url is required"],
+  ];
+  for (const [url, expected] of rejected) {
+    assert.equal(custom.validateDraft({ name: "X", url }).error, expected,
+      `url ${JSON.stringify(url)} must be rejected with ${JSON.stringify(expected)}`);
   }
 
   assert.equal(custom.validateDraft({ name: "", url: "https://example.com/" }).error,
@@ -127,6 +133,26 @@ test("custom web app drafts reject unsafe or incomplete addresses (#43)", () => 
     { name: "Home Assistant", url: "https://ha.example.com/", glyph: "" });
   assert.equal(custom.validateDraft({ name: "X", url: "http://127.0.0.1:8770/doom" }).value.url,
     "http://127.0.0.1:8770/doom");
+});
+
+test("Backspace deletes text in a field instead of leaving the settings page (#43)", () => {
+  const custom = loadCommonJs("custom-apps.js");
+
+  assert.equal(custom.leavesPage("Backspace", "INPUT"), false);
+  assert.equal(custom.leavesPage("Backspace", "TEXTAREA"), false);
+  assert.equal(custom.leavesPage("Backspace", "BUTTON"), true);
+  assert.equal(custom.leavesPage("Backspace", "BODY"), true);
+  assert.equal(custom.leavesPage("Backspace", undefined), true);
+
+  for (const key of ["Escape", "GoBack", "BrowserBack", "Back"]) {
+    assert.equal(custom.leavesPage(key, "INPUT"), true, `${key} must leave the page from a field`);
+  }
+  for (const key of ["Enter", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "a"]) {
+    assert.equal(custom.leavesPage(key, "BUTTON"), false, `${key} must not leave the page`);
+  }
+
+  const page = fs.readFileSync(path.join(__dirname, "settings.html"), "utf8");
+  assert.ok(page.includes("CA.leavesPage(event.key"), "settings.html must use the shared guard");
 });
 
 test("custom tiles render after installed TV apps and stay badged apart (#43)", () => {
