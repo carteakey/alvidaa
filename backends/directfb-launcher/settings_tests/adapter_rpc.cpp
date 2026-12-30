@@ -208,8 +208,13 @@ static void adapterTests(){
     s=awaitRead(service,Contract::Volume,3);r=request(Contract::Volume,3);r.revision=s.revision;r.value=43;
     {std::lock_guard<std::recursive_mutex> blockedRpc(model.gate);
      const uint64_t start=settingsMonotonicMs();
-     assert(service.submit(r,true));assert(!service.cancel(99,99));assert(!service.cancel(r.generation,r.sequence));
+     // With the lease just refreshed and no cancel requested, the worker can only park
+     // on this gate, so the in-flight request must still report nothing. Probe before
+     // requesting the cancel: a cancel is settled without the gate, so cancelling first
+     // would race this expectation.
+     assert(service.submit(r,true));assert(!service.cancel(99,99));
      Completion pending;assert(!service.poll(r.generation,r.sequence,pending));
+     assert(!service.cancel(r.generation,r.sequence)); // a request, not a settlement
      assert(settingsMonotonicMs()-start<100); // callbacks cannot wait on the blocked RPC gate
     }
     c=awaitCompletion(service,r,3);assert(c.result==Result::Cancelled);
