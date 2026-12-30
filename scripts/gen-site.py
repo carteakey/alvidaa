@@ -18,6 +18,7 @@ import html as html_mod
 import json
 import os
 import re
+import runpy
 import shutil
 import sys
 import tempfile
@@ -40,6 +41,10 @@ CAPABILITIES = {
     "native_home": "Legacy Native Home",
     "root": "Root",
 }
+VERIFICATION = ("verified", "unconfirmed")
+# The verified/unconfirmed rule is defined once, next to the table generator it
+# feeds, so the matrix, the explorer and its filter cannot drift apart.
+RULES = runpy.run_path(str(Path(__file__).with_name("gen-inventory.py")))
 
 
 ROOT_PAGES = ["README.md", "CONTRIBUTING.md", "CONTRIBUTORS.md", "AGENTS.md", "SECURITY.md", "TODO.md"]
@@ -1159,9 +1164,18 @@ def matching_guides(build: dict, pages: dict) -> list[tuple[str, str]]:
     return matches
 
 
+def verification_of(build: dict) -> str:
+    """`verified` or `unconfirmed`, by the rule the matrix generator applies."""
+    return "verified" if RULES["is_verified"](build) else "unconfirmed"
+
+
 def render_explorer(builds: list, pages: dict) -> str:
     escape = html_mod.escape
-    filters = []
+    states = [verification_of(f) for f in builds]
+    verification_options = "".join(f'<option value="{state}">{state.capitalize()}</option>'
+                                   for state in VERIFICATION)
+    filters = [f'<label>Verification<select name="verification">'
+               f'<option value="">Any verification</option>{verification_options}</select></label>']
     for key, label in CAPABILITIES.items():
         statuses = {f["capabilities"].get(key, "untested") for f in builds}
         options = "".join(f'<option value="{escape(v)}">{escape(v.capitalize())}</option>'
@@ -1169,6 +1183,7 @@ def render_explorer(builds: list, pages: dict) -> str:
         filters.append(f'<label>{label}<select name="{key}"><option value="">Any status</option>'
                        f'{options}</select></label>')
 
+    verified_count = states.count("verified")
     cards = []
     for f in sorted(builds, key=lambda item: (item["model"] == "?", item["model"], item["id"])):
         caps = f["capabilities"]
@@ -1180,7 +1195,9 @@ def render_explorer(builds: list, pages: dict) -> str:
         fields.extend(model for model, _ in guides)
         fields.extend(firmware_ids(f)[1:])
         search = escape(" ".join(fields))
-        badges, evidence = [], []
+        state = verification_of(f)
+        badges = [f'<span>Verification<b data-cap="verification" data-status="{state}">{state}</b></span>']
+        evidence = []
         for key, label in CAPABILITIES.items():
             value = escape(caps.get(key, "untested"))
             badges.append(f'<span>{label}<b data-cap="{key}" data-status="{value}">{value}</b></span>')
@@ -1206,6 +1223,9 @@ def render_explorer(builds: list, pages: dict) -> str:
 </details>""")
     return f"""
 <section id="explorer" aria-label="Firmware reports">
+  <p class="explorer-note"><strong>{verified_count} verified</strong> builds name a concrete model
+    and firmware and confirm at least one result. <strong>{len(builds) - verified_count} unconfirmed</strong>
+    reports confirm none yet. <a href="research/TESTED-MODELS.html#the-full-matrix">How rows are classified</a>.</p>
   <form hidden>
     <label class="lookup">Find your TV
       <input type="search" name="q" placeholder="Model, firmware, region or chipset" autocomplete="off">

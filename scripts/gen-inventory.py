@@ -2,9 +2,15 @@
 """Render the firmware inventory (docs/research/inventory.json) into the human tables.
 
 Updates, between generated markers:
-  - README.md:                              build and guide counts
+  - README.md:                              build, verified-build and guide counts
   - docs/research/10-patched-firmware-playbook.md:       the generation status table
-  - docs/research/TESTED-MODELS.md:         the full matrix + the per-unit status detail
+  - docs/research/TESTED-MODELS.md:         the verified and unconfirmed matrices
+                                            + the per-unit status detail
+
+Rows are split into the two matrices by is_verified(): a row is verified when it
+names a concrete model and firmware and records at least one confirmed positive
+result on that exact build. Everything else is unconfirmed. The rule is spelled
+out for readers above the tables in TESTED-MODELS.md.
 
 Capability values in the JSON are a single vocabulary token each; the prose that
 explains *why* lives in the optional per-row "capability_detail" object and is
@@ -23,6 +29,25 @@ TESTED = os.path.join(ROOT, "docs", "research", "TESTED-MODELS.md")
 
 MARK = ("<!-- INVENTORY:START -->", "<!-- INVENTORY:END -->")
 MARK_DETAIL = ("<!-- INVENTORY_DETAIL:START -->", "<!-- INVENTORY_DETAIL:END -->")
+
+# Verified vs unconfirmed, the one rule the tables and the site filter share:
+#
+#   verified   = a concrete model and firmware, plus at least one capability that
+#                a tester confirmed on that exact build: `working` or `achieved`.
+#   unconfirmed = everything else: an unknown or self-flagged identity, or no
+#                confirmed result, so the row only carries `untested`, `trial`,
+#                `partial`, `blocked` or a neutral observation
+#                (`open`, `closed`, `gated`, `armed`, `n-a`).
+#
+# A trial run is explicitly not a verified result, and `notes` is prose rather
+# than a capability, so it never counts.
+VERIFIED_STATUSES = frozenset({"working", "achieved"})
+UNKNOWN_IDENTITY = frozenset({"", "?"})
+IDENTITY_CAVEATS = ("unconfirmed", "not read", "not probed")
+
+MATRIX_COLS = ("| Model | Region | SoC | VIDAA OS | Firmware | `transport_protocol` | Browser | "
+               "External Launcher | Native Launcher (DirectFB) | Legacy Native Home | Root chain | Tested by |")
+MATRIX_SEP = "|" + " --- |" * (MATRIX_COLS.count("|") - 1)
 
 def esc(s):
     return str(s).replace("|", "\\|")
@@ -60,25 +85,62 @@ def attribution(f):
     names = f.get("tested_by", [])
     return ", ".join(format_contributor(u) for u in names) if names else "community report (name pending)"
 
+def is_verified(f):
+    """True when the row names a concrete build and confirms at least one result.
+
+    The identity is concrete when the model and firmware are known and the row
+    does not flag itself unconfirmed (for example a `?` model, or a firmware
+    string that says the build date was never read). One confirmed capability is
+    enough: a row verified only for pairing is still verified for pairing, and
+    its other columns keep saying what was actually tested.
+    """
+    model = str(f.get("model") or "").strip()
+    firmware = str(f.get("id") or "").strip()
+    if model in UNKNOWN_IDENTITY or firmware in UNKNOWN_IDENTITY:
+        return False
+    identity = f"{model} {firmware}".lower()
+    if any(caveat in identity for caveat in IDENTITY_CAVEATS):
+        return False
+    caps = f.get("capabilities") or {}
+    return any(status in VERIFIED_STATUSES for key, status in caps.items() if key != "notes")
+
+
+def split_firmwares(fw):
+    """Partition rows into (verified, unconfirmed), keeping inventory order."""
+    verified, unconfirmed = [], []
+    for f in fw:
+        (verified if is_verified(f) else unconfirmed).append(f)
+    return verified, unconfirmed
+
+
+def tested_models_row(f):
+    return "| {model} | {region} | {soc} | {vidaa_os} | {id} | {tp} | {browser} | " \
+           "{launcher} | {directfb} | {native_home} | {root} | {by} |".format(
+               model=esc(f["model"]), region=esc(f.get("region", "?")),
+               soc=esc(f["soc"]), vidaa_os=esc(f.get("vidaa_os", "?")),
+               id=esc(f["id"]), tp=esc(f.get("transport_protocol", "?")),
+               browser=esc(f.get("browser", "?")),
+               launcher=f["capabilities"].get("launcher", "untested"),
+               directfb=f["capabilities"].get("directfb", "untested"),
+               native_home=f["capabilities"].get("native_home", "untested"),
+               root=f["capabilities"].get("root", "untested"),
+               by=attribution(f))
+
+
 def tested_models_table(fw):
-    """Full matrix for TESTED-MODELS.md, where there is room to read it."""
-    cols = "| Model | Region | SoC | VIDAA OS | Firmware | `transport_protocol` | Browser | External Launcher | Native Launcher (DirectFB) | Legacy Native Home | Root chain | Tested by |"
-    sep = "|" + " --- |" * (cols.count("|") - 1)
-    rows = [
-        "| {model} | {region} | {soc} | {vidaa_os} | {id} | {tp} | {browser} | "
-        "{launcher} | {directfb} | {native_home} | {root} | {by} |".format(
-            model=esc(f["model"]), region=esc(f.get("region", "?")),
-            soc=esc(f["soc"]), vidaa_os=esc(f.get("vidaa_os", "?")),
-            id=esc(f["id"]), tp=esc(f.get("transport_protocol", "?")),
-            browser=esc(f.get("browser", "?")),
-            launcher=f["capabilities"].get("launcher", "untested"),
-            directfb=f["capabilities"].get("directfb", "untested"),
-            native_home=f["capabilities"].get("native_home", "untested"),
-            root=f["capabilities"].get("root", "untested"),
-            by=attribution(f))
-        for f in fw
-    ]
-    return "\n".join([cols, sep] + rows)
+    """One matrix table for a set of rows, where there is room to read it."""
+    rows = [tested_models_row(f) for f in fw]
+    return "\n".join([MATRIX_COLS, MATRIX_SEP] + rows)
+
+
+def tested_models_block(fw):
+    """The full matrix for TESTED-MODELS.md: verified builds, then unconfirmed."""
+    blocks = []
+    for heading, rows in zip(("Verified", "Unconfirmed"), split_firmwares(fw)):
+        count = f"{len(rows)} build{'' if len(rows) == 1 else 's'}"
+        table = tested_models_table(rows) if rows else "_No rows in this table._"
+        blocks.append(f"### {heading}\n\n**{count}.**\n\n{table}")
+    return "\n\n".join(blocks)
 
 
 def tested_models_detail(fw, legend):
@@ -127,8 +189,8 @@ def replace_between(text, start, end, new):
     return text[:s + len(start)] + "\n" + new + "\n" + text[e:]
 
 
-def sync_counts(text, builds, guides):
-    for key, value in (("BUILDS", builds), ("GUIDES", guides)):
+def sync_counts(text, counts):
+    for key, value in counts.items():
         pattern = rf"(<!-- COUNT:{key} -->).*?(<!-- /COUNT:{key} -->)"
         text, count = re.subn(pattern, rf"\g<1>{value}\g<2>", text)
         if not count:
@@ -140,14 +202,15 @@ def main():
     check = "--check" in sys.argv
     inv = json.load(open(INV))
     fw = inv["firmwares"]
+    verified, _unconfirmed = split_firmwares(fw)
     guide_count = len(list((pathlib.Path(ROOT) / "docs" / "models").glob("*/*/README.md")))
 
     rd = open(README).read()
-    rd_new = sync_counts(rd, len(fw), guide_count)
+    rd_new = sync_counts(rd, {"BUILDS": len(fw), "VERIFIED": len(verified), "GUIDES": guide_count})
     pb = open(PLAYBOOK).read()
     pb_new = replace_between(pb, *MARK, playbook_table(fw))
     tm = open(TESTED).read()
-    tm_new = replace_between(tm, *MARK, tested_models_table(fw))
+    tm_new = replace_between(tm, *MARK, tested_models_block(fw))
     tm_new = replace_between(tm_new, *MARK_DETAIL, tested_models_detail(fw, inv.get("capabilities", {})))
 
     changed = []

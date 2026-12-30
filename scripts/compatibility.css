@@ -1,6 +1,6 @@
 #explorer { container-type: inline-size; margin-top: 22px; }
 #explorer form:not([hidden]), .outcomes {
-  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px;
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px;
 }
 #explorer form {
   background: var(--surface); border: 1px solid var(--border);
@@ -40,7 +40,8 @@
   border-radius: 20px; background: color-mix(in srgb, currentColor 9%, var(--bg));
   text-transform: capitalize; font-weight: 600;
 }
-.outcomes [data-status="working"], .outcomes [data-status="achieved"] { color: var(--ok); }
+.outcomes [data-status="working"], .outcomes [data-status="achieved"],
+.outcomes [data-status="verified"] { color: var(--ok); }
 .outcomes [data-status="trial"], .outcomes [data-status="partial"] { color: var(--warn); }
 .outcomes [data-status="blocked"] { color: var(--danger); }
 .observations { border-top: 1px solid var(--border); padding: 16px 18px; font-size: 14px; }

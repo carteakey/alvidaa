@@ -17,10 +17,12 @@ Homebrew tooling for 2024+ VIDAA sets.
 
 ## Tested models
 
-The community has reported **<!-- COUNT:BUILDS -->57<!-- /COUNT:BUILDS --> firmware builds**
-and written **<!-- COUNT:GUIDES -->53<!-- /COUNT:GUIDES --> model and firmware guides**.
+The community has reported **<!-- COUNT:BUILDS -->57<!-- /COUNT:BUILDS --> firmware builds**,
+**<!-- COUNT:VERIFIED -->54<!-- /COUNT:VERIFIED --> of them verified** on the exact model and
+firmware, and written **<!-- COUNT:GUIDES -->53<!-- /COUNT:GUIDES --> model and firmware guides**.
 
-Find your **exact model and firmware** in the [compatibility table](docs/research/TESTED-MODELS.md).
+Find your **exact model and firmware** in the [compatibility table](docs/research/TESTED-MODELS.md#verified).
+Unconfirmed reports are kept in [a separate table](docs/research/TESTED-MODELS.md#unconfirmed).
 Check the column for the launcher you want. A successful temporary trial
 doesn't establish that a permanent install works.
 
