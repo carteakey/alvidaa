@@ -531,6 +531,7 @@ inline void apply_model_profile(const ModelProfile& p,
     app_paths.installed_apps_alt_owner = (p.id == "mtk9655-systemui" || p.proc_name == "SystemUI");
 
     app_paths.webengine_config_uid = p.webengine_config_uid;
+    app_paths.downloaded_config_uid = p.ui_uid;
     app_paths.ads_uid = p.ads_uid;
     app_paths.ads_gid = p.ads_gid;
     app_paths.skip_firmware_pins = p.skip_firmware_pins;

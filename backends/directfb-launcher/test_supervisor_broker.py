@@ -431,6 +431,116 @@ static void test_app_profile_and_catalog(const std::string& tmp) {
     assert(saw_100_locked_launchable && saw_3_art);
 }
 
+// Apps whose webengine config the TV downloads (configUrlDownload: 1), e.g. Disney+.
+static void test_downloaded_app_config(const std::string& parent) {
+    const std::string tmp = parent + "/downloaded";
+    assert(mkdir(tmp.c_str(), 0755) == 0);
+    assert(mkdir((tmp + "/configs").c_str(), 0755) == 0);
+    assert(mkdir((tmp + "/shadow1").c_str(), 0755) == 0);
+    assert(mkdir((tmp + "/shadow2").c_str(), 0755) == 0);
+    const std::string file = tmp + "/shadow1/295_config.json", builtin = tmp + "/configs/295_config.json";
+    const std::string index = tmp + "/appconfig_index.json", catalog = tmp + "/AllAppsData";
+    const std::string row = R"({"appId":"295","isDownload":true})", good = R"({"name":"downloaded"})";
+
+    const auto tiles = [&](const std::string& flag) {
+        write_file(catalog, R"({"columns":[{"tiles":[{"appInfo":{"unifiedAppName":"295","url":"https://app.example/tv",)"
+                            R"("openMode":"99","packaged":0,"configUrlDownload":)" + flag + R"(},"showInfo":{"title":"App"}}]}]})", 0644);
+    };
+    AppPaths ap;
+    ap.catalog_path = catalog;
+    ap.config_index_path = index;
+    ap.packages_path = tmp + "/appinfo.json";
+    ap.webengine_config_dir = tmp + "/configs";
+    ap.shadow_dir_1 = tmp + "/shadow1";
+    ap.shadow_dir_2 = tmp + "/shadow2";
+    ap.enforce_ownership = false;
+    ap.skip_firmware_pins = true;
+    BrowserApps ba(ap);
+    // The tile grid and an actual launch must agree.
+    const auto opens = [&]() {
+        picojson::value cat;
+        assert(parse_json(read_file(catalog), cat));
+        const bool ok = ba.resolve("295").valid;
+        assert(ba.launchable(cat).count("295") == (ok ? 1u : 0u));
+        return ok;
+    };
+
+    tiles("1");
+    write_file(index, "[" + row + "]", 0644);
+    write_file(ap.packages_path, "[]", 0644);
+
+    // Not downloaded yet: refused, even with a built-in config.
+    write_file(builtin, R"({"name":"builtin"})", 0644);
+    assert(!opens());
+
+    // Group writable, as stock Home leaves it.
+    write_file(file, good, 0660);
+    assert(chmod(file.c_str(), 0660) == 0);
+    assert(opens());
+    const ResolvedApp app = ba.resolve("295");
+    ResolvedApp launch;
+    assert(ba.launch_fields(app, launch) && launch.config == good && !launch.is_game_app);
+    write_file(file, R"({"isGameApplication":true})", 0644);
+    assert(ba.launch_fields(app, launch) && launch.is_game_app);
+    write_file(file, good, 0644);
+    // An update is pending: stock Home keeps using the file it already has.
+    write_file(index, R"([{"appId":"295","isDownload":false}])", 0644);
+    assert(opens());
+    write_file(index, "[" + row + "]", 0644);
+    // A second config directory is only for apps that do not download theirs.
+    write_file(tmp + "/shadow2/295_config.json", "{}", 0644);
+    assert(ba.launch_fields(app, launch) && launch.config == good);
+    assert(unlink((tmp + "/shadow2/295_config.json").c_str()) == 0);
+
+    // The file is checked again at launch, and never replaced by the built-in one.
+    const std::string bad[] = {"", "[]", "{", std::string("{}\0", 3), "{\"a\":\"\xff\"}", "{\"a\":\"" + std::string(10240, 'x') + "\"}"};
+    for (const std::string& text : bad) {
+        write_file(file, text, 0644);
+        assert(!opens() && !ba.launch_fields(app, launch));
+    }
+    write_file(file, good, 0644);
+    assert(chmod(file.c_str(), 0666) == 0);
+    assert(!opens() && !ba.launch_fields(app, launch));
+    assert(chmod(file.c_str(), 0644) == 0 && opens());
+
+    // Hard link, symlink, FIFO and directory.
+    const std::string other = tmp + "/other";
+    assert(link(file.c_str(), other.c_str()) == 0 && !opens());
+    assert(unlink(file.c_str()) == 0 && symlink(other.c_str(), file.c_str()) == 0 && !opens());
+    assert(unlink(file.c_str()) == 0 && mkfifo(file.c_str(), 0644) == 0 && !opens());
+    assert(unlink(file.c_str()) == 0 && mkdir(file.c_str(), 0755) == 0 && !opens());
+    assert(rmdir(file.c_str()) == 0);
+    write_file(file, good, 0644);
+    assert(opens());
+
+    // Owner: the downloading user or root, nobody else.
+    AppPaths owned = ap;
+    owned.enforce_ownership = true;
+    owned.downloaded_config_uid = getuid();
+    assert(BrowserApps(owned).resolve("295").valid);
+    if (getuid() != 0) {
+        owned.downloaded_config_uid = getuid() + 1;
+        assert(!BrowserApps(owned).resolve("295").valid);
+    }
+
+    // The catalogue flag and the download index must agree.
+    for (const std::string& rows : {std::string("[]"), "[" + row + "," + row + "]", std::string("[1]"), std::string("{}")}) {
+        write_file(index, rows, 0644);
+        assert(!opens());
+    }
+    write_file(index, "[" + row + "]", 0644);
+    for (const char* flag : {"0", "2", "true", "null", "\"yes\""}) {
+        tiles(flag);
+        assert(!opens());
+    }
+    tiles("\"1\"");
+    assert(opens());
+
+    // A packaged app stays refused.
+    write_file(ap.packages_path, R"([{"AppId":"295"}])", 0644);
+    assert(!opens());
+}
+
 static void test_broker_lifecycles(const std::string& tmp) {
     AppPaths ap;
     ap.catalog_path = tmp + "/AllAppsData";
@@ -1622,6 +1732,9 @@ int main(int argc, char** argv) {
     GuardConfig guard;
     AppPaths paths;
     CatalogPaths catalog;
+    model.ui_uid = 4321;
+    apply_model_profile(model, guard, paths, catalog);
+    assert(paths.downloaded_config_uid == 4321);
     for (const char* id : {"mtk9655-systemui", "mtk9602-hisenseui"}) {
         model.id = id;
         apply_model_profile(model, guard, paths, catalog);
@@ -1630,6 +1743,7 @@ int main(int argc, char** argv) {
     test_sha256(tmp);
     test_decode_model_object();
     test_app_profile_and_catalog(tmp);
+    test_downloaded_app_config(tmp);
     test_broker_lifecycles(tmp);
     test_route_keys();
     test_side_loaded_tiles();

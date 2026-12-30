@@ -255,6 +255,7 @@ struct ResolvedApp {
     bool valid;
     bool is_native;
     bool is_side_loaded;
+    bool downloads_config;  // The TV downloads this app's webengine config (configUrlDownload).
     std::string app_id;
     std::string source_name;
     std::string url;
@@ -263,7 +264,8 @@ struct ResolvedApp {
     bool is_game_app;
 
     ResolvedApp()
-        : valid(false), is_native(false), is_side_loaded(false), store_type(0), is_game_app(false) {}
+        : valid(false), is_native(false), is_side_loaded(false), downloads_config(false), store_type(0),
+          is_game_app(false) {}
 };
 
 inline ResolvedApp resolve_browser_launch_fields(const picojson::value& catalogue,
@@ -313,15 +315,21 @@ inline ResolvedApp resolve_browser_launch_fields(const picojson::value& catalogu
     picojson::object::const_iterator pkg_it = matched_app->find("packaged");
     picojson::object::const_iterator cfg_it = matched_app->find("configUrlDownload");
     if (pkg_it == matched_app->end() || !is_zero_flag(pkg_it->second)) return out;
-    if (cfg_it == matched_app->end() || !is_zero_flag(cfg_it->second)) return out;
+    if (cfg_it == matched_app->end()) return out;
+    const bool downloads = json_stringify_id(cfg_it->second) == "1";
+    if (!downloads && !is_zero_flag(cfg_it->second)) return out;
 
+    // The catalogue and the download index must agree: listed exactly once if the TV
+    // downloads this app's config, absent otherwise.
+    size_t index_count = 0;
     const picojson::array& idx_arr = index.get<picojson::array>();
     for (size_t i = 0; i < idx_arr.size(); ++i) {
         if (!idx_arr[i].is<picojson::object>()) return out;
         const picojson::object& row = idx_arr[i].get<picojson::object>();
         picojson::object::const_iterator it = row.find("appId");
-        if (it != row.end() && json_stringify_id(it->second) == app_id) return out;
+        if (it != row.end() && json_stringify_id(it->second) == app_id) ++index_count;
     }
+    if (index_count != (downloads ? 1u : 0u)) return out;
     const picojson::array& pkg_arr = packages.get<picojson::array>();
     for (size_t i = 0; i < pkg_arr.size(); ++i) {
         if (!pkg_arr[i].is<picojson::object>()) return out;
@@ -332,6 +340,7 @@ inline ResolvedApp resolve_browser_launch_fields(const picojson::value& catalogu
 
     out.valid = true;
     out.is_native = false;
+    out.downloads_config = downloads;
     out.app_id = app_id;
     out.source_name = "browser";
     out.url = url;
@@ -413,6 +422,7 @@ struct AppPaths {
     bool installed_apps_alt_owner;
     int side_loaded_tiles;
     uid_t webengine_config_uid;
+    uid_t downloaded_config_uid;
     uid_t ads_uid;
     gid_t ads_gid;
     std::string plex_profile_sha256;
@@ -433,6 +443,7 @@ struct AppPaths {
           installed_apps_alt_owner(false),
           side_loaded_tiles(kSideLoadedTilesOff),
           webengine_config_uid(313),
+          downloaded_config_uid(311),
           ads_uid(311),
           ads_gid(311),
           plex_profile_sha256("b8eaf4c0b434efd188f35fec8ab9c743b6a3c2f9ea9bc7a45901e0e41452b085"),
@@ -459,6 +470,10 @@ struct AppPaths {
 
     std::string config_path(const std::string& app_id) const {
         return webengine_config_dir + "/" + app_id + "_config.json";
+    }
+
+    std::string downloaded_config_path(const std::string& app_id) const {
+        return shadow_dir_1 + "/" + app_id + "_config.json";
     }
 };
 
@@ -576,16 +591,11 @@ public:
             fields.url != admitted.url || fields.store_type != admitted.store_type) {
             return false;
         }
-        FileReadPolicy policy;
-        policy.max_bytes = 10240;
-        policy.check_uid = paths_.enforce_ownership;
-        policy.uid = paths_.webengine_config_uid;
-        policy.allow_uid_zero_or_uid = true;
-        policy.forbidden_mode_bits = 0022;
-        policy.require_utf8 = true;
-        policy.reject_nul = true;
         std::string config;
-        if (!read_file_checked(paths_.config_path(fields.app_id), policy, config)) return false;
+        if (fields.downloads_config ? !read_downloaded_config(fields.app_id, config)
+                                    : !read_builtin_config(fields.app_id, config)) {
+            return false;
+        }
         bool is_game = false;
         picojson::value parsed;
         if (parse_json(config, parsed) && parsed.is<picojson::object>()) {
@@ -728,8 +738,41 @@ private:
         return st.st_size > 0 && st.st_size <= 10240;
     }
 
+    bool read_builtin_config(const std::string& app_id, std::string& out) const {
+        FileReadPolicy policy;
+        policy.max_bytes = 10240;
+        policy.check_uid = paths_.enforce_ownership;
+        policy.uid = paths_.webengine_config_uid;
+        policy.allow_uid_zero_or_uid = true;
+        policy.forbidden_mode_bits = 0022;
+        policy.require_utf8 = true;
+        policy.reject_nul = true;
+        return read_file_checked(paths_.config_path(app_id), policy, out);
+    }
+
+    // Stock Home downloads this file and leaves it group writable (0660), so only world
+    // write access is refused. There is no fallback to another config: without a file that
+    // passes these checks the app stays unavailable.
+    bool read_downloaded_config(const std::string& app_id, std::string& out) const {
+        FileReadPolicy policy;
+        policy.max_bytes = 10240;
+        policy.check_uid = paths_.enforce_ownership;
+        policy.uid = paths_.downloaded_config_uid;
+        policy.allow_uid_zero_or_uid = true;
+        policy.check_nlink_one = true;
+        policy.forbidden_mode_bits = 0002;
+        policy.require_utf8 = true;
+        policy.reject_nul = true;
+        picojson::value parsed;
+        return read_file_checked(paths_.downloaded_config_path(app_id), policy, out) &&
+               parse_json(out, parsed) && parsed.is<picojson::object>();
+    }
+
     bool eligible(const ResolvedApp& fields) const {
-        return fields.valid && shadows_absent(fields.app_id) && config_present(fields.app_id);
+        if (!fields.valid) return false;
+        std::string config;
+        if (fields.downloads_config) return read_downloaded_config(fields.app_id, config);
+        return shadows_absent(fields.app_id) && config_present(fields.app_id);
     }
 
     AppPaths paths_;
