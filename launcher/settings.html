@@ -9,46 +9,108 @@
   * { box-sizing: border-box; }
   body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; }
   main { width: min(680px, 100%); padding: 32px; border: 1px solid #293242; border-radius: 20px; background: #11151e; }
-  h1 { margin: 0 0 28px; font-size: 30px; }
+  h1 { margin: 0 0 24px; font-size: 30px; }
+  h2 { margin: 0 0 14px; font-size: 21px; font-weight: 600; }
+  section + section { margin-top: 28px; padding-top: 24px; border-top: 1px solid #293242; }
   .setting { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
   label { font-size: 20px; }
   input { width: 120px; padding: 12px; border: 1px solid #475569; border-radius: 10px; background: #07080c; color: #fff; font-size: 20px; }
+  #app-name, #app-url, #app-glyph { width: 100%; font-size: 18px; }
+  #app-glyph { max-width: 140px; }
   .hint, #status { min-height: 24px; color: #94a3b8; line-height: 1.5; }
   .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 20px; }
   button { min-height: 48px; padding: 10px 18px; border: 1px solid #475569; border-radius: 10px; background: #1e293b; color: #fff; font-size: 17px; cursor: pointer; }
   button:focus, input:focus { outline: 3px solid #38bdf8; outline-offset: 2px; }
   #stop { border-color: #b45353; background: #512525; }
   #status[data-error="true"] { color: #fca5a5; }
+  .list { list-style: none; margin: 18px 0 0; padding: 0; display: grid; gap: 10px; }
+  .list li { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid #293242; border-radius: 12px; background: #0b0e15; }
+  .list li.empty { color: #94a3b8; border-style: dashed; }
+  .tile-text { display: grid; gap: 4px; flex: 1; min-width: 0; }
+  .tile-name { font-size: 18px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .tile-url { color: #94a3b8; font-size: 14px; overflow-wrap: anywhere; }
+  .badge { padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; letter-spacing: 0.03em; text-transform: uppercase; }
+  .badge-web { border: 1px solid #38bdf8; color: #7dd3fc; }
+  .badge-configured { border: 1px solid #64748b; color: #cbd5e1; }
+  .badge-tv { border: 1px solid #475569; color: #94a3b8; }
+  .list button { min-height: 40px; padding: 8px 14px; font-size: 15px; }
+  .list button.remove { border-color: #b45353; background: #3a1c1c; }
   @media (max-width: 520px) {
     main { padding: 24px; }
     .setting { align-items: flex-start; flex-direction: column; }
+    .list li { align-items: flex-start; flex-direction: column; }
   }
 </style>
 </head>
 <body>
 <main>
   <h1>Settings</h1>
-  <div class="setting">
-    <label for="home-delay">Home button delay</label>
-    <input id="home-delay" type="number" min="0" max="60" step="1" value="0" inputmode="numeric">
-  </div>
-  <p class="hint">Seconds to wait after detecting the stock Home screen before reopening Alvidaa. Enter a value from 0 to 60.</p>
+
+  <section>
+    <div class="setting">
+      <label for="home-delay">Home button delay</label>
+      <input id="home-delay" type="number" min="0" max="60" step="1" value="0" inputmode="numeric">
+    </div>
+    <p class="hint">Seconds to wait after detecting the stock Home screen before reopening Alvidaa. Enter a value from 0 to 60.</p>
+    <div class="actions">
+      <button id="save" type="button">Save delay</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>Custom web apps</h2>
+    <p class="hint">Add any web address as a launcher tile. Only http:// and https:// addresses are accepted. Custom tiles appear after the installed TV apps.</p>
+    <div class="setting">
+      <label for="app-name">Name</label>
+      <input id="app-name" type="text" maxlength="60" autocomplete="off" placeholder="Home Assistant">
+    </div>
+    <div class="setting">
+      <label for="app-url">URL</label>
+      <input id="app-url" type="text" inputmode="url" autocomplete="off" placeholder="https://example.com/">
+    </div>
+    <div class="setting">
+      <label for="app-glyph">Glyph</label>
+      <input id="app-glyph" type="text" maxlength="8" autocomplete="off" placeholder="★">
+    </div>
+    <p class="hint">The glyph is optional: one or two characters drawn on the tile.</p>
+    <div class="actions">
+      <button id="add" type="button">Add web app</button>
+    </div>
+    <ul id="custom-list" class="list"></ul>
+  </section>
+
+  <section>
+    <h2>Launcher tiles</h2>
+    <p class="hint">Installed TV apps come from the TV, configured shortcuts come from <code>server/config.json</code>, and web app tiles are the ones you manage here.</p>
+    <ul id="tile-list" class="list"></ul>
+    <p class="hint" id="tv-note"></p>
+  </section>
+
   <div class="actions">
-    <button id="save" type="button">Save</button>
     <button id="stop" type="button">Stop service</button>
     <button id="back" type="button">Back</button>
   </div>
   <p id="status" role="status" aria-live="polite">Loading settings…</p>
   <p class="hint">Stop service pauses only automatic return; the server remains active. Press Home and open Alvidaa manually from the stock Home screen to resume automatic return.</p>
 </main>
+<script src="/custom-apps.js"></script>
 <script>
 "use strict";
+var CA = window.AlvidaaCustomApps;
 var delayInput = document.getElementById("home-delay");
-var statusText = document.getElementById("status");
+var nameInput = document.getElementById("app-name");
+var urlInput = document.getElementById("app-url");
+var glyphInput = document.getElementById("app-glyph");
+var addButton = document.getElementById("add");
 var saveButton = document.getElementById("save");
 var stopButton = document.getElementById("stop");
 var backButton = document.getElementById("back");
-var actionButtons = [saveButton, stopButton, backButton];
+var customList = document.getElementById("custom-list");
+var tileList = document.getElementById("tile-list");
+var tvNote = document.getElementById("tv-note");
+var statusText = document.getElementById("status");
+
+var state = { shortcuts: [], tvApps: null };
 
 delayInput.focus();
 
@@ -57,9 +119,9 @@ function showStatus(text, error) {
   statusText.setAttribute("data-error", error ? "true" : "false");
 }
 
-function request(data, callback) {
+function request(method, url, data, callback) {
   var xhr = new XMLHttpRequest();
-  xhr.open(data ? "POST" : "GET", "/api/watcher", true);
+  xhr.open(method, url, true);
   if (data) xhr.setRequestHeader("Content-Type", "application/json");
   xhr.onreadystatechange = function () {
     if (xhr.readyState !== 4) return;
@@ -76,13 +138,143 @@ function request(data, callback) {
   xhr.send(data ? JSON.stringify(data) : null);
 }
 
-request(null, function (result, error) {
+function badge(text, kind) {
+  var el = document.createElement("span");
+  el.className = "badge badge-" + kind;
+  el.textContent = text;
+  return el;
+}
+
+function rowButton(label, danger, handler) {
+  var button = document.createElement("button");
+  button.type = "button";
+  button.textContent = label;
+  if (danger) button.className = "remove";
+  button.addEventListener("click", handler);
+  return button;
+}
+
+function tileText(name, url, glyph, kind, badgeText) {
+  var wrap = document.createElement("div");
+  wrap.className = "tile-text";
+  var title = document.createElement("span");
+  title.className = "tile-name";
+  var label = document.createElement("span");
+  label.textContent = name;
+  title.appendChild(label);
+  title.appendChild(badge(badgeText, kind));
+  wrap.appendChild(title);
+  if (url) {
+    var sub = document.createElement("span");
+    sub.className = "tile-url";
+    sub.textContent = glyph ? glyph + "  " + url : url;
+    wrap.appendChild(sub);
+  }
+  return wrap;
+}
+
+function renderCustom() {
+  customList.textContent = "";
+  var custom = CA.partition(state.shortcuts).custom;
+  if (!custom.length) {
+    var empty = document.createElement("li");
+    empty.className = "empty";
+    empty.textContent = "No custom web apps yet.";
+    customList.appendChild(empty);
+    return;
+  }
+  custom.forEach(function (tile) {
+    var li = document.createElement("li");
+    li.appendChild(tileText(tile.name, tile.url, tile.glyph, "web", "Web app"));
+    li.appendChild(rowButton("Edit", false, function () { editTile(tile); }));
+    li.appendChild(rowButton("Remove", true, function () { removeTile(tile); }));
+    customList.appendChild(li);
+  });
+}
+
+function renderTiles() {
+  tileList.textContent = "";
+  var rows = CA.tileRows(state.tvApps || [], state.shortcuts);
+  if (!rows.length) {
+    var empty = document.createElement("li");
+    empty.className = "empty";
+    empty.textContent = "No tiles reported yet.";
+    tileList.appendChild(empty);
+  }
+  rows.forEach(function (row) {
+    var li = document.createElement("li");
+    li.appendChild(tileText(row.label, row.url, row.glyph, row.kind, row.badge));
+    tileList.appendChild(li);
+  });
+  tvNote.textContent = state.tvApps
+    ? "Installed TV apps: " + state.tvApps.length + " (managed by the TV)."
+    : "Installed TV apps are unavailable: the TV is not reachable from this server right now.";
+}
+
+function render() {
+  renderCustom();
+  renderTiles();
+}
+
+function editTile(tile) {
+  nameInput.value = tile.name;
+  urlInput.value = tile.url;
+  glyphInput.value = tile.glyph;
+  urlInput.focus();
+  showStatus("Editing " + tile.name + ". Press Add web app to save the change.", false);
+}
+
+function addTile() {
+  var checked = CA.validateDraft({ name: nameInput.value, url: urlInput.value, glyph: glyphInput.value });
+  if (checked.error) { showStatus(checked.error, true); return; }
+  addButton.disabled = true;
+  request("POST", "/api/shortcuts", checked.value, function (result, error) {
+    addButton.disabled = false;
+    if (error) { showStatus(error, true); return; }
+    state.shortcuts = result.shortcuts || [];
+    render();
+    nameInput.value = "";
+    urlInput.value = "";
+    glyphInput.value = "";
+    showStatus("Saved web app " + checked.value.name + ".", false);
+  });
+}
+
+function removeTile(tile) {
+  request("DELETE", "/api/shortcuts?name=" + encodeURIComponent(tile.name), null,
+    function (result, error) {
+      if (error) { showStatus(error, true); return; }
+      state.shortcuts = result.shortcuts || [];
+      render();
+      showStatus("Removed " + tile.name + ".", false);
+    });
+}
+
+function loadShortcuts() {
+  request("GET", "/api/shortcuts", null, function (result, error) {
+    if (error) { showStatus(error, true); return; }
+    state.shortcuts = result.shortcuts || [];
+    render();
+  });
+}
+
+function loadTvApps() {
+  request("GET", "/api/apps?view=home", null, function (result, error) {
+    state.tvApps = error ? null : (result.apps || []);
+    renderTiles();
+  });
+}
+
+request("GET", "/api/watcher", null, function (result, error) {
   if (error) { showStatus(error, true); return; }
   delayInput.value = result.delay;
   showStatus(result.enabled === false
     ? "Automatic return is off: watcher.enabled is false in server/config.json."
     : (result.paused ? "Automatic return is paused." : "Automatic return is active."), false);
 });
+
+loadShortcuts();
+loadTvApps();
 
 saveButton.addEventListener("click", function () {
   var delay = Number(delayInput.value);
@@ -91,7 +283,7 @@ saveButton.addEventListener("click", function () {
     return;
   }
   saveButton.disabled = true;
-  request({ action: "set_delay", delay: delay }, function (result, error) {
+  request("POST", "/api/watcher", { action: "set_delay", delay: delay }, function (result, error) {
     saveButton.disabled = false;
     if (error) { showStatus(error, true); return; }
     delayInput.value = result.delay;
@@ -101,16 +293,34 @@ saveButton.addEventListener("click", function () {
 
 stopButton.addEventListener("click", function () {
   stopButton.disabled = true;
-  request({ action: "pause" }, function (result, error) {
+  request("POST", "/api/watcher", { action: "pause" }, function (result, error) {
     stopButton.disabled = false;
     if (error) { showStatus(error, true); return; }
     showStatus("Automatic return paused. Press Home to return to the stock Home screen.", false);
   });
 });
 
+addButton.addEventListener("click", addTile);
+
 backButton.addEventListener("click", function () {
   location.href = "/";
 });
+
+function focusables() {
+  var list = [delayInput, saveButton, nameInput, urlInput, glyphInput, addButton];
+  var rowButtons = customList.querySelectorAll("button");
+  for (var i = 0; i < rowButtons.length; i++) list.push(rowButtons[i]);
+  list.push(stopButton, backButton);
+  return list.filter(function (el) { return !el.disabled; });
+}
+
+function moveFocus(step) {
+  var list = focusables();
+  var at = list.indexOf(document.activeElement);
+  if (at < 0) { list[0].focus(); return; }
+  var next = Math.min(list.length - 1, Math.max(0, at + step));
+  list[next].focus();
+}
 
 document.addEventListener("keydown", function (event) {
   if (event.key === "Escape" || event.key === "Backspace" ||
@@ -120,20 +330,29 @@ document.addEventListener("keydown", function (event) {
     return;
   }
 
-  var activeAction = actionButtons.indexOf(document.activeElement);
-  if (document.activeElement === delayInput && event.key === "ArrowDown") {
+  var active = document.activeElement;
+  if (event.key === "Enter" && (active === nameInput || active === urlInput || active === glyphInput)) {
     event.preventDefault();
-    saveButton.focus();
-  } else if (activeAction >= 0 && event.key === "ArrowUp") {
+    addTile();
+    return;
+  }
+
+  if (active && active.tagName === "INPUT") {
+    // Arrow keys edit text inside a field, except up/down which leave it.
+    if (event.key === "ArrowDown") { event.preventDefault(); moveFocus(1); }
+    else if (event.key === "ArrowUp" && active.type !== "number") {
+      event.preventDefault();
+      moveFocus(-1);
+    }
+    return;
+  }
+
+  if (event.key === "ArrowRight" || event.key === "ArrowDown") {
     event.preventDefault();
-    delayInput.focus();
-  } else if (activeAction > 0 && event.key === "ArrowLeft") {
+    moveFocus(1);
+  } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
     event.preventDefault();
-    actionButtons[activeAction - 1].focus();
-  } else if (activeAction >= 0 && activeAction < actionButtons.length - 1 &&
-             event.key === "ArrowRight") {
-    event.preventDefault();
-    actionButtons[activeAction + 1].focus();
+    moveFocus(-1);
   }
 });
 </script>

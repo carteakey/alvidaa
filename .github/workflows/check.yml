@@ -64,7 +64,8 @@ jobs:
         run: |
           python3 -m unittest server.test_watcher_settings server.test_arcglass \
             server.test_launcher_reliability server.test_home_view \
-            server.test_pair_brand server.test_weather server.test_setup
+            server.test_pair_brand server.test_weather server.test_setup \
+            server.test_shortcuts
           python3 -m unittest discover -s tools/launcher-host -p 'test_*.py'
           python3 -m unittest discover -s tools/homebrew -p 'test_*.py'
           python3 tools/homebrew/homebrew.py validate
