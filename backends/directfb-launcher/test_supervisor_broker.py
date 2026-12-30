@@ -480,6 +480,13 @@ static void test_downloaded_app_config(const std::string& parent) {
     const ResolvedApp app = ba.resolve("295");
     ResolvedApp launch;
     assert(ba.launch_fields(app, launch) && launch.config == good && !launch.is_game_app);
+    write_file(file, R"({"isGameApplication":true})", 0644);
+    assert(ba.launch_fields(app, launch) && launch.is_game_app);
+    write_file(file, good, 0644);
+    // An update is pending: stock Home keeps using the file it already has.
+    write_file(index, R"([{"appId":"295","isDownload":false}])", 0644);
+    assert(opens());
+    write_file(index, "[" + row + "]", 0644);
     // A second config directory is only for apps that do not download theirs.
     write_file(tmp + "/shadow2/295_config.json", "{}", 0644);
     assert(ba.launch_fields(app, launch) && launch.config == good);
@@ -1725,6 +1732,9 @@ int main(int argc, char** argv) {
     GuardConfig guard;
     AppPaths paths;
     CatalogPaths catalog;
+    model.ui_uid = 4321;
+    apply_model_profile(model, guard, paths, catalog);
+    assert(paths.downloaded_config_uid == 4321);
     for (const char* id : {"mtk9655-systemui", "mtk9602-hisenseui"}) {
         model.id = id;
         apply_model_profile(model, guard, paths, catalog);
