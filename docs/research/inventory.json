@@ -1754,6 +1754,38 @@
         "root": "Community reported (Reddit chat, 2026-12-29): SELinux permissive; rc.local still has the uncommented otaTest.sh hook. Static Dropbear on port 2222 works when started with an explicit -r keyfile only (-R fails because /etc/dropbear/ does not exist; HAVE_GETUSERSHELL=1 falls back to /bin/sh without patching /etc/shells). A boot loop in otaTest.sh re-applies -I INPUT 1 / -I FIREWALL_IN_EULAON 1 ACCEPT on 2222 (and -D INPUT -j FIREWALL_IN_EULAON) every 30 s for ~10 min because a vendor daemon reloads firewall rules after rc.local.",
         "native_home": "Community reported (Reddit chat, 2026-12-29): stock launcher bundle md5 e988dfe7992a8d2eecea72c24896de05 matches the 43E7HQ profile; deployed directly with switch-home-43e7hq.sh after copying stock app.js to backup/app.js.stock. Cobalt notes: inline images as base64 data URIs (backdrop-filter and remote URLs ignored), step opacity in JS (CSS transition snaps), and use https://www.youtube.com/tv?launch=voice&vq=YouTube%20Music for the YouTube Music tile."
       }
+    },
+    {
+      "id": "V0000.09.60A.Q0602 (43Q70QEVS)",
+      "model": "43Q70QEVS",
+      "region": "EU_A / Ireland",
+      "soc": "MTK9618 (aarch64 kernel 5.4.302, 32-bit ARM userland)",
+      "vidaa_os": "U09.60",
+      "transport_protocol": "3290",
+      "browser": "Chromium 111 (Odin)",
+      "build_date": "2026-05-14 (AirPlay firmwareBuildDate)",
+      "tested_by": [
+        "gh:williamoconnorme"
+      ],
+      "capabilities": {
+        "pairing": "untested",
+        "launcher": "untested",
+        "native_home": "working",
+        "directfb": "blocked",
+        "file_bridge_traversal": "untested",
+        "file_bridge_write": "untested",
+        "identity_gate": "untested",
+        "euladpp_untar": "untested",
+        "devtools_forge": "untested",
+        "root": "achieved",
+        "notes": "Model guide: docs/models/43Q70QEVS/V0000.09.60A.Q0602/. Platform model 43Q70QEVS (retail and serial type 43Q7QE); MTK9618 with aarch64 kernel 5.4.302 and 32-bit ARM userland; EU_A/Ireland; transport_protocol 3290; Chromium 111 (Odin). Root = FaaS fetcher.fetchFile (uid 314) -> superwatch 83/82 -> IPK postinst uid 0 (CapEff 0000003fffffffff, Seccomp 0); key-only static ARMv7 Dropbear 2022.83 on TCP 2222 (password auth refused, PTY works). Persistence: vendor BaseService alvidaa_rearm in tv.vidaa.jsservice.basic/CHA/services with package.json plus a serviceList.json autoStart entry; runs as uid 314 and re-sends superwatch 83/82 when 2222 is absent. Verified across four cold boots (latest ARMED 2026-12-31T11:15:21Z). Active basic channel is CHA (the current path also resolves to it), unlike the current-named directory in the 65Q70QEVS_0002 report; pristine serviceList/Appinfo copies are under /APPS/.re_sshd/. Lane 3: stock operationui CHB app.js (md5 45626039103fb60060618545dba6f0f5 / sha256 5c9e0aea...) matches the 65a85qevs profile; the free-my-tv-75u8qtuk and existing tvos variants were installed with --force --no-watcher, rendered, and survived cold boots. No bridge watcher config exists on this unit. Remote D-pad navigation, app launch/input switching and stock rollback were not exercised. DirectFB: the v4.3 trial auto-probed auto-systemui and the doctor passed, but the session failed before the first frame at the model-service health check (broker-failed); --replacement-service-check returned -1 for KMQ and for forced kimodelrpc, and only libcsp-kmq-r2tcp.so is present. Reboot restored stock SystemUI and no persistent install remains. Pairing: fresh PIN pairing was not repeated; a pre-existing Sidee session (modern profile) refreshed its access token and completed an applist/list_tiles round-trip (18 tiles). Lane 1, the file-bridge probes, euladpp_untar and devtools_forge are untested."
+      },
+      "capability_detail": {
+        "pairing": "Fresh PIN pairing was not repeated. A pre-existing Sidee session (modern profile) was copied to isolated state, its access token refreshed, and an applist/list_tiles round-trip succeeded (18 tiles); this verifies an existing pairing, not the fresh pairing flow on this unit.",
+        "native_home": "Installed the free-my-tv-75u8qtuk and existing tvos variants into /APPS/pkgs/tv.vidaa.app.operationui/CHB/apps/launcher/js/app.js via the existing 65a85qevs switch profile with --force --no-watcher (no bridge watcher configuration exists). The stock bundle hashes match the profile, the installer bundle/engine/frame checks passed, and both candidates rendered after install and survived a cold boot through the vendor boot chain. Remote D-pad navigation, app launch and input switching were not exercised; rollback to stock was not exercised end-to-end.",
+        "directfb": "Native DirectFB launcher v4.3 auto-probed as auto-systemui and its doctor passed, but a bounded trial stopped stock SystemUI, registered/focused the UI and failed before the first frame because the model-service health check was false (supervisor reason broker-failed; the logged stock-owner label was the UI fallback, not a competing owner). --replacement-service-check returned result -1 with KMQ and with forced kimodelrpc; this unit carries only libcsp-kmq-r2tcp.so. No persistent install: the trial directory was removed, /APPS/alvidaa was absent, the stock startgui.sh hash was unchanged, and a reboot restored stock SystemUI.",
+        "root": "fetcher.fetchFile wrote the installer as uid 314; superwatch 83/82 installed it (Architecture mtk9618); postinst ran as uid 0 with CapEff 0000003fffffffff and Seccomp 0 and started a key-only static ARMv7 Dropbear 2022.83 on TCP 2222; password authentication was refused and PTY worked. The vendor BaseService alvidaa_rearm re-arms the install at boot as uid 314; four cold boots restored the shell. The postinst re-adds the RAM-only 2222 ACCEPT rules on each re-arm. Teardown was not exercised end-to-end."
+      }
     }
   ]
 }
