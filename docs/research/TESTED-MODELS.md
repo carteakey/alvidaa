@@ -82,6 +82,7 @@ on your own LAN.
 | 43A5FE | EU_A | MTK9602 | U09.09 | V0000.09.09F.P0930 (43A5FE) | 3290 | Chromium 111 "odin" | untested | working | untested | achieved | [@krisstakos](https://github.com/krisstakos) |
 | 65Q70QEVS_0002 | EU (country not probed) | MTK9618 (aarch64 kernel 5.4.302, 32-bit ARM userland) | U09.60 | V0000.09.60A.Q0602 (65Q70QEVS_0002) | untested (not probed) | Chromium 111 | untested | partial | untested | achieved | [@MacRib](https://github.com/MacRib) |
 | 43A6KTUK (internal 43A53FEVS_0011) | ? | ? | U09.09 (build family; Hisense_GetOSVersion not read) | V0011.09.09C.P0930 | ? | ? | untested | untested | working | achieved | [u/Sufficient_Damage541](https://reddit.com/user/Sufficient_Damage541) |
+| 43Q70QEVS | EU_A / Ireland | MTK9618 (aarch64 kernel 5.4.302, 32-bit ARM userland) | U09.60 | V0000.09.60A.Q0602 (43Q70QEVS) | 3290 | Chromium 111 (Odin) | untested | blocked | working | achieved | [@williamoconnorme](https://github.com/williamoconnorme) |
 <!-- INVENTORY:END -->
 
 ## What each token means on each unit
@@ -418,6 +419,12 @@ never hand-edit between the markers.
 - `file_bridge_traversal` **open** — Community reported: HiUtils fileRead/fileWrite with ../ traversal is open on this build.
 - `file_bridge_write` **open** — Community reported: HiUtils fileWrite with ../ traversal is open and used to plant /var/local/otaTest.sh.
 - `root` **achieved** — Community reported (Reddit chat, 2026-12-29): SELinux permissive; rc.local still has the uncommented otaTest.sh hook. Static Dropbear on port 2222 works when started with an explicit -r keyfile only (-R fails because /etc/dropbear/ does not exist; HAVE_GETUSERSHELL=1 falls back to /bin/sh without patching /etc/shells). A boot loop in otaTest.sh re-applies -I INPUT 1 / -I FIREWALL_IN_EULAON 1 ACCEPT on 2222 (and -D INPUT -j FIREWALL_IN_EULAON) every 30 s for ~10 min because a vendor daemon reloads firewall rules after rc.local.
+
+**43Q70QEVS — V0000.09.60A.Q0602 (43Q70QEVS)**
+- `pairing` **untested** — Fresh PIN pairing was not repeated. A pre-existing Sidee session (modern profile) was copied to isolated state, its access token refreshed, and an applist/list_tiles round-trip succeeded (18 tiles); this verifies an existing pairing, not the fresh pairing flow on this unit.
+- `native_home` **working** — Installed the free-my-tv-75u8qtuk and existing tvos variants into /APPS/pkgs/tv.vidaa.app.operationui/CHB/apps/launcher/js/app.js via the existing 65a85qevs switch profile with --force --no-watcher (no bridge watcher configuration exists). The stock bundle hashes match the profile, the installer bundle/engine/frame checks passed, and both candidates rendered after install and survived a cold boot through the vendor boot chain. Remote D-pad navigation, app launch and input switching were not exercised; rollback to stock was not exercised end-to-end.
+- `directfb` **blocked** — Native DirectFB launcher v4.3 auto-probed as auto-systemui and its doctor passed, but a bounded trial stopped stock SystemUI, registered/focused the UI and failed before the first frame because the model-service health check was false (supervisor reason broker-failed; the logged stock-owner label was the UI fallback, not a competing owner). --replacement-service-check returned result -1 with KMQ and with forced kimodelrpc; this unit carries only libcsp-kmq-r2tcp.so. No persistent install: the trial directory was removed, /APPS/alvidaa was absent, the stock startgui.sh hash was unchanged, and a reboot restored stock SystemUI.
+- `root` **achieved** — fetcher.fetchFile wrote the installer as uid 314; superwatch 83/82 installed it (Architecture mtk9618); postinst ran as uid 0 with CapEff 0000003fffffffff and Seccomp 0 and started a key-only static ARMv7 Dropbear 2022.83 on TCP 2222; password authentication was refused and PTY worked. The vendor BaseService alvidaa_rearm re-arms the install at boot as uid 314; four cold boots restored the shell. The postinst re-adds the RAM-only 2222 ACCEPT rules on each re-arm. Teardown was not exercised end-to-end.
 <!-- INVENTORY_DETAIL:END -->
 
 ## Community reports awaiting details
