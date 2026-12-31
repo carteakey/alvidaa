@@ -9,6 +9,8 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -56,6 +58,15 @@ type engine struct {
 	captureCmd []string
 	audioCmd   []string
 	bootDelay  time.Duration
+
+	lights    lights // current output: serial board or WLED strip
+	lightsKey string // "serial|path" or "wled|ip:port"; changing it reopens the output
+}
+
+// lights is anything that can show a colour frame on LEDs.
+type lights interface {
+	send(colors []byte) error
+	close()
 }
 
 func newEngine(path string, captureCmd []string, device func() string) *engine {
@@ -64,7 +75,7 @@ func newEngine(path string, captureCmd []string, device func() string) *engine {
 		log.Printf("settings file ignored, using defaults: %v", err)
 	}
 	return &engine{cfg: cfg, path: path, captureCmd: captureCmd, device: device,
-		bootDelay: 2 * time.Second, boardMsg: "Looking for the LED board"}
+		bootDelay: 2 * time.Second, boardMsg: "Looking for the output"}
 }
 
 func (e *engine) set(c config) error {
@@ -193,9 +204,41 @@ func sleep(ctx context.Context, d time.Duration) bool {
 	}
 }
 
-// output owns the serial port and paces all frames.
+// outputKey returns "" while the configured output cannot be used at all.
+// Call with mu held.
+func (e *engine) outputKey() string {
+	switch {
+	case e.cfg.Output == "serial" && e.cfg.SerialPath != "":
+		return "serial|" + e.cfg.SerialPath
+	case e.cfg.Output == "serial":
+		return "serial|auto"
+	case e.cfg.Output == "wled" && e.cfg.WLEDIP != "":
+		return "wled|" + e.cfg.WLEDIP + ":" + strconv.Itoa(e.cfg.WLEDPort)
+	}
+	return ""
+}
+
+func connectedMsg(key string) string {
+	if strings.HasPrefix(key, "wled|") {
+		return "WLED at " + key[len("wled|"):]
+	}
+	return "LED board connected"
+}
+
+// closeLights shuts the current output. Callers must not hold the lock.
+func (e *engine) closeLights() lights {
+	e.mu.Lock()
+	out := e.lights
+	e.lights, e.lightsKey = nil, ""
+	e.mu.Unlock()
+	if out != nil {
+		out.close()
+	}
+	return out
+}
+
+// output owns the output device (USB board or WLED strip) and paces all frames.
 func (e *engine) output(ctx context.Context) {
-	var b *board
 	var retry time.Time
 	refused := 0
 	ticker := time.NewTicker(musicTick)
@@ -203,14 +246,13 @@ func (e *engine) output(ctx context.Context) {
 	for odd := false; ; odd = !odd {
 		select {
 		case <-ctx.Done():
-			if b != nil {
+			if out := e.closeLights(); out != nil {
 				e.mu.Lock()
 				n := e.cfg.total()
 				e.mu.Unlock()
 				if n > 0 {
-					b.send(make([]byte, 3*n))
+					out.send(make([]byte, 3*n))
 				}
-				b.close()
 			}
 			return
 		case <-ticker.C:
@@ -218,41 +260,70 @@ func (e *engine) output(ctx context.Context) {
 		if odd && !e.musical() {
 			continue
 		}
-		if b == nil && time.Now().After(retry) {
+		e.mu.Lock()
+		cfg, key := e.cfg, e.outputKey()
+		e.mu.Unlock()
+		if key == "" {
+			e.closeLights()
+			e.setBoard(false, "Choose an output below: a USB board or a WLED strip (its address)")
+			continue
+		}
+		if e.lights != nil && key != e.lightsKey {
+			e.closeLights()
+		}
+		if e.lights == nil && time.Now().After(retry) {
 			retry = time.Now().Add(2 * time.Second)
-			if path := e.device(); path == "" {
-				e.setBoard(false, "LED board not found. Plug it into the TV's USB port")
-			} else if nb, err := openBoard(path); err != nil {
-				e.setBoard(false, "Cannot open the LED board: "+err.Error())
-			} else {
-				// Opening the port restarts an Arduino; let its bootloader finish.
-				if !sleep(ctx, e.bootDelay) {
-					nb.close()
-					return
+			switch {
+			case cfg.Output == "serial":
+				path := cfg.SerialPath
+				if path == "" {
+					path = e.device()
 				}
-				nb.drain()
-				b, refused = nb, 0
-				e.setBoard(true, "LED board connected")
+				if path == "" {
+					e.setBoard(false, "LED board not found. Plug it into the TV's USB port")
+				} else if nb, err := openBoard(path); err != nil {
+					e.setBoard(false, "Cannot open the LED board: "+err.Error())
+				} else {
+					// Opening the port restarts an Arduino; let its bootloader finish.
+					if !sleep(ctx, e.bootDelay) {
+						nb.close()
+						return
+					}
+					nb.drain()
+					e.mu.Lock()
+					e.lights, e.lightsKey = nb, key
+					e.mu.Unlock()
+					refused = 0
+					e.setBoard(true, "LED board connected")
+				}
+			case cfg.Output == "wled":
+				if w, err := openWLED(cfg.WLEDIP, cfg.WLEDPort); err != nil {
+					e.setBoard(false, "Cannot reach the WLED strip: "+err.Error())
+				} else {
+					e.mu.Lock()
+					e.lights, e.lightsKey = w, key
+					e.mu.Unlock()
+					e.setBoard(true, connectedMsg(key))
+				}
 			}
 		}
 		data, ok := e.step()
-		if b == nil || !ok {
+		if e.lights == nil || !ok {
 			continue
 		}
-		switch err := b.send(data); {
+		switch err := e.lights.send(data); {
 		case err == nil:
 			refused = 0
-			e.setBoard(true, "LED board connected")
+			e.setBoard(true, connectedMsg(e.lightsKey))
 		case errors.Is(err, errRefused):
 			if refused++; refused >= 5 {
 				e.setBoard(true, "The LED board refuses this number of LEDs. It needs the newer firmware")
 			}
 		default:
-			b.close()
-			b = nil
+			e.closeLights()
 			retry = time.Now().Add(time.Second)
-			log.Printf("serial: %v", err)
-			e.setBoard(false, "The LED board stopped answering")
+			log.Printf("output: %v", err)
+			e.setBoard(false, "The lights stopped answering")
 		}
 	}
 }

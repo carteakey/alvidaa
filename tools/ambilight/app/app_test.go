@@ -9,6 +9,7 @@ import (
 	"io"
 	"math"
 	"math/rand"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -593,4 +594,59 @@ func TestPowerFollowsTheVendorLog(t *testing.T) {
 	add("other.cpp: Switch backlight off\n")
 	time.Sleep(250 * time.Millisecond)
 	want("lines from elsewhere are ignored", false)
+}
+
+func TestWLEDOutput(t *testing.T) {
+	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Skip("no UDP loopback:", err)
+	}
+	defer conn.Close()
+	port := conn.LocalAddr().(*net.UDPAddr).Port
+
+	dir := t.TempDir()
+	c := defaults()
+	c.Output, c.WLEDIP, c.WLEDPort = "wled", "127.0.0.1", port
+	c.Mode, c.Color, c.Brightness = "color", "#00ff00", 100
+	c.Sides = [4]side{{2, true}, {0, true}, {0, true}, {0, true}}
+	if err := c.save(filepath.Join(dir, "config.json")); err != nil {
+		t.Fatal(err)
+	}
+	e := newEngine(filepath.Join(dir, "config.json"), nil, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan struct{})
+	go func() { e.output(ctx); close(done) }()
+
+	packet := make([]byte, 2+3*2)
+	conn.SetReadDeadline(time.Now().Add(4 * time.Second))
+	if _, err := conn.Read(packet); err != nil {
+		t.Fatal("no DRGB packet arrived:", err)
+	}
+	if packet[0] != 2 || packet[1] != wledTimeout {
+		t.Errorf("header %v, want DRGB with timeout %d", packet[:2], wledTimeout)
+	}
+	if want := []byte{0, 255, 0, 0, 255, 0}; !bytes.Equal(packet[2:], want) {
+		t.Errorf("colours %v, want %v", packet[2:], want)
+	}
+	for end := time.Now().Add(3 * time.Second); !strings.Contains(e.state().Board, "WLED at 127.0.0.1"); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("status:", e.state().Board)
+		}
+	}
+	// A changed address must reopen the output, and stopping must close it.
+	c.WLEDPort = port + 1
+	if err := e.set(c); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	<-done
+	if e.lights != nil {
+		t.Error("the output must be closed after shutdown")
+	}
+	c.Output = "wled"
+	c.WLEDIP = "not-an-ip"
+	if err := c.validate(); err == nil {
+		t.Error("a bad WLED address must be refused")
+	}
 }

@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -123,7 +124,8 @@ func decode(w http.ResponseWriter, r *http.Request, into any) bool {
 func main() {
 	addr := flag.String("addr", "127.0.0.1:8871", "listen address")
 	path := flag.String("config", "config.json", "settings file")
-	capture := flag.String("capture", "./hui-capabilities", "capture program")
+	capture := flag.String("capture", "./hui-capture", "capture program")
+	captureArgs := flag.String("capture-args", "", "extra arguments for the capture program, space separated")
 	audio := flag.String("audio", "./audio-levels", "program that reports the loudness of the TV's sound")
 	serial := flag.String("serial", "", "serial port (default: find the CH340 board)")
 	powerLog := flag.String("power-log", "/var/log/log.txt", "vendor log that shows the backlight switching")
@@ -134,7 +136,9 @@ func main() {
 	if *serial != "" {
 		device = func() string { return *serial }
 	}
-	e := newEngine(*path, []string{*capture, "--stream", "0"}, device)
+	captureCmd := []string{*capture, "--stream", "0"}
+	captureCmd = append(captureCmd, strings.Fields(*captureArgs)...)
+	e := newEngine(*path, captureCmd, device)
 	e.audioCmd = []string{*audio}
 	listener, err := net.Listen("tcp", *addr)
 	if err != nil {

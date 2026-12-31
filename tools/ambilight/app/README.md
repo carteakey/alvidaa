@@ -1,14 +1,17 @@
 # Ambilight app for the TV (43A5FE)
 
 One root service on the TV captures the screen, applies the settings and drives
-the LED board over USB. An **Ambilight** tile opens its settings page, which
+the LEDs: a **USB board** over serial (`output: "serial"`) or a **WLED strip**
+over UDP DRGB (`output: "wled"` + `wledIp`/`wledPort`, port 21324 by
+convention) — set from the settings page ("Lights output", "WLED address") or
+in `config.json`. An **Ambilight** tile opens its settings page, which
 works with the arrow keys, OK and the number keys.
 
 Settings: on/off, TV picture, music or a fixed colour, brightness, saturation,
 smoothness, LEDs per side, each side on or off, start corner, direction and a
 side test. A side that is off keeps its LEDs in the count, so the other sides
 do not shift. Set a side to 0 when no LEDs are glued there. Changes apply at once
-and are saved in `/APPS/tiles/ambilight/config.json`.
+and are saved in `config.json` next to the app.
 
 ## Music
 

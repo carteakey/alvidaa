@@ -52,6 +52,26 @@ const sideRow = i => ({name: SIDES[i], side: i, dim: () => !config.sides[i].on,
   help: 'Left/right or number keys: how many LEDs are on this side. OK: turn this side on or off. A side that is off still counts its LEDs.',
   text: () => `${config.sides[i].count} LEDs · ${config.sides[i].on ? 'On' : 'Off'}`,
   change: d => setCount(i, config.sides[i].count + d), ok: () => config.sides[i].on = !config.sides[i].on});
+// WLED IP: digits typed without dots, grouped greedily: 1921681199 -> 192.168.1.199.
+let typedIp = '';
+const octets = digits => { // ["192","168","1","199"] or null when it is not a complete address
+  const out = [];
+  let rest = digits;
+  for (let k = 0; k < 4; k++) {
+    const take = Math.min(3, rest.length - (3 - k));
+    if (take <= 0) return null;
+    out.push(rest.slice(0, take));
+    rest = rest.slice(take);
+  }
+  return rest.length || out.some(o => Number(o) > 255) ? null : out;
+};
+const ipPreview = () => typedIp ? (octets(typedIp) || [typedIp]).join('.') : config.wledIp ? config.wledIp + ':' + config.wledPort : 'Not set \u2014 type digits, OK saves';
+const commitIp = () => {
+  if (!typedIp) return;
+  const o = octets(typedIp);
+  if (o) { config.wledIp = o.join('.'); typedIp = ''; save(); } else render();
+};
+const typeIp = digit => { typedIp = typedIp + digit; if (typedIp.length > 12) typedIp = String(digit); render(); };
 
 const ROWS = [
   {name: 'Lights', help: 'Turn the strip on or off.', text: () => config.on ? 'On' : 'Off', change: () => config.on = !config.on},
@@ -75,6 +95,13 @@ const ROWS = [
     text: () => CORNERS.find(c => c[0] === config.corner)[1], change: d => config.corner = cycle(CORNERS, config.corner, d)},
   {name: 'Direction', help: 'Which way the strip runs from that corner, seen from the front.',
     text: () => config.clockwise ? 'Clockwise' : 'Anticlockwise', change: () => config.clockwise = !config.clockwise},
+  {name: 'Lights output', help: 'USB board: an Arduino on the TV\u2019s USB port. WLED: a Wi\u2011Fi strip (ESP8262/ESP32) \u2014 then set its address below.',
+    text: () => config.output === 'wled' ? 'WLED (Wi\u2011Fi)' : 'USB board', change: () => config.output = config.output === 'wled' ? 'serial' : 'wled'},
+  {name: 'WLED address', ip: true, dim: () => config.output !== 'wled',
+    help: 'Type the WLED\u2019s IP address with the number keys, without dots: 1921681199 means 192.168.1.199. OK saves it, Left deletes. Port ' + 21324 + ' can be changed in the settings file.',
+    text: () => ipPreview(),
+    change: d => { if (d < 0) { if (typedIp) typedIp = typedIp.slice(0, -1); else config.wledIp = ''; } render(); },
+    ok: () => commitIp()},
   {name: 'Side test', local: true, help: 'Top red, right green, bottom blue, left yellow. The first LED is white. Stops when you leave the app.',
     text: () => state.test ? 'On' : 'Off', change: () => post('/api/test', {on: !state.test})},
   {name: 'Drawing', local: true, help: 'Show the drawing from the front, or from behind while gluing.',
@@ -134,7 +161,7 @@ function render() {
   if (!config) { if (error) status.textContent = error; return; }
   let text = error, bad = !!error;
   if (!text) {
-    bad = !state.boardOk || state.board !== 'LED board connected';
+    bad = !state.boardOk;
     text = state.board;
     if (!bad && config.on && config.mode === 'screen' && !state.test) {
       if (state.picture) text += ` · ${state.fps} frames per second`;
@@ -206,7 +233,9 @@ addEventListener('keydown', event => {
   if (move) rows[at < 0 ? 0 : (at + move + rows.length) % rows.length].el.focus();
   else if (row && change) act(row, change);
   else if (row && (code === 13 || event.key === ' ')) { if (!event.repeat) act(row, 0); }
-  else if (config && row?.side !== undefined && digit >= 0) {
+  else if (config && digit >= 0 && row?.ip) {
+    typeIp(digit);
+  } else if (config && row?.side !== undefined && digit >= 0) {
     typed = (Date.now() - typedAt < 2000 ? typed : '') + digit; typedAt = Date.now();
     if (typed.length > 3) typed = String(digit);
     setCount(row.side, Number(typed)); save(); render();

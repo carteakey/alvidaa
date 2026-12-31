@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 )
 
 const (
@@ -29,7 +31,11 @@ type side struct {
 
 type config struct {
 	On          bool    `json:"on"`
-	Mode        string  `json:"mode"` // "screen", "color" or "music"
+	Output      string  `json:"output"` // "serial" (USB board) or "wled" (Wi-Fi strip)
+	WLEDIP      string  `json:"wledIp"`
+	WLEDPort    int     `json:"wledPort"`
+	SerialPath  string  `json:"serialPath"` // serial: empty looks for a CH341 board
+	Mode        string  `json:"mode"`       // "screen", "color" or "music"
 	Color       string  `json:"color"`
 	Style       string  `json:"style"`       // music: "picture", "pulse", "spectrum" or "disco"
 	Sensitivity int     `json:"sensitivity"` // music, percent
@@ -48,6 +54,7 @@ func defaults() config {
 		Brightness: 50, Saturation: 100, Smoothing: 50,
 		Sides:  [4]side{{28, true}, {16, true}, {30, true}, {16, true}},
 		Corner: "tl", Clockwise: true,
+		Output: "serial", WLEDPort: 21324,
 	}
 }
 
@@ -82,6 +89,18 @@ func (c config) validate() error {
 	}
 	if _, ok := corners[c.Corner]; !ok {
 		errs = append(errs, errors.New("unknown corner"))
+	}
+	if c.Output != "serial" && c.Output != "wled" {
+		errs = append(errs, errors.New("output must be serial or wled"))
+	}
+	if c.WLEDPort < 1 || c.WLEDPort > 65535 {
+		errs = append(errs, errors.New("wledPort must be 1..65535"))
+	}
+	if c.WLEDIP != "" && net.ParseIP(c.WLEDIP) == nil {
+		errs = append(errs, errors.New("wledIp must be an IPv4 address"))
+	}
+	if c.SerialPath != "" && !strings.HasPrefix(c.SerialPath, "/dev/") {
+		errs = append(errs, errors.New("serialPath must be under /dev"))
 	}
 	return errors.Join(errs...)
 }

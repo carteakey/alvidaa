@@ -19,7 +19,35 @@ elif [ -x "$repo/firmware/toolchain/cc-wrapper.sh" ]; then
 elif [ -x "$repo/firmware/arm-runtime/toolchain/bin/arm-buildroot-linux-gnueabihf-gcc" ]; then
     "$repo/firmware/arm-runtime/toolchain/bin/arm-buildroot-linux-gnueabihf-gcc" -static -march=armv7-a -mfpu=neon -mfloat-abi=hard "${flags[@]}" -o "$out/alvidaa-ambilight"
 else
-    echo 'ARMv7 cross-compiler missing; alvidaa-ambilight was not built' >&2
+    # Portable fallback: zig cc (https://ziglang.org) cross-compiles without a
+    # vendor SDK. Renderer = static musl (standalone); capture probe = dynamic
+    # glibc 2.31 (it must dlopen the vendor's glibc DSOs at runtime).
+    if zig version >/dev/null 2>&1; then
+        zig=zig
+    elif [ -x "$HOME/.cache/zig/zig" ]; then
+        zig="$HOME/.cache/zig/zig"
+    else
+        zig=
+        echo 'zig not found; fetching it (one-off, ~45 MB)' >&2
+        mkdir -p "$HOME/.cache/zig"
+        if curl -fsSL "$(case "$(uname -m)" in x86_64) echo https://ziglang.org/download/0.14.0/zig-linux-x86_64-0.14.0.tar.xz ;; aarch64) echo https://ziglang.org/download/0.14.0/zig-linux-aarch64-0.14.0.tar.xz ;; *) echo '' ;; esac)" \
+            -o "$HOME/.cache/zig/zig.txz" 2>/dev/null; then
+            tar -xf "$HOME/.cache/zig/zig.txz" -C "$HOME/.cache/zig" --strip-components=1
+            zig="$HOME/.cache/zig/zig"
+        fi
+    fi
+    if [ -n "$zig" ]; then
+        "$zig" cc -O2 -static -target arm-linux-musleabi -mcpu=cortex_a7 \
+            -I"$out" "$here/ambilight.c" "$here/serial_output.c" -lm \
+            -o "$out/alvidaa-ambilight"
+        # The capture probe links dynamically against the TV's own glibc
+        # (>= 2.17); dlopen resolves libHui.so at runtime.
+        "$zig" cc -O2 -target arm-linux-gnueabihf.2.31 -mcpu=cortex_a7 \
+            "$here/hui-capture.c" -ldl -o "$out/hui-capture"
+        echo 'zig fallback: built alvidaa-ambilight (static musl) and hui-capture (dynamic glibc)' >&2
+    else
+        echo 'ARMv7 cross-compiler missing; alvidaa-ambilight was not built' >&2
+    fi
 fi
 file "$out/alvidaa-ambilight-host"
 if [ -f "$out/alvidaa-ambilight" ]; then
