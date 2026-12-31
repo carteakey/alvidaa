@@ -139,7 +139,9 @@ int main(){
  assert(!api.command(session,"model-return 1 7"));
  assert(api.command(session,"model-return-snapshot 1"));
  denied="changed-getter";assert(!api.command(session,"model-return 1 7"));denied.clear();
- action_observer->result(99,{});assert(!api.command(session,"model-return 1 7"));
+ // The model moved after the snapshot: nothing is returned, the supervisor is asked to retry.
+ action_observer->result(99,{});assert(api.command(session,"model-return 1 7"));
+ assert(session.state()==NativeSession::Native);assert(!api.command(session,"model-return 1 7"));
  assert(api.command(session,"model-return-snapshot 1"));assert(api.command(session,"model-return 1 7"));
  assert(session.state()==NativeSession::Drawing);assert(!api.command(session,"model-return 1 7"));
  session.select("42",10);session.admission(2,true,11);session.released(2,true,12);session.observation(2,"none",7,true,13);

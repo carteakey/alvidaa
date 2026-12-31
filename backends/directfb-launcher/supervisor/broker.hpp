@@ -91,6 +91,10 @@ inline std::set<std::string> parse_apm_bg_apps(const std::string& ini) {
 class NativeBroker {
 public:
     static const uint64_t kSettleMs = 1000;
+    // After Exit/Home the source may move more than once (dmp, None, dmp within ~0.1 s).
+    static const uint64_t kExitRestMs = 300;
+    // Source at rest but no confirmation that the app left: give up as before.
+    static const uint64_t kExitConfirmMs = 10000;
 
     struct ModelCurrent {
         bool valid;
@@ -159,6 +163,8 @@ public:
           exit_timestamp_(0),
           exit_ack_(false),
           exit_routed_(false),
+          exit_rest_ms_(0),
+          return_retries_(0),
           return_sent_(false),
           baselined_(false),
           has_prepared_(false),
@@ -225,6 +231,7 @@ public:
 
     // Drive the state-based return settle timer from the supervisor's poll() loop.
     void tick(uint64_t now_ms) {
+        exit_settled(now_ms);
         if (!settle_armed_ || failed_) return;
         if (now_ms >= settle_deadline_ms_) {
             uint32_t gen = settle_generation_;
@@ -279,6 +286,13 @@ public:
             pending_.clear();
             maybe_return();
             return true;
+        }
+        if (stage == "native-return-retry") {
+            uint32_t gen = 0;
+            if (!native_ || !return_sent_ || !json_uint32(row, "generation", gen) || gen != generation_) {
+                return fail();
+            }
+            return retry_return();
         }
         if (stage == "native-self-return-retry") {
             uint32_t gen = 0;
@@ -562,6 +576,46 @@ private:
                status_compatible(status_.app_id) && is_left_status(status_.app_status);
     }
 
+    bool exit_moved_none(const std::string& cur_source, const std::string& cur_session) const {
+        return cur_source == "None" && cur_session == std::to_string(exit_timestamp_);
+    }
+
+    // The exit action selects the physical input that was current (exit_profile_.input), so
+    // the TV may report that input instead of None. A 75A61GEVS with "TV" current does.
+    bool exit_rest(const std::string& cur_source, const std::string& cur_session) const {
+        return resting_source(cur_source, cur_session) ||
+               (exit_profile_.valid && cur_source == exit_profile_.input &&
+                cur_session != std::to_string(timestamp_));
+    }
+
+    // Exit/Home left the source at rest somewhere other than our None: return once it holds.
+    void exit_settled(uint64_t now) {
+        if (exit_rest_ms_ == 0 || failed_ || !native_ || !has_exit_request_ || !pending_.empty() ||
+            return_sent_ || now < exit_rest_ms_ + kExitRestMs) {
+            return;
+        }
+        const bool left = exit_ack_ && status_.valid && status_.has_value &&
+                          status_.revision > exit_snapshot_revision_ &&
+                          status_compatible(status_.app_id) && is_left_status(status_.app_status);
+        if (!left) {
+            if (now >= exit_rest_ms_ + kExitConfirmMs) fail();
+            return;
+        }
+        exit_rest_ms_ = 0;
+        pending_ = "return";
+        send_model("return-snapshot");
+    }
+
+    // The model moved between the return snapshot and the return: let it settle again.
+    bool retry_return() {
+        if (return_retries_ >= 4) return fail();
+        ++return_retries_;
+        return_sent_ = false;
+        has_return_receipt_ = false;
+        exit_rest_ms_ = now_ms();
+        return true;
+    }
+
     void cancel_settle() {
         settle_armed_ = false;
         settle_deadline_ms_ = 0;
@@ -592,7 +646,7 @@ private:
         if (!has_return_receipt_) return;
         has_return_receipt_ = false;
         if (!cb_.log_json) return;
-        uint64_t since = (return_receipt_rule_ == "launcher") ? exit_timestamp_ : left_at_;
+        uint64_t since = (return_receipt_rule_ == "launcher" || return_receipt_rule_ == "launcher-rest") ? exit_timestamp_ : left_at_;
         picojson::object o;
         o["stage"] = picojson::value(std::string("native-return"));
         o["rule"] = picojson::value(return_receipt_rule_);
@@ -604,7 +658,7 @@ private:
         if (since > 0 && now_ms() >= since) {
             o["settleMs"] = picojson::value(double(now_ms() - since));
         }
-        o["retries"] = picojson::value(double(self_return_retries_));
+        o["retries"] = picojson::value(double(self_return_retries_ + return_retries_));
         cb_.log_json(picojson::value(o).serialize());
     }
 
@@ -733,6 +787,8 @@ private:
         exit_timestamp_ = 0;
         exit_ack_ = false;
         exit_routed_ = false;
+        exit_rest_ms_ = 0;
+        return_retries_ = 0;
         return_sent_ = false;
         baselined_ = false;
         has_active_app_request_ = false;
@@ -961,9 +1017,10 @@ private:
             if (!current_.has_value) return fail();
             bool still_app = (source_matches(current_.source_name) &&
                               current_.session_id == std::to_string(timestamp_));
-            bool moved_none = (current_.source_name == "None" &&
-                               current_.session_id == std::to_string(exit_timestamp_));
-            if (!still_app && !moved_none) return fail();
+            bool moved_none = exit_moved_none(current_.source_name, current_.session_id);
+            bool rest = !moved_none && exit_rest(current_.source_name, current_.session_id);
+            if (!still_app && !moved_none && !rest) return fail();
+            exit_rest_ms_ = rest ? now_ms() : 0;
         }
         maybe_return();
         watch_state();
@@ -1100,17 +1157,18 @@ private:
         }
 
         if (pending == "return") {
-            if (!native_ || !exit_observed() || !profile_provided || !qualified_active() ||
-                cur_session != std::to_string(exit_timestamp_) || cur_source != "None" ||
-                !status_compatible(st_app_id) || !is_left_status(st_status)) {
-                return fail();
+            if (!native_ || !profile_provided || !qualified_active()) return fail();
+            const bool moved_none = exit_moved_none(cur_source, cur_session);
+            if (!exit_ack_ || !status_compatible(st_app_id) || !is_left_status(st_status) ||
+                (!moved_none && !exit_rest(cur_source, cur_session))) {
+                return retry_return();
             }
             return_current_session_ = cur_session;
             return_sent_ = true;
             has_return_revision_ = true;
             return_revision_ = rev;
             has_return_receipt_ = true;
-            return_receipt_rule_ = "launcher";
+            return_receipt_rule_ = moved_none ? "launcher" : "launcher-rest";
             return_receipt_source_ = cur_source;
             return_receipt_app_id_ = st_app_id;
             return_receipt_app_status_ = st_status;
@@ -1241,6 +1299,8 @@ private:
     uint64_t exit_timestamp_;
     bool exit_ack_;
     bool exit_routed_;
+    uint64_t exit_rest_ms_;
+    int return_retries_;
     bool return_sent_;
     bool baselined_;
     bool has_active_app_request_;
