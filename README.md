@@ -95,6 +95,7 @@ Community research and third-party projects built on top of alvidaa:
 - **[vidaa-glass](https://github.com/Piioni/vidaa-glass)** by [@Piioni](https://github.com/Piioni) — glass-dock native launcher (built on Free My TV) with rotating wallpapers, live input signal dots, and automatic HDMI switching when a console powers on.
 - **[vidaa-hdhr](https://github.com/rtype-cpu/vidaa-hdhr)**, **[vidaa-retro](https://github.com/rtype-cpu/vidaa-retro)**, & **[sdl2-vidaa](https://github.com/rtype-cpu/sdl2-vidaa)** by [@rtype-cpu](https://github.com/rtype-cpu) — HDHomeRun Live TV, native retro gaming, and SDL2 video/audio drivers for rooted VIDAA TVs.
 - **[vidaa-clean-home-plus](https://github.com/rawnav/vidaa-clean-home-plus)** by [@rawnav](https://github.com/rawnav) — ad-free home screen with cross-app continue-watching and a typing phone remote.
+- **[alpenglow](https://github.com/LaurinTrp/alpenglow)** by [@LaurinTrp](https://github.com/LaurinTrp) — native, no-flash clean home for Hisense VIDAA (58A5LE) whose mountain wallpaper shifts sunrise→midday→sunset→night; favourites dock, hold-to-edit, remote-button remaps, idle screensaver, and a gateless install that keeps the App Store and Disney+ working.
 
 Built something open-source on alvidaa? Open a PR to add it here.
 
