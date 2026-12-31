@@ -81,7 +81,8 @@ on your own LAN.
 | 75A61GEVS | EU | MTK9602 (armv7l) | U09.09 | V0000.09.09A.P0930 (75A61GEVS) | not confirmed on this unit (SSDP descriptors on :18400 and :3366 returned empty, as on sibling 43E7HQ) | Chromium 111 "odin" (armv7l), not re-read on this unit | untested | working | working | achieved | [@fernandesyuri33](https://github.com/fernandesyuri33) |
 | 43A5FE | EU_A | MTK9602 | U09.09 | V0000.09.09F.P0930 (43A5FE) | 3290 | Chromium 111 "odin" | untested | working | untested | achieved | [@krisstakos](https://github.com/krisstakos) |
 | 65Q70QEVS_0002 | EU (country not probed) | MTK9618 (aarch64 kernel 5.4.302, 32-bit ARM userland) | U09.60 | V0000.09.60A.Q0602 (65Q70QEVS_0002) | untested (not probed) | Chromium 111 | untested | partial | untested | achieved | [@MacRib](https://github.com/MacRib) |
-| 43A6KTUK (internal 43A53FEVS_0011) | ? | ? | U09.09 (build family; Hisense_GetOSVersion not read) | V0011.09.09C.P0930 | ? | ? | untested | untested | working | achieved | [u/Sufficient_Damage541](https://reddit.com/user/Sufficient_Damage541) |
+| 65U67KEVS | EU_A (ESP) | MTK9602 (armv7l) | U09.09 | V0000.09.09A.P0930 | not confirmed on this unit | Chromium 111 "odin" (Linux armv7l) | working | untested | untested | achieved | [@antoniocifu](https://github.com/antoniocifu) |
+|| 43A6KTUK (internal 43A53FEVS_0011) | ? | ? | U09.09 (build family; Hisense_GetOSVersion not read) | V0011.09.09C.P0930 | ? | ? | untested | untested | working | achieved | [u/Sufficient_Damage541](https://reddit.com/user/Sufficient_Damage541) |
 <!-- INVENTORY:END -->
 
 ## What each token means on each unit
