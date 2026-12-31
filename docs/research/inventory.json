@@ -301,7 +301,9 @@
     {
       "id": "09.60W.Q0612",
       "model": "43E7DS (43Q60SEVS_02, serial type 43E7SE)",
-      "guide_aliases": ["43Q60SEVS"],
+      "guide_aliases": [
+        "43Q60SEVS"
+      ],
       "region": "EU_A (DEU); EU_A (ITA)",
       "soc": "MTK9603",
       "vidaa_os": "U09.60",
@@ -850,6 +852,39 @@
         "pairing": "modern profile, colon-formatted MAC, one PIN dialog, tokenissuance with a 2-day access / 30-day refresh token (2026-11-14).",
         "file_bridge_traversal": "path:['../proc/uptime'] -> ret:true with content; path:'../proc/uptime' -> ret:false 'invalid path' (2026-11-14).",
         "root": "One-shot uid-0 postinst verified 2026-11-14 (Uid 0, CapEff 000001ffffffffff) after fixing the IPK for the vendor opkg (AppId/AppName + non-empty data.tar.gz). No boot persistence and no shell; /config remounts rw and back cleanly as root."
+      }
+    },
+    {
+      "id": "V0000.09.60A.Q0707 (58A5LE)",
+      "model": "58A5LE",
+      "region": "EU (region not read; German UI)",
+      "soc": "MTK9603",
+      "vidaa_os": "U09.60",
+      "transport_protocol": "?",
+      "browser": "Chromium 111.5563.5.1 \"Odin\" (armv7l)",
+      "build_date": "? (same firmware string as 43A5LE, 2026-07-07)",
+      "tested_by": [
+        {
+          "name": "unit owner",
+          "url": "https://github.com/carteakey/alvidaa"
+        }
+      ],
+      "capabilities": {
+        "pairing": "working",
+        "launcher": "working",
+        "native_home": "working",
+        "file_bridge_traversal": "open",
+        "file_bridge_write": "untested",
+        "identity_gate": "untested",
+        "euladpp_untar": "untested",
+        "devtools_forge": "untested",
+        "root": "achieved",
+        "notes": "Session 2026-12-29, owner's unit, guide docs/models/58A5LE/V0000.09.60A.Q0707/README.md. External Launcher lane working (clean-home view opened via appId 16 Browser url-override, and via an unused web-app entry for D-pad key delivery; custom appIds ignored as on 43A5LE). One-shot uid-0 root reproduced independently: basic/fetcher fetchFile writes as uid 314; POST localhost:9009/function/basic/fetch/<name> runs a module as uid 314/gid 314 with gid 616; /var/run/superwatch_socket (mode 660 uid 0 gid 616) reachable, command 85 -> rc 0; superwatch command 82 installs an IPK (numeric AppId + AppName + non-empty data.tar.gz + Architecture: all; no /etc/opkg.conf) and the postinst runs as Uid 0 0 0 0, CapEff 000001ffffffffff. Clean uninstall via /usr/local/scripts/ipk_uninstall.sh; pkgAppInfo.json left clean. Hardening recon: /var/local noexec, /config ro+noexec, /APPS exec-allowed; SELinux ENFORCING (context hs_system); no rc.local, rc.d/rc.local does not source user paths, no otaTest.sh — classic rc.local persistence is closed. UPDATE 2026-12-30: durable persistence ACHIEVED via the PFM/DebugPowerup boot-eval chain (start-kilby -> pfm-manager getPFMCheck `eval` as root; runCount=99/runMaxCount=1 hits the self-wipe-and-return branch, no reboot loop). Embrace-and-repair design ported from the 65A85QEVS sibling: a Node-detached supervisor (busybox has no setsid applet, so Node child_process spawn detached = a real setsid(2)) re-plants the gate every 30s. Persistent root shell on :8008 (vendor-Node TCP server spawning /bin/sh as uid 0) plus key-only dropbear SSH on :2222 (static armv7 Dropbear 2022.83 under /APPS/.alvidaa_ssh; self-placed files get SELinux type hs_apps_file which execs under enforcing). Verified across 3 reboots. Firewall-restricted to the LAN host; OTA CDN 131.189.69.51 blocked. Fully reversible kill-switch (rm -rf /var/local/alvidaa /var/local/pfmParse /APPS/.alvidaa_ssh + DebugPowerup + the iptables rules). UPDATE 2026-12-30: native no-flash clean-home (Lane 3) ACHIEVED - the stock operationui launcher app.js (/APPS/pkgs/tv.vidaa.app.operationui/CHB/apps/launcher/js/app.js, stock md5 45626039, owner 305:909 mode 0640) replaced by a self-contained Cobalt/SystemUI bundle (assets inlined, no network) via a supervised SystemUI restart (SIGTERM + /proc env capture + secure_exec startgui.sh; never kill -9), validated by a live restart before any reboot and reverted by one-command rollback to the byte-verified stock. Boots straight to it (no stock-home flash), survives reboots, reversible (only app.js changes). Cobalt gotchas: no CSS grid / flex gap / inset / border-box; JPEG+PNG data-URIs and file:// PNG icons render but no SVG; Element.remove() unreliable (use removeChild)."
+      },
+      "capability_detail": {
+        "launcher": "The external canvas launcher ran on this unit from a separate LAN host (Proxmox LXC); pairing, page + /ws, icon proxy and the home-watcher bounce were verified end to end. No on-TV install.",
+        "root": "One-shot uid-0 verified 2026-12-29 (FaaS -> superwatch -> patched opkg -> postinst Uid 0). Durable persistence + a reboot-surviving root shell added 2026-12-30 via the vendor PFM boot-eval gate (runCount=99/runMaxCount=1; a self-healing supervisor re-plants it each boot), a Node TCP root shell on :8008, and key-only dropbear SSH on :2222 (static armv7 binary under /APPS/.alvidaa_ssh; SELinux type hs_apps_file execs under enforcing). Verified across 3 reboots; fully reversible.",
+        "native_home": "Native Lane-3 clean-home achieved 2026-12-30, the brick-risk step done after the persistent root shell: the stock operationui launcher app.js is swapped for a self-contained Cobalt/SystemUI bundle via a supervised restart (SIGTERM + /proc env + secure_exec startgui.sh, never kill -9), live-restart-validated before any reboot, with one-command rollback to the byte-verified stock (md5 45626039). Boots straight into the native home with no stock-home flash; survives reboots; reversible (only the launcher app.js changes). Engine notes: no CSS grid/flex-gap/inset/border-box, JPEG+PNG data-URIs render but no SVG, use removeChild over Element.remove()."
       }
     },
     {
