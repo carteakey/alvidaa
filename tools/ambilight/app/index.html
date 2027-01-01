@@ -138,7 +138,7 @@ const ROWS = [
   {name: 'Drawing', local: true, help: 'Show the drawing from the front, or from behind while gluing.',
     text: () => behind ? 'From behind' : 'From the front', change: () => behind = !behind},
   {name: 'Reset all settings', local: true, help: 'Press OK twice to go back to the original settings.', text: () => resetArmed ? 'Press OK again' : '',
-    change: () => {}, ok: () => { if (resetArmed) { config = structuredClone(state.defaults); resetArmed = false; save(); } else resetArmed = true; }},
+    change: () => {}, ok: () => { if (resetArmed) { config = JSON.parse(JSON.stringify(state.defaults)); resetArmed = false; save(); } else resetArmed = true; }},
 ];
 
 const rows = [];
@@ -188,7 +188,7 @@ async function poll() {
     const r = await fetch('/api/state');
     if (!r.ok) throw 0;
     const next = await r.json();
-    if (!saving && !saveTimer) { state = next; config = structuredClone(next.config); }
+    if (!saving && !saveTimer) { state = next; config = JSON.parse(JSON.stringify(next.config)); }
     else if (state) state.colors = next.colors;
     if (error.startsWith('The Ambi')) error = '';
   } catch { error = 'The Ambilight service is not running'; }
@@ -256,7 +256,7 @@ function draw() {
     const py = [y - gap, y + h * f, y + h + gap, y + h * (1 - f)][side];
     px = flip(px);
     const pitch = (side % 2 ? h : w) / count, r = Math.min(W * .0085, pitch * .42);
-    const c = '#' + (state.colors.substr(i * 6, 6) || '000000'), dark = c === '#000000';
+    const c = '#' + (state.colors.slice(i * 6, i * 6 + 6) || '000000'), dark = c === '#000000';
     ctx.shadowColor = c; ctx.shadowBlur = dark ? 0 : r * 3;
     ctx.fillStyle = dark ? '#22262c' : c;
     ctx.beginPath(); ctx.arc(px, py, r, 0, 7); ctx.fill(); ctx.shadowBlur = 0;
@@ -281,7 +281,7 @@ addEventListener('keydown', event => {
   const code = event.keyCode, digit = code >= 48 && code <= 57 ? code - 48 : code >= 96 && code <= 105 ? code - 96 : -1;
   if (move) rows[at < 0 ? 0 : (at + move + rows.length) % rows.length].el.focus();
   else if (row && change) act(row, change);
-  else if (row && (code === 13 || event.key === ' ')) { if (!event.repeat) act(row, 0); }
+  else if (row && (code === 13 || event.key === ' ' || event.key === 'Enter')) { if (!event.repeat) act(row, 0); }
   else if (config && digit >= 0 && row?.ip) {
     typeIp(digit);
   } else if (config && row?.side !== undefined && digit >= 0) {
