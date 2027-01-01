@@ -64,7 +64,6 @@ case "$MODE" in
     [ "$(md5of "$APP")" = "$STOCK_MD5" ] || fail "install requires stock app.js"
     [ "$(md5of "$CANDIDATE")" = "$CANDIDATE_MD5" ] || fail "candidate hash mismatch"
     [ -f "$BACKUP/app.js.stock" ] || fail "stock backup missing"
-    [ ! -e "$BACKUP/compiled_js" ] || fail "cache backup already present"
     ;;
   switch)
     [ "$(md5of "$CANDIDATE")" = "$CANDIDATE_MD5" ] || fail "candidate hash mismatch"
@@ -110,6 +109,7 @@ if [ "$MODE" = install ] || [ "$MODE" = switch ]; then
   /bin/mv -f "$tmp" "$APP" || fail "cannot install candidate"
   for d in compiled_js uncompiled_js; do
     if [ "$MODE" = install ]; then
+      /bin/rm -rf "$BACKUP/$d"
       /bin/mv "$CACHE/$d" "$BACKUP/$d" || fail "cannot back up $d"
     else
       /bin/rm -rf "$CACHE/$d" || fail "cannot clear $d"
@@ -126,14 +126,14 @@ elif [ "$MODE" = rollback ]; then
   /bin/chmod 0640 "$tmp" || fail "cannot set mode 0640"
   /bin/mv -f "$tmp" "$APP" || fail "cannot restore stock app.js"
   for d in compiled_js uncompiled_js; do
-    if [ -d "$BACKUP/$d" ]; then
-      /bin/rm -rf "$CACHE/$d" || fail "cannot clear $d"
-      /bin/mv "$BACKUP/$d" "$CACHE/$d" || fail "cannot restore $d"
-    else
-      log "WARN no backup for $d; leaving regenerated cache"
-    fi
+    # Clear, do not restore, the JS cache. Restoring pristine caches beside
+    # the stock bundle can leave Home black; the engine regenerates them.
+    /bin/rm -rf "$CACHE/$d" || fail "cannot clear $d"
+    /bin/mkdir "$CACHE/$d" || fail "cannot recreate $d"
+    /bin/chown 311:311 "$CACHE/$d" || fail "cannot own $d"
+    /bin/chmod 0751 "$CACHE/$d" || fail "cannot chmod $d"
   done
-  log "restored stock app.js and JS cache dirs"
+  log "restored stock app.js; JS cache cleared for regeneration"
 fi
 
 respawned=$(live_systemui)

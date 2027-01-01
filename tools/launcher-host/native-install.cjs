@@ -673,14 +673,17 @@ function install(id, opts) {
   // finding 4). That variant reads nothing and reports nothing: the log
   // tells the truth and the SSH config read is not paid for.
   const plain = { map: null, note: null, warnings: [] };
-  const art = v.id === 'tvos' ? plain : readInputArt(opts);
+  // tvos-topshelf is the same: it reads its device art and colours from the
+  // build, not from the TV's config.
+  const artless = v.id === 'tvos' || v.id === 'tvos-topshelf';
+  const art = artless ? plain : readInputArt(opts);
   if (art.note) console.log(art.note);
   for (const name of art.warnings || []) {
     console.warn('WARNING: input art for "' + name + '" is a remote URL — dropped; ' +
       'the launcher must stay offline (use a local file or an inline data URI)');
   }
   // App colours are decoration on the same terms (issue #56).
-  const appColours = v.id === 'tvos' ? plain : readAppColours(opts);
+  const appColours = artless ? plain : readAppColours(opts);
   if (appColours.note) console.log(appColours.note);
   for (const warning of appColours.warnings || []) {
     console.warn('WARNING: app colour entry "' + warning + '" dropped; ' +

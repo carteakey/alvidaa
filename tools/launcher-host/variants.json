@@ -28,6 +28,17 @@
       ]
     },
     {
+      "id": "tvos-topshelf",
+      "name": "tvOS Top Shelf Home",
+      "author": "alvidaa",
+      "summary": "Original tvOS-inspired Home: every app as a wide 5:3 tile, six per row, scrolling vertically; the top row sits in a frosted glass dock under a full-width picture of the focused app; the lower rows sit on a plain dark or light surface; the time and a Control Centre button top right, with power, network, screen off, inputs, sleep timer, mute and settings in its panel. Optional live artwork: with the owner's own free TMDB key, entered in Settings, the shelf shows what is popular in the focused app; without a key nothing is fetched from TMDB. Optional private art pack (topshelf-art.cjs) bakes sharp tiles and shelf pictures; without it the TV's own icons and banners are used.",
+      "build": "build-native-tvos-topshelf.cjs",
+      "parts": ["native-platform.js", "native-tvos-topshelf.js", "native-entry.js"],
+      "verified": [
+        { "model": "65A85QEVS", "firmware": "V0000.09.60A.Q0602" }
+      ]
+    },
+    {
       "id": "alvidaa",
       "name": "alvidaa",
       "author": "carteakey",
