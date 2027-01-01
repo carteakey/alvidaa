@@ -485,6 +485,10 @@ func TestServiceDrivesTheBoard(t *testing.T) {
 		f.WriteString("tvmain: port: powerdevicefunctions.cpp:198: " + text + "\n")
 		f.Close()
 	}
+	// A firmware that signals both directions gates the lights; the panel was
+	// on before this test switched it off.
+	vendor("Switch backlight on")
+	b.wait(t, "TV on before shutdown", func(d []byte) bool { return all(255, 0, 128)(d[:15]) })
 	vendor("Switch backlight off")
 	b.wait(t, "TV off, fixed colour", all(0, 0, 0))
 	vendor("Switch backlight on")

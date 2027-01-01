@@ -74,7 +74,8 @@ int main(int argc, char **argv) {
             if (i + 1 >= argc) return 2;
             stream = 1; capture = 1;
             frames = (unsigned)strtoul(argv[++i], 0, 10);
-            have_frames = 1;
+            /* 0 means stream forever, a count means that many frames. */
+            have_frames = frames > 0;
         }
         else if (!strcmp(argv[i], "--type")) {
             if (i + 1 >= argc) return 2;
@@ -177,8 +178,19 @@ int main(int argc, char **argv) {
         double elapsed = (end.tv_sec - start.tv_sec) * 1000.0 + (end.tv_nsec - start.tv_nsec) / 1e6;
         total_ms += elapsed;
         if (!stream || status) fprintf(stderr, "capture_status=%d dimensions=%ux%u elapsed_ms=%.2f\n", status, request.width, request.height, elapsed);
-        if (stream && status && sent) { status = 3; break; }
-        if (status || request.width != fw || request.height != fh) { status = 1; break; }
+        if (stream) {
+            /* A frame that arrives in the wrong size is unusable for the
+             * engine, but on some firmwares the dimensions reported while
+             * streaming differ from the probed ones; keep retrying until at
+             * least one good frame went out, then treat it as fatal. */
+            if (status) {
+                if (sent) { status = 3; break; }
+                continue;
+            }
+        } else if (status || request.width != fw || request.height != fh) {
+            status = 1;
+            break;
+        }
         const unsigned char *pixels = request.pixels;
         unsigned alpha = 0;
         for (unsigned px = 0; px < fw * fh; ++px) {

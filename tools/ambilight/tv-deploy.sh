@@ -113,7 +113,7 @@ put() {
     local sum remote=$2 mode=$3 got
     sum=$(md5_of "$1")
     base64 "$1" | tv_stdin "$B base64 -d > '$remote.new'"
-    got=$(tv "$B md5sum '$remote.new' | cut -d' ' -f1")
+    got=$(tv "$B md5sum '$remote.new' | $B cut -d' ' -f1")
     [ "$got" = "$sum" ] || die "md5 mismatch uploading $remote (got $got, want $sum)"
     tv "chmod $mode '$remote.new' && mv '$remote.new' '$remote'"
     echo "uploaded $remote (md5 $sum verified)"
@@ -264,9 +264,9 @@ fi
 sh -n "$work/hook.new" || die "the new hook is not valid shell"
 sum=$(md5_of "$work/hook.new")
 base64 "$work/hook.new" | tv_stdin "$B base64 -d > '$HOOK.new-alvidaa'"
-got=$(tv "$B md5sum '$HOOK.new-alvidaa' | cut -d' ' -f1")
+got=$(tv "$B md5sum '$HOOK.new-alvidaa' | $B cut -d' ' -f1")
 [ "$got" = "$sum" ] || die "hook md5 mismatch (got $got, want $sum)"
-tv "cmp -s '$HOOK.new-alvidaa' '$HOOK' || cp -p '$HOOK' '$HOOK.bak-alvidaa' 2>/dev/null; chmod 755 '$HOOK.new-alvidaa'; mv '$HOOK.new-alvidaa' '$HOOK'; sync"
+tv "$B cmp -s '$HOOK.new-alvidaa' '$HOOK' || cp -p '$HOOK' '$HOOK.bak-alvidaa' 2>/dev/null; chmod 755 '$HOOK.new-alvidaa'; mv '$HOOK.new-alvidaa' '$HOOK'; sync"
 [ "$(tv "$B grep -c 'BEGIN ALVIDAA_AMBILIGHT' '$HOOK'")" = "1" ] || die "marker not found after install"
 
 echo "== starting =="
