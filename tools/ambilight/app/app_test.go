@@ -525,9 +525,16 @@ func TestServiceDrivesTheBoard(t *testing.T) {
 		t.Error("invalid settings accepted", code)
 	}
 	for name, change := range map[string]func(*http.Request){
-		"foreign origin": func(r *http.Request) { r.Header.Set("Origin", "http://example.com") },
-		"foreign host":   func(r *http.Request) { r.Host = "example.com:8871" },
-		"form post":      func(r *http.Request) { r.Header.Set("Content-Type", "text/plain") },
+		// Cross-site requests are rejected even from a foreign host; LAN
+		// devices with no Origin header (browser same-origin GET, curl,
+		// the TV itself) stay allowed.
+		"foreign origin":     func(r *http.Request) { r.Header.Set("Origin", "http://example.com") },
+		"origin from host":   func(r *http.Request) { r.Header.Set("Origin", "http://example.com"); r.Host = "example.com:8871" },
+		"form post":          func(r *http.Request) { r.Header.Set("Content-Type", "text/plain") },
+		"origin host mismatch": func(r *http.Request) {
+			r.Header.Set("Origin", "http://"+strings.Split(server.URL, "://")[1])
+			r.Host = "example.com:8871"
+		},
 	} {
 		r, _ := http.NewRequest("POST", server.URL+"/api/test", strings.NewReader(`{"on":true}`))
 		r.Header.Set("Content-Type", "application/json")

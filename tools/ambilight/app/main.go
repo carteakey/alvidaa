@@ -95,11 +95,13 @@ func (e *engine) handler() http.Handler {
 		e.mu.Unlock()
 		reply(w)
 	})
-	// Other pages in the TV browser must not reach the settings.
+	// Cross-site pages must not reach the settings: reject any Origin header
+	// that does not match the request Host (same-origin policy). Requests with
+	// no Origin header (same-origin GETs, curl, LAN devices) are allowed, so
+	// the settings page can be opened from any device on the local network.
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		host, _, err := net.SplitHostPort(r.Host)
 		origin := r.Header.Get("Origin")
-		if err != nil || host != "127.0.0.1" || origin != "" && origin != "http://"+r.Host {
+		if origin != "" && origin != "http://"+r.Host {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
