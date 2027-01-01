@@ -43,15 +43,27 @@ type config struct {
 	Brightness  int     `json:"brightness"`  // percent
 	Saturation  int     `json:"saturation"`  // percent, 100 leaves colours unchanged
 	Smoothing   int     `json:"smoothing"`   // percent of the previous frame kept
-	Sides       [4]side `json:"sides"`       // top, right, bottom, left
-	Corner      string  `json:"corner"`      // where the DI end is: tl, tr, br, bl
-	Clockwise   bool    `json:"clockwise"`   // seen from the front
+	Crop        bool    `json:"crop"`        // detect and skip black bars automatically
+	CropTop     int     `json:"cropTop"`     // manual crop, percent of the frame
+	CropRight   int     `json:"cropRight"`
+	CropBottom  int     `json:"cropBottom"`
+	CropLeft    int     `json:"cropLeft"`
+	Gamma       float64 `json:"gamma"`      // 0.5..2.5, 1 leaves the colours unchanged
+	BlackFloor  int     `json:"blackFloor"` // percent of 255, LEDs below stay dark
+	WhiteCap    int     `json:"whiteCap"`   // percent of 255, peaks are scaled to it
+	GainR       int     `json:"gainR"`      // per-channel strip colour correction, percent
+	GainG       int     `json:"gainG"`
+	GainB       int     `json:"gainB"`
+	Sides       [4]side `json:"sides"`     // top, right, bottom, left
+	Corner      string  `json:"corner"`    // where the DI end is: tl, tr, br, bl
+	Clockwise   bool    `json:"clockwise"` // seen from the front
 }
 
 func defaults() config {
 	return config{
 		On: true, Mode: "screen", Color: "#ffa050", Style: "picture", Sensitivity: 100,
-		Brightness: 50, Saturation: 100, Smoothing: 50,
+		Brightness: 50, Saturation: 100, Smoothing: 50, Gamma: 1,
+		WhiteCap: 100, GainR: 100, GainG: 100, GainB: 100,
 		Sides:  [4]side{{28, true}, {16, true}, {30, true}, {16, true}},
 		Corner: "tl", Clockwise: true,
 		Output: "serial", WLEDPort: 21324,
@@ -71,9 +83,21 @@ func (c config) validate() error {
 		in("brightness", c.Brightness, 1, 100),
 		in("saturation", c.Saturation, 0, 200),
 		in("smoothing", c.Smoothing, 0, 90),
+		in("crop top", c.CropTop, 0, 50),
+		in("crop right", c.CropRight, 0, 50),
+		in("crop bottom", c.CropBottom, 0, 50),
+		in("crop left", c.CropLeft, 0, 50),
+		in("black floor", c.BlackFloor, 0, 100),
+		in("white cap", c.WhiteCap, 0, 100),
+		in("gain red", c.GainR, 0, 300),
+		in("gain green", c.GainG, 0, 300),
+		in("gain blue", c.GainB, 0, 300),
 		in("sensitivity", c.Sensitivity, 20, 200),
 		in("delay", c.Delay, -200, 400),
 		in("total LEDs", c.total(), 0, maxTotal),
+	}
+	if c.Gamma < 0.5 || c.Gamma > 2.5 {
+		errs = append(errs, errors.New("gamma must be 0.5..2.5"))
 	}
 	for _, s := range c.Sides {
 		errs = append(errs, in("LEDs on one side", s.Count, 0, maxPerSide))

@@ -83,6 +83,132 @@ func TestTargetSamplesTheRightEdges(t *testing.T) {
 	}
 }
 
+func TestCropRemovesBlackBars(t *testing.T) {
+	// Top and bottom black bars; red picture between them.
+	f := make([]byte, frameSize)
+	for y := 20; y < 70; y++ {
+		for x := 0; x < frameW; x++ {
+			p := f[3*(y*frameW+x):]
+			p[0] = 200 // red centre strip
+		}
+	}
+	c := defaults()
+	c.Crop = true
+	c.Sides = [4]side{{8, true}, {0, true}, {0, true}, {0, true}}
+	leds := layout(c)
+	got := target(c, leds, f, false)
+	for i := range got {
+		if got[i][0] < 150 || got[i][1] > 40 || got[i][2] > 40 {
+			t.Errorf("auto crop missed the bars: LED %d = %v", i, got[i])
+		}
+	}
+	c.Crop = false
+	got = target(c, leds, f, false)
+	if got[0][0] > 60 {
+		t.Error("without crop the top LEDs must see the black bar", got[0])
+	}
+}
+
+func TestCropMapsTheRealArea(t *testing.T) {
+	// Left third red, middle green, right third blue; black bars top/bottom.
+	f := make([]byte, frameSize)
+	for y := 20; y < 70; y++ {
+		for x := 0; x < frameW; x++ {
+			p := f[3*(y*frameW+x):]
+			switch {
+			case x < 40:
+				p[0] = 200
+			case x < 120:
+				p[1] = 200
+			default:
+				p[2] = 200
+			}
+		}
+	}
+	c := defaults()
+	c.CropTop = 25 // crop one quarter from the top, bottom, left and right
+	c.CropBottom = 25
+	c.CropLeft = 25
+	c.CropRight = 25
+	c.Sides = [4]side{{4, true}, {0, true}, {0, true}, {0, true}}
+	leds := layout(c)
+	got := target(c, leds, f, false)
+	for i := range got {
+		if got[i][1] < 150 || got[i][0] > 40 || got[i][2] > 40 {
+			t.Errorf("manual crop missed the green area: LED %d = %v", i, got[i])
+		}
+	}
+	c.CropTop, c.CropBottom, c.CropLeft, c.CropRight = 0, 0, 0, 0
+	got = target(c, leds, f, false)
+	if got[0][1] > 40 {
+		t.Error("without crop LED 0 samples the leftmost red column", got[0])
+	}
+}
+
+func TestColourAdjustment(t *testing.T) {
+	c := defaults()
+	c.BlackFloor = 10 // about 25 out of 255
+	if v := c.adjust(rgb{8, 8, 8}); v != (rgb{}) {
+		t.Error("below the black floor must be off", v)
+	}
+	if v := c.adjust(rgb{40, 40, 40}); v[0] < 30 {
+		t.Error("above the black floor must survive", v)
+	}
+	c.WhiteCap = 50
+	if v := c.adjust(rgb{255, 255, 255}); v[0] < 120 || v[0] > 135 {
+		t.Error("white cap must scale peaks down", v)
+	}
+	c = defaults()
+	c.GainR, c.GainB = 200, 0
+	if v := c.adjust(rgb{100, 100, 100}); v[0] < 190 || v[2] != 0 {
+		t.Error("gain must correct each channel", v)
+	}
+	c = defaults()
+	c.Gamma = 2
+	if v := c.adjust(rgb{64, 64, 64}); v[0] < 110 || v[0] > 145 {
+		t.Error("gamma 2 must brighten midtones", v)
+	}
+	c.Gamma = 0.5
+	if v := c.adjust(rgb{64, 64, 64}); v[0] < 10 || v[0] > 20 {
+		t.Error("gamma 0.5 must darken midtones", v)
+	}
+	if v := c.adjust(rgb{}); v != (rgb{}) {
+		t.Error("black must stay black", v)
+	}
+}
+
+func TestAdvancedSettingsValidate(t *testing.T) {
+	c := defaults()
+	c.Gamma = 0.49
+	if err := c.validate(); err == nil {
+		t.Error("gamma below 0.5 must be refused")
+	}
+	c.Gamma = 2.6
+	if err := c.validate(); err == nil {
+		t.Error("gamma above 2.5 must be refused")
+	}
+	c = defaults()
+	c.Gamma = 0.5
+	if c.Gamma != 0.5 || c.validate() != nil {
+		t.Error("gamma 0.5 must be accepted")
+	}
+	c = defaults()
+	c.CropTop = 51
+	if err := c.validate(); err == nil {
+		t.Error("crop above 50% must be refused")
+	}
+	c = defaults()
+	c.WhiteCap = 101
+	if err := c.validate(); err == nil {
+		t.Error("white cap above 100% must be refused")
+	}
+	c = defaults()
+	c.GainR = 301
+	if err := c.validate(); err == nil {
+		t.Error("gain above 300% must be refused")
+	}
+}
+
 func TestSaturate(t *testing.T) {
 	in := rgb{200, 100, 50}
 	if grey := saturate(in, 0); grey[0]-grey[2] > 1e-9 {
@@ -528,9 +654,9 @@ func TestServiceDrivesTheBoard(t *testing.T) {
 		// Cross-site requests are rejected even from a foreign host; LAN
 		// devices with no Origin header (browser same-origin GET, curl,
 		// the TV itself) stay allowed.
-		"foreign origin":     func(r *http.Request) { r.Header.Set("Origin", "http://example.com") },
-		"origin from host":   func(r *http.Request) { r.Header.Set("Origin", "http://example.com"); r.Host = "example.com:8871" },
-		"form post":          func(r *http.Request) { r.Header.Set("Content-Type", "text/plain") },
+		"foreign origin":   func(r *http.Request) { r.Header.Set("Origin", "http://example.com") },
+		"origin from host": func(r *http.Request) { r.Header.Set("Origin", "http://example.com"); r.Host = "example.com:8871" },
+		"form post":        func(r *http.Request) { r.Header.Set("Content-Type", "text/plain") },
 		"origin host mismatch": func(r *http.Request) {
 			r.Header.Set("Origin", "http://"+strings.Split(server.URL, "://")[1])
 			r.Host = "example.com:8871"

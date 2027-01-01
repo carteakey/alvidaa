@@ -20,6 +20,8 @@ h2{margin:1.1vh 0 .3vh;color:#8d96a3;font-size:1.1vw;font-weight:600}
 .row:focus .arrow{opacity:1}
 .swatch{display:inline-block;width:1.2vw;height:1.2vw;border-radius:50%;margin-right:.6vw;vertical-align:-.15vw;border:1px solid #0006}
 .dim b{opacity:.5}
+input[type=range]{width:15vw;height:1.4vh;background:#22262c;accent-color:#8ab4ff;border:none;margin-left:.4vw}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:1.8vh;height:1.8vh;background:#8ab4ff;border-radius:50%;cursor:pointer}
 aside{display:flex;flex-direction:column;justify-content:center;min-width:0}
 canvas{width:100%;aspect-ratio:16/10}
 #help{color:#a9b0ba;text-align:center;margin:1vh 0 0;min-height:4.5vw;line-height:1.5}
@@ -40,12 +42,16 @@ const label = (list, value) => (list.find(x => x[0] === value) || ['', ''])[1];
 const usesColour = () => config.mode === 'color' || config.mode === 'music' && config.style === 'pulse';
 const SIDES = ['Top','Right','Bottom','Left'];
 let state = null, config = null, behind = false, resetArmed = false;
-let saving = 0, saveTimer = 0, error = '', typed = '', typedAt = 0;
+let saving = 0, saveTimer = 0, error = '', typed = '', typedAt = 0, advanced = false;
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const cycle = (list, value, d) => list[(Math.max(0, list.findIndex(x => x[0] === value)) + d + list.length) % list.length][0];
 const percent = (key, name, lo, hi, step, help) => ({name, help, text: () => config[key] + '%',
   change: d => config[key] = clamp(config[key] === lo && d > 0 ? Math.floor(lo / step) * step + step : config[key] + d * step, lo, hi)});
+const sliderRow = (key, name, min, max, step, help, slide, apply, fmt) => ({name, help, range: true,
+  change: d => apply(clamp(slide() + d * step, min, max)),
+  set: s => apply(clamp(s, min, max)),
+  min, max, step, slide, apply, fmt: () => fmt(config[key])});
 const total = () => config.sides.reduce((n, s) => n + s.count, 0);
 const setCount = (i, n) => config.sides[i].count = clamp(n, 0, Math.min(state.maxSide, state.maxTotal - total() + config.sides[i].count));
 const sideRow = i => ({name: SIDES[i], side: i, dim: () => !config.sides[i].on,
@@ -88,6 +94,31 @@ const ROWS = [
   percent('brightness', 'Brightness', 1, 100, 5, 'Higher brightness needs more current from the 12 V supply. Lower it if the strip flickers or turns reddish.'),
   Object.assign(percent('saturation', 'Saturation', 0, 200, 10, '100% keeps the colours of the picture. Higher is more vivid, 0% is white light only.'), {dim: usesColour}),
   Object.assign(percent('smoothing', 'Smoothness', 0, 90, 10, 'Higher is calmer. Lower reacts faster.'), {dim: () => usesColour() || config.mode === 'music' && ['spectrum', 'disco'].includes(config.style)}),
+  'Picture area',
+  {name: 'Black bars', help: 'Detect and skip letterboxed black bars so the lights follow the real picture instead of the bars.',
+    text: () => config.crop ? 'Auto' : 'Off', change: () => config.crop = !config.crop},
+  sliderRow('cropTop', 'Crop top', 0, 50, 5, 'Cut this much off the top of the picture before sampling it.',
+    () => config.cropTop, v => config.cropTop = v, v => v + '%'),
+  sliderRow('cropRight', 'Crop right', 0, 50, 5, 'Cut this much off the right.',
+    () => config.cropRight, v => config.cropRight = v, v => v + '%'),
+  sliderRow('cropBottom', 'Crop bottom', 0, 50, 5, 'Cut this much off the bottom.',
+    () => config.cropBottom, v => config.cropBottom = v, v => v + '%'),
+  sliderRow('cropLeft', 'Crop left', 0, 50, 5, 'Cut this much off the left.',
+    () => config.cropLeft, v => config.cropLeft = v, v => v + '%'),
+  {name: 'Advanced', help: 'Gamma, black floor, white cap and per-channel gain for fine tuning the LED strip.', local: true, advancedHeader: true,
+    text: () => advanced ? 'Shown' : 'Hidden', change: () => { advanced = !advanced; }},
+  Object.assign(sliderRow('gamma', 'Gamma', 5, 25, 1, 'Darken (below 1) or brighten (above 1) midtones while keeping black and white.',
+    () => Math.round(config.gamma * 10), v => config.gamma = clamp(v / 10, 0.5, 2.5), v => v.toFixed(1)), {advanced: true}),
+  Object.assign(sliderRow('blackFloor', 'Black floor', 0, 100, 5, 'Colours below this brightness are switched off; crushes noise to pure black.',
+    () => config.blackFloor, v => config.blackFloor = v, v => v + '%'), {advanced: true}),
+  Object.assign(sliderRow('whiteCap', 'White cap', 0, 100, 5, 'Brightness peaks above this value are scaled down; avoids washed-out whites.',
+    () => config.whiteCap, v => config.whiteCap = v, v => v + '%'), {advanced: true}),
+  Object.assign(sliderRow('gainR', 'Gain red', 0, 300, 10, 'Red strength of the LED strip.',
+    () => config.gainR, v => config.gainR = v, v => v + '%'), {advanced: true}),
+  Object.assign(sliderRow('gainG', 'Gain green', 0, 300, 10, 'Green strength of the LED strip.',
+    () => config.gainG, v => config.gainG = v, v => v + '%'), {advanced: true}),
+  Object.assign(sliderRow('gainB', 'Gain blue', 0, 300, 10, 'Blue strength of the LED strip.',
+    () => config.gainB, v => config.gainB = v, v => v + '%'), {advanced: true}),
   'LEDs on each side (seen from the front)',
   sideRow(0), sideRow(1), sideRow(2), sideRow(3),
   'Setup',
@@ -116,13 +147,21 @@ for (const row of ROWS) {
   $('#rows').append(el);
   if (typeof row === 'string') { el.textContent = row; continue; }
   el.className = 'row'; el.tabIndex = 0; el.setAttribute('role', 'button');
-  el.innerHTML = '<span></span><span class="value"><button class="arrow" tabindex="-1" aria-label="Less">◀</button><b></b><button class="arrow" tabindex="-1" aria-label="More">▶</button></span>';
+  el.innerHTML = row.range
+    ? `<span></span><span class="value"><input type="range" tabindex="-1" aria-label="${row.name}"><b></b></span>`
+    : '<span></span><span class="value"><button class="arrow" tabindex="-1" aria-label="Less">◀</button><b></b><button class="arrow" tabindex="-1" aria-label="More">▶</button></span>';
   el.firstChild.textContent = row.name;
   const [less, more] = el.querySelectorAll('.arrow');
-  if (row.ok && row.side === undefined) less.style.visibility = more.style.visibility = 'hidden';
-  less.onclick = e => { e.stopPropagation(); el.focus(); act(row, -1); };
-  more.onclick = e => { e.stopPropagation(); el.focus(); act(row, 1); };
-  for (const b of [less, more]) b.onmousedown = e => e.preventDefault();
+  if (row.range) {
+    const input = el.querySelector('input');
+    input.min = row.min; input.max = row.max; input.step = row.step;
+    input.oninput = () => { if (!config) return; row.set(+input.value); save(); render(); };
+  } else {
+    if (row.ok && row.side === undefined) less.style.visibility = more.style.visibility = 'hidden';
+    less.onclick = e => { e.stopPropagation(); el.focus(); act(row, -1); };
+    more.onclick = e => { e.stopPropagation(); el.focus(); act(row, 1); };
+    for (const b of [less, more]) b.onmousedown = e => e.preventDefault();
+  }
   el.onclick = () => { el.focus(); act(row, 0); };
   el.onfocus = () => { if (row.name !== 'Reset all settings') resetArmed = false; typed = ''; render(); };
   row.el = el; rows.push(row);
@@ -182,6 +221,16 @@ function render() {
       if (row.color) { const s = document.createElement('i'); s.className = 'swatch'; s.style.background = config.color; b.prepend(s); }
     }
     row.el.classList.toggle('dim', !!row.dim?.());
+    if (row.range) {
+      const input = row.el.querySelector('input');
+      if (input !== document.activeElement) input.value = row.slide();
+    }
+    row.el.style.display = row.advanced && !advanced ? 'none' : '';
+  }
+  // Collapsing the panel must not leave the focus on a hidden row.
+  if (!advanced) {
+    const onHidden = rows.find(r => r.el === document.activeElement);
+    if (onHidden?.advanced) rows.find(r => r.advancedHeader).el.focus();
   }
   const focused = rows.find(r => r.el === document.activeElement);
   const help = focused?.help || '';
