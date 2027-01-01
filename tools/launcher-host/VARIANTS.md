@@ -51,6 +51,7 @@ node tools/launcher-host/native-install.cjs install free-my-tv --model 50a51huv 
 node tools/launcher-host/native-install.cjs install alvidaa     --model 50a51huv --host <tv-ip>
 node tools/launcher-host/native-install.cjs install free-my-tv-09o --model 75u7kq --host <tv-ip> --port 8008 --no-watcher
 node tools/launcher-host/native-install.cjs install tvos          --model 55m650me --host <tv-ip> --force --no-watcher
+node tools/launcher-host/native-install.cjs install tvos-topshelf --model 65a85qevs --host <tv-ip> --port 2222 --key <key> --no-watcher
 #   a TV with no SSH server needs the su transport (--transport su); that
 #   lane is a change of its own, because the transport's auth belongs to
 #   the vidaa-su project
