@@ -679,7 +679,11 @@ public:
             if(!source_profile(last,physical)||physical!=exit_input_)return false;
             get_(current_,current);get_(status_,status);
             {std::lock_guard<std::mutex> lock(mutex_);
-             if(invalid_||revision_!=snapshot_revision_||current!=snapshot_current_||status!=snapshot_status_)return false;}
+             if(invalid_)return false;
+             if(revision_!=snapshot_revision_||current!=snapshot_current_||status!=snapshot_status_){
+                 if(browser_)return false;
+                 return_snapshot_=false; // The TV was still moving: the supervisor asks again once it settles.
+                 return dprintf(3,"{\"stage\":\"native-return-retry\",\"generation\":%u}\n",unsigned(generation))>=0;}}
             if(browser_){
                 if(timestamp!=snapshot_revision_||last!=exit_last_||!browser_policy(unsigned(generation),snapshot_revision_))return false;
                 std::lock_guard<std::mutex> lock(mutex_);

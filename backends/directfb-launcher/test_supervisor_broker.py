@@ -1614,6 +1614,107 @@ static void test_airplay_bridge_lifecycle(const std::string& tmp) {
     assert(b.return_sent() && !b.is_native() && !b.failed());
 }
 
+// Exit/Home when the TV does not settle on None: it reports the physical input the exit
+// action selected ("TV" on a 75A61GEVS), or moves more than once (dmp, None, dmp).
+static void test_broker_exit_settle() {
+    std::vector<std::string> sent, logs;
+    uint64_t now = 1700000000000ULL;
+    NativeBroker::Callbacks cb;
+    cb.send = [&](const std::string& line) { sent.push_back(line); };
+    cb.qualify = [](const std::string&) { return true; };
+    cb.now_ms = [&]() { return now; };
+    cb.log_json = [&](const std::string& line) { logs.push_back(line); };
+
+    struct Exit {
+        NativeBroker b;
+        std::vector<std::string>& sent;
+        uint64_t& now;
+        int rev;
+        std::string launch_ts, exit_ts;
+
+        // Launch Plex, press Home with `input` as the physical input, submit the exit.
+        Exit(const NativeBroker::Callbacks& cb, std::vector<std::string>& s, uint64_t& n, const std::string& input)
+            : b(cb, nullptr, true), sent(s), now(n), rev(10) {
+            now += 10000;
+            launch_ts = std::to_string(now);
+            launch_route(b, sent, now, 1, "42", cur_json("1", "dmp"), st_json("launcher", "registered"), rev);
+            assert(b.app_event_line(key_route("1", "61445", "102,63051,761")));
+            assert(b.app_event_line(key_route("2", "61445", "102,63051,761")));
+            now += 5000;
+            exit_ts = std::to_string(now);
+            assert(b.handle_line(snapshot_row(1, rev, false, cur_json(launch_ts, "browser", true), st_json("42", "started"))));
+            const std::string last = hex_encode("{\"type\":\"lastsource\",\"sourceType\":\"launcher\",\"id\":\"206\",\"name\":\"launcher\"}");
+            assert(b.app_event_line("{\"callback\":\"exit-profile\",\"a\":\"" + last + "\",\"b\":\"" + hex_encode(input) + "\",\"c\":\"" + hex_encode("1") + "\"}"));
+            assert(sent.back() == "model-exit 1 " + exit_ts + "\n");
+            assert(b.handle_line("{\"stage\":\"native-exit-submitted\",\"generation\":1,\"request\":77}"));
+        }
+        bool source(const std::string& name, const std::string& session) { return b.handle_line(event_row(++rev, 0, cur_json(session, name))); }
+        bool stopped() { return b.handle_line(event_row(++rev, 1, st_json("42", "stopped"))); }
+        bool ack() { return b.handle_line("{\"stage\":\"native-model-event\",\"revision\":" + std::to_string(++rev) + ",\"kind\":2,\"request\":77,\"code\":0}"); }
+        bool snapshot(const std::string& name, const std::string& session) {
+            return b.handle_line(snapshot_row(1, rev, false, cur_json(session, name), st_json("42", "stopped")));
+        }
+        bool retry() { return b.handle_line("{\"stage\":\"native-return-retry\",\"generation\":1}"); }
+        void wait(uint64_t ms) { now += ms; b.tick(now); }
+        bool asked() const { return sent.back() == "model-return-snapshot 1\n"; }
+        void returns(const std::string& name, const std::string& session) {
+            assert(asked() && snapshot(name, session) && sent.back() == "model-return 1 " + std::to_string(rev) + "\n");
+            assert(b.handle_line("{\"stage\":\"session\",\"action\":\"phase\",\"generation\":2,\"detail\":\"launcher\"}"));
+            assert(b.return_sent() && !b.is_native() && !b.failed());
+        }
+    };
+    {   // The TV goes to the current physical input and stays there.
+        Exit e(cb, sent, now, "TV");
+        assert(e.ack() && e.source("TV", e.exit_ts) && e.stopped());
+        e.wait(299); assert(!e.asked());
+        e.wait(1); e.returns("TV", e.exit_ts);
+        assert(logs.back().find("\"rule\":\"launcher-rest\"") != std::string::npos);
+        assert(logs.back().find("\"settleMs\":300") != std::string::npos);
+    }
+    {   // dmp, None, dmp: every move restarts the wait.
+        Exit e(cb, sent, now, "HDMI1");
+        assert(e.source("dmp", "local_app_3")); e.wait(200);
+        assert(e.source("None", e.exit_ts)); e.wait(50);
+        assert(e.ack() && e.stopped() && e.source("dmp", "local_app_4"));
+        e.wait(250); assert(!e.asked());
+        e.wait(50); e.returns("dmp", "local_app_4");
+    }
+    {   // Moves between the return snapshot and the return: asks again, then returns.
+        Exit e(cb, sent, now, "TV");
+        assert(e.ack() && e.source("TV", e.exit_ts) && e.stopped());
+        e.wait(300); assert(e.asked() && e.snapshot("TV", e.exit_ts));
+        assert(e.source("dmp", "local_app_5") && e.retry() && !e.b.return_sent());
+        e.wait(300); e.returns("dmp", "local_app_5");
+    }
+    {   // Never settles: gives up after a bounded number of retries.
+        Exit e(cb, sent, now, "TV");
+        assert(e.ack() && e.source("TV", e.exit_ts) && e.stopped());
+        int retries = 0;
+        for (;; ++retries) {
+            e.wait(300); assert(e.asked() && e.snapshot("TV", e.exit_ts));
+            if (!e.retry()) break;
+        }
+        assert(retries == 4 && e.b.failed() && sent.back() == "cancel\n");
+    }
+    {   // A slow app: Prime Video took up to 7.4 s to return on a 75A61GEVS.
+        Exit e(cb, sent, now, "TV");
+        assert(e.ack() && e.source("TV", e.exit_ts));
+        e.wait(7379); assert(!e.b.failed() && !e.asked());
+        assert(e.stopped());
+        e.wait(0); e.returns("TV", e.exit_ts);
+    }
+    {   // At rest, but the app never confirms it left: still fails, only later.
+        Exit e(cb, sent, now, "TV");
+        assert(e.ack() && e.source("TV", e.exit_ts));
+        e.wait(9999); assert(!e.b.failed() && !e.asked());
+        e.wait(1); assert(e.b.failed() && sent.back() == "cancel\n");
+    }
+    {   // Another app, or an input the exit did not ask for, takes the screen: fails at once.
+        Exit app(cb, sent, now, "TV"); assert(!app.source("netflix", "9") && app.b.failed());
+        Exit input(cb, sent, now, "TV"); assert(!input.source("HDMI2", "9") && input.b.failed());
+    }
+}
+
 int main(int argc, char** argv) {
     assert(argc == 2);
     std::string tmp = argv[1];
@@ -1638,6 +1739,7 @@ int main(int argc, char** argv) {
     test_broker_mtk9655(tmp);
     test_native_apps_and_runner(tmp);
     test_airplay_bridge_lifecycle(tmp);
+    test_broker_exit_settle();
     std::cout << "ALL_BROKER_TESTS_PASSED\n";
     return 0;
 }
