@@ -79,6 +79,7 @@ func newEngine(path string, captureCmd []string, device func() string) *engine {
 	// its own file that only /api/setup rewrites.
 	s := loadSetup(path)
 	cfg.Corner, cfg.Clockwise, cfg.Sides = s.Corner, s.Clockwise, s.Sides
+	cfg.Lan = s.Lan
 	return &engine{cfg: cfg, path: path, captureCmd: captureCmd, device: device,
 		bootDelay: 2 * time.Second, boardMsg: "Looking for the output"}
 }
@@ -92,6 +93,9 @@ func (e *engine) set(c config) error {
 	// cannot come from /api/config: stale tabs used to wipe the orientation
 	// while only the counts survived.
 	c.Corner, c.Clockwise, c.Sides = setup.Corner, setup.Clockwise, setup.Sides
+	// The bind address is equally setup-owned: a stale tab posting /api/config
+	// must not flip what the page shows while the supervisor binds elsewhere.
+	c.Lan = setup.Lan
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.cfg, e.dirty = c, true
@@ -117,7 +121,18 @@ func (e *engine) setSetup(corner string, clockwise bool, sides [4]side, lan bool
 	if err := os.WriteFile(strings.TrimSuffix(e.path, ".json")+".bind", []byte(addr), 0644); err != nil {
 		return err
 	}
-	return c.save(strings.TrimSuffix(e.path, ".json") + "-setup.json")
+	if err := c.save(strings.TrimSuffix(e.path, ".json") + "-setup.json"); err != nil {
+		return err
+	}
+	// Change takes effect immediately: the supervisor restarts within two
+	// seconds with the new bind address; exiting now makes it instant.
+	// Only under the supervisor (AMBILIGHT_SUPERVISOR=1): tests and the
+	// tile service must not die on a config save.
+	if os.Getenv("AMBILIGHT_SUPERVISOR") == "1" {
+		time.Sleep(100 * time.Millisecond)
+		os.Exit(0)
+	}
+	return nil
 }
 
 // current returns a copy of the settings. Callers must not hold the lock.

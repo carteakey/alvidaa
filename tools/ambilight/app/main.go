@@ -83,22 +83,7 @@ func (e *engine) handler() http.Handler {
 	})
 	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) { reply(w) })
 	// LAN access toggle: which address the server binds on the next start.
-	// The supervisor (run.sh) reads bind.txt next to the settings file.
-	mux.HandleFunc("POST /api/bind", func(w http.ResponseWriter, r *http.Request) {
-		var b struct{ Lan bool `json:"lan"` }
-		if !decode(w, r, &b) {
-			return
-		}
-		addr := "127.0.0.1"
-		if b.Lan {
-			addr = "0.0.0.0"
-		}
-		if err := os.WriteFile(strings.TrimSuffix(e.path, ".json")+".bind", []byte(addr), 0644); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		reply(w)
-	})
+	// Written by /api/setup (config.bind); the supervisor reads it on start.
 	mux.HandleFunc("POST /api/config", func(w http.ResponseWriter, r *http.Request) {
 		var c config
 		if !decode(w, r, &c) {

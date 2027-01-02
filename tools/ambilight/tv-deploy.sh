@@ -7,7 +7,7 @@
 # md5 read-back check.
 #
 # Two ways to run the lights, chosen with --run-mode:
-#   app      the Go app (settings page on [::]:8871 - LAN reachable; screen/music
+#   app      the Go app (settings page on $BIND:8871 - LAN reachable; screen/music
 #            modes, music needs audio-levels built and uploaded)
 #   renderer the capture->renderer pipe (hui-capture | alvidaa-ambilight),
 #            supports --offset/--reverse/--gamma exactly like the renderer
@@ -195,7 +195,7 @@ while :; do
         ;;
     app)
         BIND=\$([ -f \$APP/config.bind ] && \$B cat \$APP/config.bind || echo 0.0.0.0)
-        \$APP/ambilight-app-arm --addr \$BIND:8871 --config \$APP/config.json --capture \$APP/hui-capture --capture-args "$AUTO_ARGS" >> \$LOG 2>&1
+        AMBILIGHT_SUPERVISOR=1 \$APP/ambilight-app-arm --addr \$BIND:8871 --config \$APP/config.json --capture \$APP/hui-capture --capture-args "$AUTO_ARGS" >> \$LOG 2>&1
         [ \$? -ne 0 ] && \$APP/ambilight-app-arm --addr 127.0.0.1:8871 --config \$APP/config.json --capture \$APP/hui-capture --capture-args "$AUTO_ARGS" >> \$LOG 2>&1
         echo "app exited, restarting" >> \$LOG
         ;;

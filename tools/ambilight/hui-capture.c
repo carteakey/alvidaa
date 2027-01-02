@@ -88,13 +88,14 @@ int main(int argc, char **argv) {
             if (sscanf(argv[++i], "%ux%u", &w, &h) != 2) return 2;
             fw = w ? w : 160; fh = h ? h : 90;
             /* the vendor call writes into a fixed 8 MiB buffer; reject
-               sizes that would overflow it (e.g. --size 1920x1200) */
-            if ((size_t)fw * fh * 4 > 8 * 1024 * 1024) {
+               sizes that would overflow it (e.g. --size 1920x1200).
+               uint64_t so 32-bit ARM cannot wrap fw*fh*4 to zero. */
+            if ((uint64_t)fw * fh * 4 > 8ull * 1024 * 1024) {
                 fprintf(stderr, "--size %ux%u exceeds the 8 MiB frame buffer\n", fw, fh);
                 return 2;
             }
-        }
-        else if (!strcmp(argv[i], "--bgr")) swap_rb = 1;
+         }
+         else if (!strcmp(argv[i], "--bgr")) swap_rb = 1;
         else { fprintf(stderr, "usage: %s [--available|--attach-display|--one-frame|--stream FRAMES] [--type N] [--auto] [--size WxH] [--bgr]\n", argv[0]); return 2; }
     }
     attach = attach || capture;

@@ -127,7 +127,8 @@ ssh -p 2222 -L 8871:127.0.0.1:8871 root@<TV>
 
 `tv-deploy.sh` uploads binaries base64 over SSH (no SFTP) with md5 read-back,
 plants the `BEGIN/END ALVIDAA_AMBILIGHT` block in `/var/local/otaTest.sh` with
-a backup, and starts the supervisor. Kill-switch: `/var/local/ambilight.disabled`.
+a backup, and starts the supervisor. Kill-switch: `$APP_DIR/disabled` (the
+install directory of the deploy).
 
 ## 9. Verifying on the TV
 
@@ -137,8 +138,4 @@ a backup, and starts the supervisor. Kill-switch: `/var/local/ambilight.disabled
   with a docker port forward (`-p 21324:21324/udp`) or loopback on the TV with
   `busybox nc -u -l -p 21324 > /var/local/cap.bin` while the renderer pipes to
   `127.0.0.1`.
-- The settings page listens on `127.0.0.1:8871` by default. `tv-deploy.sh` starts
-  it with `--addr [::]:8871` so it is reachable from the LAN (the point of the
-  phone-friendly settings UI); only literal-IP/`localhost` Host headers are
-  accepted, so DNS-rebinding cannot reach it. For a loopback-only setup drop
-  the `--addr` flag and use the SSH port-forward above.
+- The settings page listens on `0.0.0.0:8871` by default (LAN-reachable). `tv-deploy.sh` starts it with `--addr $BIND:8871` where `$BIND` comes from `config.bind` next to the settings file; bind to `127.0.0.1` keeps the page loopback-only. Only literal-IP/`localhost` Host headers are accepted, so DNS-rebinding cannot reach it. The "LAN access" Setup row toggles this and rebinds on the next app start.

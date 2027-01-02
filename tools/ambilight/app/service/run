@@ -5,4 +5,4 @@ B=/var/local/tvtools/busybox
 LOG=/tmp/alvidaa-ambilight.log
 if [ -f "$LOG" ] && [ "$("$B" wc -c < "$LOG")" -ge 65536 ]; then "$B" mv -f "$LOG" "$LOG.previous"; fi
 CAP=./hui-capture; [ -x "$CAP" ] || CAP=./hui-capabilities
-exec ./ambilight-app --capture "$CAP" 2>> "$LOG"
+exec ./ambilight-app --capture "$CAP" --capture-args "--auto" 2>> "$LOG"
