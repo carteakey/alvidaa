@@ -9,6 +9,7 @@ import (
 	"io"
 	"math"
 	"math/rand"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -79,6 +80,132 @@ func TestTargetSamplesTheRightEdges(t *testing.T) {
 	got = target(c, layout(c), quadrantFrame(), false)
 	if len(got) != 24 || got[12] != (rgb{}) || got[13] != (rgb{}) || got[14] == (rgb{}) {
 		t.Error("bottom side must be dark while the numbering stays the same")
+	}
+}
+
+func TestCropRemovesBlackBars(t *testing.T) {
+	// Top and bottom black bars; red picture between them.
+	f := make([]byte, frameSize)
+	for y := 20; y < 70; y++ {
+		for x := 0; x < frameW; x++ {
+			p := f[3*(y*frameW+x):]
+			p[0] = 200 // red centre strip
+		}
+	}
+	c := defaults()
+	c.Crop = true
+	c.Sides = [4]side{{8, true}, {0, true}, {0, true}, {0, true}}
+	leds := layout(c)
+	got := target(c, leds, f, false)
+	for i := range got {
+		if got[i][0] < 150 || got[i][1] > 40 || got[i][2] > 40 {
+			t.Errorf("auto crop missed the bars: LED %d = %v", i, got[i])
+		}
+	}
+	c.Crop = false
+	got = target(c, leds, f, false)
+	if got[0][0] > 60 {
+		t.Error("without crop the top LEDs must see the black bar", got[0])
+	}
+}
+
+func TestCropMapsTheRealArea(t *testing.T) {
+	// Left third red, middle green, right third blue; black bars top/bottom.
+	f := make([]byte, frameSize)
+	for y := 20; y < 70; y++ {
+		for x := 0; x < frameW; x++ {
+			p := f[3*(y*frameW+x):]
+			switch {
+			case x < 40:
+				p[0] = 200
+			case x < 120:
+				p[1] = 200
+			default:
+				p[2] = 200
+			}
+		}
+	}
+	c := defaults()
+	c.CropTop = 25 // crop one quarter from the top, bottom, left and right
+	c.CropBottom = 25
+	c.CropLeft = 25
+	c.CropRight = 25
+	c.Sides = [4]side{{4, true}, {0, true}, {0, true}, {0, true}}
+	leds := layout(c)
+	got := target(c, leds, f, false)
+	for i := range got {
+		if got[i][1] < 150 || got[i][0] > 40 || got[i][2] > 40 {
+			t.Errorf("manual crop missed the green area: LED %d = %v", i, got[i])
+		}
+	}
+	c.CropTop, c.CropBottom, c.CropLeft, c.CropRight = 0, 0, 0, 0
+	got = target(c, leds, f, false)
+	if got[0][1] > 40 {
+		t.Error("without crop LED 0 samples the leftmost red column", got[0])
+	}
+}
+
+func TestColourAdjustment(t *testing.T) {
+	c := defaults()
+	c.BlackFloor = 10 // about 25 out of 255
+	if v := c.adjust(rgb{8, 8, 8}); v != (rgb{}) {
+		t.Error("below the black floor must be off", v)
+	}
+	if v := c.adjust(rgb{40, 40, 40}); v[0] < 30 {
+		t.Error("above the black floor must survive", v)
+	}
+	c.WhiteCap = 50
+	if v := c.adjust(rgb{255, 255, 255}); v[0] < 120 || v[0] > 135 {
+		t.Error("white cap must scale peaks down", v)
+	}
+	c = defaults()
+	c.GainR, c.GainB = 200, 0
+	if v := c.adjust(rgb{100, 100, 100}); v[0] < 190 || v[2] != 0 {
+		t.Error("gain must correct each channel", v)
+	}
+	c = defaults()
+	c.Gamma = 2
+	if v := c.adjust(rgb{64, 64, 64}); v[0] < 110 || v[0] > 145 {
+		t.Error("gamma 2 must brighten midtones", v)
+	}
+	c.Gamma = 0.5
+	if v := c.adjust(rgb{64, 64, 64}); v[0] < 10 || v[0] > 20 {
+		t.Error("gamma 0.5 must darken midtones", v)
+	}
+	if v := c.adjust(rgb{}); v != (rgb{}) {
+		t.Error("black must stay black", v)
+	}
+}
+
+func TestAdvancedSettingsValidate(t *testing.T) {
+	c := defaults()
+	c.Gamma = 0.49
+	if err := c.validate(); err == nil {
+		t.Error("gamma below 0.5 must be refused")
+	}
+	c.Gamma = 2.6
+	if err := c.validate(); err == nil {
+		t.Error("gamma above 2.5 must be refused")
+	}
+	c = defaults()
+	c.Gamma = 0.5
+	if c.Gamma != 0.5 || c.validate() != nil {
+		t.Error("gamma 0.5 must be accepted")
+	}
+	c = defaults()
+	c.CropTop = 51
+	if err := c.validate(); err == nil {
+		t.Error("crop above 50% must be refused")
+	}
+	c = defaults()
+	c.WhiteCap = 101
+	if err := c.validate(); err == nil {
+		t.Error("white cap above 100% must be refused")
+	}
+	c = defaults()
+	c.GainR = 301
+	if err := c.validate(); err == nil {
+		t.Error("gain above 300% must be refused")
 	}
 }
 
@@ -255,6 +382,46 @@ func TestDisco(t *testing.T) {
 	}
 	if a, b := around(led{left, 8, 9}), around(led{top, 0, 16}); a < 0.98 || b > 0.02 {
 		t.Error("ends of the ring", a, b)
+	}
+}
+
+func TestFreshInstallSetupMerge(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	os.WriteFile(cfgPath, []byte(`{"sides":[{"count":42,"on":true},{"count":25,"on":true},{"count":44,"on":true},{"count":25,"on":true}],"corner":"br","clockwise":false}`), 0644)
+	// no config-setup.json: a fresh install falls back to the strip layout of
+	// config.json instead of wiping it with defaults() (90 LEDs default ring)
+	e := newEngine(cfgPath, nil, nil)
+	s := e.state()
+	if s.Config.Sides[0].Count != 42 || s.Config.Corner != "br" || s.Config.Clockwise {
+		t.Error("fresh install lost the config layout:", s.Config.Sides[0].Count, s.Config.Corner, s.Config.Clockwise)
+	}
+}
+
+func TestConfigCannotFlipLanOrLayout(t *testing.T) {
+	dir := t.TempDir()
+	e := newEngine(filepath.Join(dir, "config.json"), nil, nil)
+	sides := [4]side{{3, true}, {3, true}, {3, true}, {3, true}}
+	// defaults() is lan=true; first setup flips to lan=false → rebind.
+	if rebind, err := e.setSetup("br", false, sides, false); err != nil || !rebind {
+		t.Fatal("first setup should rebind:", rebind, err)
+	}
+	// Layout-only change, same lan: no rebind, the app stays alive.
+	if rebind, err := e.setSetup("tl", true, sides, false); err != nil || rebind {
+		t.Fatal("layout-only change should not rebind:", rebind, err)
+	}
+	// A stale tab posts a full config trying to flip setup-owned fields.
+	c := e.current()
+	c.Lan, c.Corner = true, "br"
+	if err := e.set(c); err != nil {
+		t.Fatal(err)
+	}
+	got := e.current()
+	if got.Lan || got.Corner != "tl" {
+		t.Errorf("/api/config overwrote setup-owned fields: lan=%v corner=%q", got.Lan, got.Corner)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "config.bind")); err != nil || string(b) != "127.0.0.1" {
+		t.Errorf("config.bind = %q (%v); want 127.0.0.1", b, err)
 	}
 }
 
@@ -463,6 +630,12 @@ func TestServiceDrivesTheBoard(t *testing.T) {
 	c := defaults()
 	c.Mode, c.Color, c.Brightness = "color", "#ff0080", 100
 	c.Sides = [4]side{{3, true}, {2, true}, {3, false}, {2, true}}
+	// The strip setup only goes through /api/setup; /api/config keeps it.
+	if code := post("/api/setup", map[string]any{"corner": "tl", "clockwise": true,
+		"sidesTop": 3, "sidesRight": 2, "sidesBottom": 3, "sidesLeft": 2,
+		"sidesOn": []bool{true, true, false, true}}); code != 200 {
+		t.Fatal(code)
+	}
 	if code := post("/api/config", c); code != 200 {
 		t.Fatal(code)
 	}
@@ -484,6 +657,10 @@ func TestServiceDrivesTheBoard(t *testing.T) {
 		f.WriteString("tvmain: port: powerdevicefunctions.cpp:198: " + text + "\n")
 		f.Close()
 	}
+	// A firmware that signals both directions gates the lights; the panel was
+	// on before this test switched it off.
+	vendor("Switch backlight on")
+	b.wait(t, "TV on before shutdown", func(d []byte) bool { return all(255, 0, 128)(d[:15]) })
 	vendor("Switch backlight off")
 	b.wait(t, "TV off, fixed colour", all(0, 0, 0))
 	vendor("Switch backlight on")
@@ -520,9 +697,16 @@ func TestServiceDrivesTheBoard(t *testing.T) {
 		t.Error("invalid settings accepted", code)
 	}
 	for name, change := range map[string]func(*http.Request){
-		"foreign origin": func(r *http.Request) { r.Header.Set("Origin", "http://example.com") },
-		"foreign host":   func(r *http.Request) { r.Host = "example.com:8871" },
-		"form post":      func(r *http.Request) { r.Header.Set("Content-Type", "text/plain") },
+		// Cross-site requests are rejected even from a foreign host; LAN
+		// devices with no Origin header (browser same-origin GET, curl,
+		// the TV itself) stay allowed.
+		"foreign origin":   func(r *http.Request) { r.Header.Set("Origin", "http://example.com") },
+		"origin from host": func(r *http.Request) { r.Header.Set("Origin", "http://example.com"); r.Host = "example.com:8871" },
+		"form post":        func(r *http.Request) { r.Header.Set("Content-Type", "text/plain") },
+		"origin host mismatch": func(r *http.Request) {
+			r.Header.Set("Origin", "http://"+strings.Split(server.URL, "://")[1])
+			r.Host = "example.com:8871"
+		},
 	} {
 		r, _ := http.NewRequest("POST", server.URL+"/api/test", strings.NewReader(`{"on":true}`))
 		r.Header.Set("Content-Type", "application/json")
@@ -593,4 +777,59 @@ func TestPowerFollowsTheVendorLog(t *testing.T) {
 	add("other.cpp: Switch backlight off\n")
 	time.Sleep(250 * time.Millisecond)
 	want("lines from elsewhere are ignored", false)
+}
+
+func TestWLEDOutput(t *testing.T) {
+	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Skip("no UDP loopback:", err)
+	}
+	defer conn.Close()
+	port := conn.LocalAddr().(*net.UDPAddr).Port
+
+	dir := t.TempDir()
+	c := defaults()
+	c.Output, c.WLEDIP, c.WLEDPort = "wled", "127.0.0.1", port
+	c.Mode, c.Color, c.Brightness = "color", "#00ff00", 100
+	c.Sides = [4]side{{2, true}, {0, true}, {0, true}, {0, true}}
+	if err := c.save(filepath.Join(dir, "config.json")); err != nil {
+		t.Fatal(err)
+	}
+	e := newEngine(filepath.Join(dir, "config.json"), nil, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan struct{})
+	go func() { e.output(ctx); close(done) }()
+
+	packet := make([]byte, 2+3*2)
+	conn.SetReadDeadline(time.Now().Add(4 * time.Second))
+	if _, err := conn.Read(packet); err != nil {
+		t.Fatal("no DRGB packet arrived:", err)
+	}
+	if packet[0] != 2 || packet[1] != wledTimeout {
+		t.Errorf("header %v, want DRGB with timeout %d", packet[:2], wledTimeout)
+	}
+	if want := []byte{0, 255, 0, 0, 255, 0}; !bytes.Equal(packet[2:], want) {
+		t.Errorf("colours %v, want %v", packet[2:], want)
+	}
+	for end := time.Now().Add(3 * time.Second); !strings.Contains(e.state().Board, "WLED at 127.0.0.1"); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("status:", e.state().Board)
+		}
+	}
+	// A changed address must reopen the output, and stopping must close it.
+	c.WLEDPort = port + 1
+	if err := e.set(c); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	<-done
+	if e.lights != nil {
+		t.Error("the output must be closed after shutdown")
+	}
+	c.Output = "wled"
+	c.WLEDIP = "not-an-ip"
+	if err := c.validate(); err == nil {
+		t.Error("a bad WLED address must be refused")
+	}
 }

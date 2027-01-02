@@ -1,14 +1,17 @@
 # Ambilight app for the TV (43A5FE)
 
 One root service on the TV captures the screen, applies the settings and drives
-the LED board over USB. An **Ambilight** tile opens its settings page, which
+the LEDs: a **USB board** over serial (`output: "serial"`) or a **WLED strip**
+over UDP DRGB (`output: "wled"` + `wledIp`/`wledPort`, port 21324 by
+convention) — set from the settings page ("Lights output", "WLED address") or
+in `config.json`. An **Ambilight** tile opens its settings page, which
 works with the arrow keys, OK and the number keys.
 
 Settings: on/off, TV picture, music or a fixed colour, brightness, saturation,
 smoothness, LEDs per side, each side on or off, start corner, direction and a
 side test. A side that is off keeps its LEDs in the count, so the other sides
 do not shift. Set a side to 0 when no LEDs are glued there. Changes apply at once
-and are saved in `/APPS/tiles/ambilight/config.json`.
+and are saved in `config.json` next to the app.
 
 ## Music
 
@@ -67,7 +70,8 @@ skips the next autostart. Log: `/tmp/alvidaa-ambilight.log`.
 
 ## How it behaves
 
-- The page and API listen on `127.0.0.1:8871` only and refuse other origins.
+- The page and API listen on `0.0.0.0:8871` by default (LAN-reachable — the point of the phone settings UI). `tv-deploy.sh` starts the app with `--addr $BIND:8871` where `$BIND` is read from `config.bind` next to the settings file; bind to `127.0.0.1` keeps the page loopback-only. Only literal-IP/`localhost` Host headers are accepted (DNS-rebinding protection); the "LAN access" row in Setup toggles this and rebinds at once (the supervisor restarts the app).
+- The "LAN access" toggle only applies under the tv-deploy.sh supervisor (run.sh reads config.bind and restarts the app). The launcher-tile service (service/run) always binds 127.0.0.1; use the SSH port-forward.
 - Capture runs only while the lights follow the picture and a board is connected
   or the page is open. The vendor availability check stays in force: protected
   video gives no picture and the strip goes dark.
