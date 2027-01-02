@@ -250,10 +250,6 @@ function draw() {
   ctx.arcTo(x, y + h, x, y, r);
   ctx.arcTo(x, y, x + w, y, r);
   ctx.closePath(); ctx.fill(); ctx.stroke();
-  if (state.test) {
-    const tc = [['#ff0000', x, y - 8, w, 8], ['#00ff00', x + w, y, 8, h], ['#0000ff', x, y + h, w, 8], ['#ffc800', x - 8, y, 8, h]];
-    tc.forEach(b => { ctx.fillStyle = b[0]; ctx.fillRect(b[1], b[2], b[3], b[4]); });
-  }
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillStyle = '#7d8693'; ctx.font = `${size * 1.3}px system-ui`;
   ctx.fillText(behind ? 'Back of the TV' : 'Front of the TV', x + w / 2, y + h / 2 - size);

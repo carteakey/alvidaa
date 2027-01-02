@@ -27,9 +27,6 @@ const captureLibraries = "/usr/local/lib/:/opt/lib:/lib:/basic/lib:/vendor/lib:/
 //go:embed index.html
 var page []byte
 
-//go:embed test.html
-var testPage []byte
-
 type state struct {
 	Config   config   `json:"config"`
 	Defaults config   `json:"defaults"`
@@ -85,11 +82,6 @@ func (e *engine) handler() http.Handler {
 		w.Write(page)
 	})
 	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) { reply(w) })
-	mux.HandleFunc("GET /test", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		w.Write(testPage)
-	})
 	mux.HandleFunc("POST /api/config", func(w http.ResponseWriter, r *http.Request) {
 		var c config
 		if !decode(w, r, &c) {
@@ -150,8 +142,29 @@ func (e *engine) handler() http.Handler {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
+		// DNS-rebinding: the Origin check alone is satisfied by an attacker that
+		// rebinds a hostname to the TV. Only literal IPs (or localhost) may talk
+		// to the settings server.
+		host := r.Host
+		if strings.HasPrefix(host, "[") {
+			if j := strings.Index(host, "]"); j >= 0 { host = host[:j+1] }
+		} else if i := strings.LastIndex(host, ":"); i >= 0 { host = host[:i] }
+		if !isIPLiteral(host) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
 		mux.ServeHTTP(w, r)
 	})
+}
+
+// isIPLiteral reports whether host is a literal IP address (or localhost),
+// the only hosts allowed to reach the settings server. This blocks
+// DNS-rebinding: an attacker domain rebinds to the TV's IP but its Host
+// header would be a hostname, which ParseIP rejects.
+func isIPLiteral(host string) bool {
+	if host == "localhost" { return true }
+	host = strings.Trim(host, "[]") // bracketed IPv6, e.g. [::1]
+	return net.ParseIP(host) != nil
 }
 
 func decode(w http.ResponseWriter, r *http.Request, into any) bool {

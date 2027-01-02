@@ -137,5 +137,8 @@ a backup, and starts the supervisor. Kill-switch: `/var/local/ambilight.disabled
   with a docker port forward (`-p 21324:21324/udp`) or loopback on the TV with
   `busybox nc -u -l -p 21324 > /var/local/cap.bin` while the renderer pipes to
   `127.0.0.1`.
-- The settings page is loopback-only by design (`127.0.0.1:8871`, other hosts
-  forbidden); reach it with the SSH port-forward above.
+- The settings page listens on `127.0.0.1:8871` by default. `tv-deploy.sh` starts
+  it with `--addr [::]:8871` so it is reachable from the LAN (the point of the
+  phone-friendly settings UI); only literal-IP/`localhost` Host headers are
+  accepted, so DNS-rebinding cannot reach it. For a loopback-only setup drop
+  the `--addr` flag and use the SSH port-forward above.

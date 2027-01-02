@@ -385,6 +385,19 @@ func TestDisco(t *testing.T) {
 	}
 }
 
+func TestFreshInstallSetupMerge(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	os.WriteFile(cfgPath, []byte(`{"sides":[{"count":42,"on":true},{"count":25,"on":true},{"count":44,"on":true},{"count":25,"on":true}],"corner":"br","clockwise":false}`), 0644)
+	// no config-setup.json: a fresh install falls back to the strip layout of
+	// config.json instead of wiping it with defaults() (90 LEDs default ring)
+	e := newEngine(cfgPath, nil, nil)
+	s := e.state()
+	if s.Config.Sides[0].Count != 42 || s.Config.Corner != "br" || s.Config.Clockwise {
+		t.Error("fresh install lost the config layout:", s.Config.Sides[0].Count, s.Config.Corner, s.Config.Clockwise)
+	}
+}
+
 func TestMusicWithoutPictureOrSound(t *testing.T) {
 	e := newEngine(filepath.Join(t.TempDir(), "config.json"), nil, nil)
 	e.cfg.Mode, e.cfg.Color = "music", "#0000ff"

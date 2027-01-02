@@ -70,7 +70,7 @@ skips the next autostart. Log: `/tmp/alvidaa-ambilight.log`.
 
 ## How it behaves
 
-- The page and API listen on `127.0.0.1:8871` only and refuse other origins.
+- The page and API listen on `127.0.0.1:8871` by default (`--addr` to change, e.g. `--addr [::]:8871` to reach it from the LAN) and refuse cross-site requests; only literal-IP or `localhost` Host headers are accepted (DNS-rebinding protection).
 - Capture runs only while the lights follow the picture and a board is connected
   or the page is open. The vendor availability check stays in force: protected
   video gives no picture and the strip goes dark.

@@ -17,8 +17,8 @@
 #
 # Options (environment variables in parentheses; defaults are a convenience,
 # every value can be overridden and nothing about one specific TV is baked in):
-#   --tv IP            TV address            (TV_HOST, default 192.168.1.9)
-#   --dest IP          WLED/ESP controller   (DEST,   default 192.168.1.199)
+#   --tv IP            TV address            (TV_HOST, required)
+#   --dest IP          WLED/ESP controller   (DEST,   required)
 #   --port N           DRGB UDP port         (PORT,   default 21324)
 #   --ssh-port N       root SSH port         (SSH_PORT, default 2222)
 #   --key FILE         SSH private key       (KEY, default ~/.cache/tvtools-build/tv_root_ed25519)
@@ -41,15 +41,15 @@
 #   --uninstall        stop, remove the hook block and the install directory
 #
 # Examples:
-#   TV_HOST=192.168.1.9 DEST=192.168.1.199 tools/ambilight/tv-deploy.sh 42 25 44 25
-#   tools/ambilight/tv-deploy.sh --tv 192.168.1.9 --run-mode renderer --offset 67 --reverse --gamma 1.5 42 25 44 25
+#   TV_HOST=your.tv DEST=wled.tv tools/ambilight/tv-deploy.sh 42 25 44 25
+#   TV_HOST=your.tv DEST=wled.tv tools/ambilight/tv-deploy.sh --run-mode renderer --offset 67 --reverse --gamma 1.5 42 25 44 25
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 out=${AMBILIGHT_BUILD_DIR:-"$repo/firmware/ambilight"}
 
-TV_HOST=${TV_HOST:-192.168.1.9}
-DEST=${DEST:-192.168.1.199}
+TV_HOST=${TV_HOST:-}
+DEST=${DEST:-}
 PORT=${PORT:-21324}
 SSH_PORT=${SSH_PORT:-2222}
 KEY=${KEY:-$HOME/.cache/tvtools-build/tv_root_ed25519}
@@ -62,6 +62,10 @@ REVERSE=${REVERSE:-0}
 GAMMA=${GAMMA:-1}
 CAPTURE_SIZE=${CAPTURE_SIZE:-160x90}
 CAPTURE_ARGS=${CAPTURE_ARGS:-}
+# --auto picks the first working capture type; never add it on top of an
+# explicit --type from the user (hui-capture would override it with --auto).
+AUTO_ARGS=$CAPTURE_ARGS
+case " $CAPTURE_ARGS " in *" --type "*) ;; *) AUTO_ARGS="$CAPTURE_ARGS --auto" ;; esac
 SKIP_BUILD=${SKIP_BUILD:-0}
 command= sides=()
 
@@ -171,6 +175,8 @@ DEST=$DEST
 PORT=$PORT
 MODE=$RUN_MODE
 B=$BUSYBOX
+LOG=$APP_DIR/run.log
+[ -f "$LOG" ] && [ "$("$B" wc -c < "$LOG" 2>/dev/null || echo 0)" -ge 65536 ] && "$B" mv -f "$LOG" "$LOG.previous"
 LD_LIBRARY_PATH=/usr/local/lib:/vendor/lib/utopia:/vendor/lib:/basic/lib:/usr/lib:/system/lib
 export LD_LIBRARY_PATH
 cd \$APP || exit 1
@@ -178,15 +184,15 @@ while :; do
     [ -f \$APP/disabled ] && { sleep 5; continue; }
     case \$MODE in
     renderer)
-        \$APP/hui-capture $CAPTURE_ARGS --auto --stream 0 2>> \$APP/run.log | \\
+        \$APP/hui-capture $AUTO_ARGS --stream 0 2>> \$LOG | \\
             \$APP/alvidaa-ambilight --raw $w $h ${sides[0]} ${sides[1]} ${sides[2]} ${sides[3]} \\
-            \$DEST \$PORT --offset $OFFSET $rev --gamma $GAMMA 2>> \$APP/run.log
-        echo "renderer pipeline exited, restarting" >> \$APP/run.log
+            \$DEST \$PORT --offset $OFFSET $rev --gamma $GAMMA 2>> \$LOG
+        echo "renderer pipeline exited, restarting" >> \$LOG
         ;;
     app)
-        \$APP/ambilight-app-arm --config \$APP/config.json --capture \$APP/hui-capture \\
-            --capture-args "$CAPTURE_ARGS --auto" >> \$APP/run.log 2>&1
-        echo "app exited, restarting" >> \$APP/run.log
+        \$APP/ambilight-app-arm --addr [::]:8871 --config \$APP/config.json --capture \$APP/hui-capture \\
+            --capture-args "$AUTO_ARGS" >> \$LOG 2>&1
+        echo "app exited, restarting" >> \$LOG
         ;;
     esac
     sleep 2
@@ -245,7 +251,20 @@ fi
 run_sh > "$out/run.sh.generated"
 put "$out/run.sh.generated" "$APP_DIR/run.sh" 755
 config_json > "$out/config.json.generated"
-put "$out/config.json.generated" "$APP_DIR/config.json" 644
+# The strip layout (sides/corner/clockwise) lives in config-setup.json, which
+# newEngine() loads over config.json; write both so a fresh install has a
+# consistent layout, but never overwrite either file if the user already
+# tuned it from the settings page.
+if ! tv "[ -f $APP_DIR/config.json ]"; then
+    put "$out/config.json.generated" "$APP_DIR/config.json" 644
+else
+    echo "keeping existing $APP_DIR/config.json (user tuning)" >&2
+fi
+if ! tv "[ -f $APP_DIR/config-setup.json ]"; then
+    put "$out/config.json.generated" "$APP_DIR/config-setup.json" 644
+else
+    echo "keeping existing $APP_DIR/config-setup.json (user tuning)" >&2
+fi
 
 echo "== planting the boot hook block in $HOOK =="
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT

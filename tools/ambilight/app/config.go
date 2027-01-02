@@ -158,10 +158,21 @@ func loadConfig(path string) (config, error) {
 // loadSetup returns the strip setup saved previously, merged into the config:
 // corner, clockwise direction, LED counts per side and which sides are on.
 // Nothing served by the settings page can overwrite it: only /api/setup does.
+// A fresh install has no setup file yet; the layout that tv-deploy.sh wrote
+// into the main settings file is the setup in that case (not the defaults).
 func loadSetup(path string) config {
 	s := defaults()
 	data, err := os.ReadFile(strings.TrimSuffix(path, ".json") + "-setup.json")
-	if err != nil || json.Unmarshal(data, &s) != nil {
+	if err != nil {
+		if c, cerr := loadConfig(path); cerr == nil {
+			return c
+		}
+		return defaults()
+	}
+	if json.Unmarshal(data, &s) != nil {
+		if c, cerr := loadConfig(path); cerr == nil {
+			return c
+		}
 		return defaults()
 	}
 	return s
