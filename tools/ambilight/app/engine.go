@@ -101,15 +101,22 @@ func (e *engine) set(c config) error {
 // setSetup changes only the strip setup, from the dedicated page controls.
 // It persists to its own file; the settings page cannot touch it through
 // /api/config.
-func (e *engine) setSetup(corner string, clockwise bool, sides [4]side) error {
+func (e *engine) setSetup(corner string, clockwise bool, sides [4]side, lan bool) error {
 	c := e.current()
-	c.Corner, c.Clockwise, c.Sides = corner, clockwise, sides
+	c.Corner, c.Clockwise, c.Sides, c.Lan = corner, clockwise, sides, lan
 	if err := c.validate(); err != nil {
 		return err
 	}
 	e.mu.Lock()
 	e.cfg, e.dirty = c, true
 	e.mu.Unlock()
+	addr := "127.0.0.1"
+	if lan {
+		addr = "0.0.0.0"
+	}
+	if err := os.WriteFile(strings.TrimSuffix(e.path, ".json")+".bind", []byte(addr), 0644); err != nil {
+		return err
+	}
 	return c.save(strings.TrimSuffix(e.path, ".json") + "-setup.json")
 }
 

@@ -53,7 +53,7 @@ const STYLES = [['picture','Picture + beat'],['pulse','Pulse'],['spectrum','Spec
 const label = (list, value) => (list.find(x => x[0] === value) || ['', ''])[1];
 const usesColour = () => config.mode === 'color' || config.mode === 'music' && config.style === 'pulse';
 const SIDES = ['Top','Right','Bottom','Left'];
-const setupBody = () => ({corner: config.corner, clockwise: config.clockwise, sidesTop: config.sides[0].count, sidesRight: config.sides[1].count, sidesBottom: config.sides[2].count, sidesLeft: config.sides[3].count, sidesOn: [config.sides[0].on, config.sides[1].on, config.sides[2].on, config.sides[3].on]});
+const setupBody = () => ({corner: config.corner, clockwise: config.clockwise, sidesTop: config.sides[0].count, sidesRight: config.sides[1].count, sidesBottom: config.sides[2].count, sidesLeft: config.sides[3].count, sidesOn: [config.sides[0].on, config.sides[1].on, config.sides[2].on, config.sides[3].on], lan: config.lan});
 let state = null, config = null, behind = false, resetArmed = false;
 let saving = 0, saveTimer = 0, error = '', typed = '', typedAt = 0;
 
@@ -126,6 +126,8 @@ const ROWS = [
     text: () => CORNERS.find(c => c[0] === config.corner)[1], change: d => config.corner = cycle(CORNERS, config.corner, d)},
   {name: 'Direction', setup: true, help: 'Which way the strip runs from that corner, seen from the front.',
     text: () => config.clockwise ? 'Clockwise' : 'Anticlockwise', change: () => config.clockwise = !config.clockwise},
+  {name: 'LAN access', setup: true, help: 'Whether the settings page can be opened from other devices on your network (phone). Next app start rebinds.', dim: () => true,
+    text: () => config.lan ? 'On (all devices)' : 'Off (this TV only)', change: () => config.lan = !config.lan},
   {name: 'Lights output', help: 'USB board: an Arduino on the TV\u2019s USB port. WLED: a Wi\u2011Fi strip (ESP8266/ESP32) \u2014 then set its address below.',
     text: () => config.output === 'wled' ? 'WLED (Wi\u2011Fi)' : 'USB board', change: () => config.output = config.output === 'wled' ? 'serial' : 'wled'},
   {name: 'WLED address', ip: true, dim: () => config.output !== 'wled',

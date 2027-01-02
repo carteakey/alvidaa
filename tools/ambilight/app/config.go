@@ -57,6 +57,7 @@ type config struct {
 	Sides       [4]side `json:"sides"`     // top, right, bottom, left
 	Corner      string  `json:"corner"`    // where the DI end is: tl, tr, br, bl
 	Clockwise   bool    `json:"clockwise"` // seen from the front
+	Lan         bool    `json:"lan"`       // LAN access to the settings page (bind address)
 }
 
 func defaults() config {
@@ -66,6 +67,7 @@ func defaults() config {
 		WhiteCap: 100, GainR: 100, GainG: 100, GainB: 100,
 		Sides:  [4]side{{28, true}, {16, true}, {30, true}, {16, true}},
 		Corner: "tl", Clockwise: true,
+		Lan: true,
 		Output: "serial", WLEDPort: 21324,
 	}
 }

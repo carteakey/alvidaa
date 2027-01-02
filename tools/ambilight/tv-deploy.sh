@@ -194,8 +194,9 @@ while :; do
         echo "renderer pipeline exited, restarting" >> \$LOG
         ;;
     app)
-        \$APP/ambilight-app-arm --addr [::]:8871 --config \$APP/config.json --capture \$APP/hui-capture --capture-args "$AUTO_ARGS" >> \$LOG 2>&1
-        [ \$? -ne 0 ] && \$APP/ambilight-app-arm --addr 0.0.0.0:8871 --config \$APP/config.json --capture \$APP/hui-capture --capture-args "$AUTO_ARGS" >> \$LOG 2>&1
+        BIND=\$([ -f \$APP/config.bind ] && \$B cat \$APP/config.bind || echo 0.0.0.0)
+        \$APP/ambilight-app-arm --addr \$BIND:8871 --config \$APP/config.json --capture \$APP/hui-capture --capture-args "$AUTO_ARGS" >> \$LOG 2>&1
+        [ \$? -ne 0 ] && \$APP/ambilight-app-arm --addr 127.0.0.1:8871 --config \$APP/config.json --capture \$APP/hui-capture --capture-args "$AUTO_ARGS" >> \$LOG 2>&1
         echo "app exited, restarting" >> \$LOG
         ;;
     esac
