@@ -1,11 +1,11 @@
 #define _POSIX_C_SOURCE 200809L
 #define STB_IMAGE_IMPLEMENTATION
-#define STBI_ONLY_PNG
 #include "stb_image.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
 #include <stdint.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -86,7 +86,63 @@ static int emit(int fd, const unsigned char *packet, size_t size) {
     return send(fd, packet, size, 0) == (ssize_t)size;
 }
 
+/* DDP (Distributed Display Protocol, 3waylabs). 10-byte header then raw RGB.
+ * Port 4048. flags=VER1|PUSH, type=0x0B (RGB 8-bit 3 channels), id=1. */
+static void ddp_header(unsigned char *h, unsigned leds, unsigned char seq) {
+    unsigned len = leds * 3;
+    h[0] = 0x41;              /* version 1 | push */
+    h[1] = seq;               /* sequence 1-15, 0 = unused */
+    h[2] = 0x0B;              /* RGB 24-bit */
+    h[3] = 1;                 /* display id */
+    h[4] = 0; h[5] = 0; h[6] = 0; h[7] = 0;  /* offset 0 */
+    h[8] = (unsigned char)(len >> 8);
+    h[9] = (unsigned char)(len & 0xff);
+}
+
+/* Rotate the physical order: the strip's first LED sits `rot` positions into
+ * the clockwise top-left walk. Hyperion's input position + reverse direction
+ * collapse into a single rotation here. */
+static void rotate_leds(unsigned char *rgb, unsigned count, unsigned rot) {
+    if (!rot || count < 2) return;
+    static unsigned char tmp[3 * MAX_LEDS];
+    memcpy(tmp, rgb, 3 * count);
+    for (unsigned i = 0; i < count; ++i)
+        memcpy(rgb + 3 * i, tmp + 3 * ((i + rot) % count), 3);
+}
+
 int main(int argc, char **argv) {
+    /* optional flags, removed from argv before positional parsing */
+    int test_sides = 0;
+    unsigned rot = 0;
+    int reverse = 0;
+    double gamma = 1.0;
+    {
+        int kept = 1;
+        for (int i = 1; i < argc; ++i) {
+            if (strcmp(argv[i], "--offset") == 0 && i + 1 < argc) {
+                rot = number(argv[++i], 0, MAX_LEDS);
+                continue;
+            }
+            if (strcmp(argv[i], "--test-sides") == 0) {
+                test_sides = 1;
+                continue;
+            }
+            if (strcmp(argv[i], "--reverse") == 0) {
+                reverse = 1;
+                continue;
+            }
+            if (strcmp(argv[i], "--gamma") == 0 && i + 1 < argc) {
+                gamma = strtod(argv[++i], NULL);
+                if (!(gamma > 0.0 && gamma <= 4.0)) {
+                    fprintf(stderr, "gamma must be 0..4\n");
+                    return 2;
+                }
+                continue;
+            }
+            argv[kept++] = argv[i];
+        }
+        argc = kept;
+    }
     if (argc < 8) goto usage;
     unsigned w, h;
     unsigned char *pixels = NULL;
@@ -125,7 +181,9 @@ int main(int argc, char **argv) {
     }
     const char *destination = argv[offset + 4];
     int serial = strncmp(destination, "serial:", 7) == 0;
+    int ddp = strncmp(destination, "ddp://", 6) == 0;
     int fd = -1;
+    unsigned char seq = 1;
     if (serial) {
         unsigned baud = argc > offset + 5 ? number(argv[offset + 5], 1, 500000) : 500000;
         fd = serial_output_open(destination + 7, baud);
@@ -135,10 +193,18 @@ int main(int argc, char **argv) {
             return 1;
         }
     } else if (strcmp(destination, "-") != 0) {
-        unsigned port = argc > offset + 5 ? number(argv[offset + 5], 1, 65535) : 21324;
+        unsigned port;
+        const char *ip;
+        if (ddp) {
+            port = argc > offset + 5 ? number(argv[offset + 5], 1, 65535) : 4048;
+            ip = destination + 6;
+        } else {
+            port = argc > offset + 5 ? number(argv[offset + 5], 1, 65535) : 21324;
+            ip = destination;
+        }
         struct sockaddr_in addr = {.sin_family = AF_INET, .sin_port = htons((uint16_t)port)};
-        if (inet_pton(AF_INET, destination, &addr.sin_addr) != 1) {
-            fprintf(stderr, "destination must be an IPv4 address, serial:DEVICE, or '-'\n");
+        if (inet_pton(AF_INET, ip, &addr.sin_addr) != 1) {
+            fprintf(stderr, "destination must be an IPv4 address, serial:DEVICE, ddp://IP or '-'\n");
             free(pixels);
             return 2;
         }
@@ -159,7 +225,8 @@ int main(int argc, char **argv) {
     }
     Region regions[MAX_LEDS];
     build_regions(regions, w, h, counts);
-    unsigned char packet[2 + 3 * MAX_LEDS] = {2, 1};
+    unsigned char packet[10 + 3 * MAX_LEDS];
+    if (!ddp) { packet[0] = 2; packet[1] = 1; }
     int result = 0, have_previous = 0;
     do {
         if (raw) {
@@ -171,9 +238,31 @@ int main(int argc, char **argv) {
                 break;
             }
         }
-        sample(pixels, w, regions, count, packet + 2, have_previous);
+        if (test_sides) {
+            static const unsigned char side_colors[4][3] =
+                {{255, 0, 0}, {0, 255, 0}, {0, 0, 255}, {255, 255, 255}};
+            unsigned idx = 0;
+            for (int s = 0; s < 4; ++s)
+                for (unsigned i = 0; i < counts[s]; ++i)
+                    memcpy(packet + (ddp ? 10 : 2) + 3 * (idx++), side_colors[s], 3);
+        } else {
+            sample(pixels, w, regions, count, packet + (ddp ? 10 : 2), have_previous);
+        }
+        if (gamma != 1.0) {
+            unsigned char *px = packet + (ddp ? 10 : 2);
+            for (unsigned i = 0; i < 3 * count; ++i)
+                px[i] = (unsigned char)(255.0 * pow(px[i] / 255.0, 1.0 / gamma) + 0.5);
+        }
+        rotate_leds(packet + (ddp ? 10 : 2), count, rot);
+        if (reverse) {
+            unsigned char tmp[3 * MAX_LEDS];
+            memcpy(tmp, packet + (ddp ? 10 : 2), 3 * count);
+            for (unsigned i = 0; i < count; ++i)
+                memcpy(packet + (ddp ? 10 : 2) + 3 * i, tmp + 3 * ((count - 1) - i), 3);
+        }
+        if (ddp) ddp_header(packet, count, seq++);
         int sent = serial ? serial_output_frame(fd, packet + 2, count)
-                          : emit(fd, packet, 2 + 3 * count);
+                          : emit(fd, packet, ddp ? (size_t)(10 + 3 * count) : (size_t)(2 + 3 * count));
         if (!sent) {
             perror("send frame");
             result = 1;
@@ -187,6 +276,7 @@ int main(int argc, char **argv) {
 usage:
     fprintf(stderr, "usage: %s --raw WIDTH HEIGHT TOP RIGHT BOTTOM LEFT DEST [PORT|BAUD]\n"
                     "       %s --png FILE TOP RIGHT BOTTOM LEFT DEST [PORT|BAUD]\n"
-                    "DEST: IPv4 address, serial:/dev/ttyUSB0, or '-' for stdout\n", argv[0], argv[0]);
+                    "DEST: IPv4:21324 (WLED DRGB), ddp://IP:4048 (DDP/ESPHome), serial:/dev/ttyUSB0, or '-'\n"
+                    "flags: --offset N, --reverse, --test-sides\n", argv[0], argv[0]);
     return 2;
 }
