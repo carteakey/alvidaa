@@ -7,7 +7,8 @@
 # md5 read-back check.
 #
 # Two ways to run the lights, chosen with --run-mode:
-#   app      the Go app (settings page on 127.0.0.1:8871, screen/music modes)
+#   app      the Go app (settings page on [::]:8871 - LAN reachable; screen/music
+#            modes, music needs audio-levels built and uploaded)
 #   renderer the capture->renderer pipe (hui-capture | alvidaa-ambilight),
 #            supports --offset/--reverse/--gamma exactly like the renderer
 #
@@ -41,8 +42,9 @@
 #   --uninstall        stop, remove the hook block and the install directory
 #
 # Examples:
-#   TV_HOST=your.tv DEST=wled.tv tools/ambilight/tv-deploy.sh 42 25 44 25
-#   TV_HOST=your.tv DEST=wled.tv tools/ambilight/tv-deploy.sh --run-mode renderer --offset 67 --reverse --gamma 1.5 42 25 44 25
+#   TV_HOST=192.0.2.9 DEST=192.0.2.10 tools/ambilight/tv-deploy.sh 42 25 44 25
+#   TV_HOST=192.0.2.9 DEST=192.0.2.10 tools/ambilight/tv-deploy.sh --run-mode renderer --offset 67 --reverse --gamma 1.5 42 25 44 25
+# (192.0.2.x are TEST-NET placeholders; the WLED address must be an IPv4.)
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
@@ -98,7 +100,9 @@ done
 
 case "$RUN_MODE" in app|renderer) ;; *) die "--run-mode must be app or renderer" ;; esac
 case "$command" in
-"") [ ${#sides[@]} -eq 4 ] || die "need four side counts: TOP RIGHT BOTTOM LEFT (see --help)"
+"") [ -n "$TV_HOST" ] || die "--tv (TV_HOST) is required for a deployment"
+    [ -n "$DEST" ] || die "--dest (DEST) is required for a deployment"
+    [ ${#sides[@]} -eq 4 ] || die "need four side counts: TOP RIGHT BOTTOM LEFT (see --help)"
     for n in "${sides[@]}"; do case "$n" in ''|*[!0-9]*) die "side count '$n' is not a number";; esac; done
     [ "$((sides[0]+sides[1]+sides[2]+sides[3]))" -gt 0 ] || die "the four sides add up to zero LEDs"
     ;;
@@ -176,11 +180,11 @@ PORT=$PORT
 MODE=$RUN_MODE
 B=$BUSYBOX
 LOG=$APP_DIR/run.log
-[ -f "$LOG" ] && [ "$("$B" wc -c < "$LOG" 2>/dev/null || echo 0)" -ge 65536 ] && "$B" mv -f "$LOG" "$LOG.previous"
 LD_LIBRARY_PATH=/usr/local/lib:/vendor/lib/utopia:/vendor/lib:/basic/lib:/usr/lib:/system/lib
 export LD_LIBRARY_PATH
 cd \$APP || exit 1
 while :; do
+    [ -f "\$LOG" ] && [ "\$("\$B" wc -c < "\$LOG" 2>/dev/null || echo 0)" -ge 65536 ] && "\$B" mv -f "\$LOG" "\$LOG.previous"
     [ -f \$APP/disabled ] && { sleep 5; continue; }
     case \$MODE in
     renderer)
@@ -190,8 +194,8 @@ while :; do
         echo "renderer pipeline exited, restarting" >> \$LOG
         ;;
     app)
-        \$APP/ambilight-app-arm --addr [::]:8871 --config \$APP/config.json --capture \$APP/hui-capture \\
-            --capture-args "$AUTO_ARGS" >> \$LOG 2>&1
+        \$APP/ambilight-app-arm --addr [::]:8871 --config \$APP/config.json --capture \$APP/hui-capture --capture-args "$AUTO_ARGS" >> \$LOG 2>&1
+        [ \$? -ne 0 ] && \$APP/ambilight-app-arm --addr 0.0.0.0:8871 --config \$APP/config.json --capture \$APP/hui-capture --capture-args "$AUTO_ARGS" >> \$LOG 2>&1
         echo "app exited, restarting" >> \$LOG
         ;;
     esac
@@ -211,8 +215,13 @@ EOF
 }
 
 stop_tv() {
-    tv "for p in \$($B ps -o pid,args 2>/dev/null | $B grep -E '$APP_DIR/run.sh|ambilight-app-arm|alvidaa-ambilight' | $B grep -v grep | $B awk '{print \$1}'); do kill \$p 2>/dev/null; done; true" \
-        || tv "for p in \$($B ps w | $B grep -E '$APP_DIR/run.sh|ambilight-app-arm|alvidaa-ambilight' | $B grep -v grep | $B awk '{print \$1}'); do kill \$p 2>/dev/null; done; true"
+    # BusyBox ps may lack -o; probe it once and pick the working syntax so the
+    # kill loop can never silently degrade into a no-op (duplicated processes).
+    if tv "\$B ps -o pid,args >/dev/null 2>&1"; then
+        tv "for p in \$(\$B ps -o pid,args | \$B grep -E '$APP_DIR/run.sh|ambilight-app-arm|alvidaa-ambilight' | \$B grep -v grep | \$B awk '{print \$1}'); do kill \$p 2>/dev/null; done; true"
+    else
+        tv "for p in \$(\$B ps w | \$B grep -E '$APP_DIR/run.sh|ambilight-app-arm|alvidaa-ambilight' | \$B grep -v grep | \$B awk '{print \$1}'); do kill \$p 2>/dev/null; done; true"
+    fi
 }
 
 case "$command" in
@@ -243,6 +252,13 @@ echo "== installing files to $APP_DIR =="
 tv "mkdir -p $APP_DIR"
 put "$out/hui-capture" "$APP_DIR/hui-capture" 755
 put "$out/alvidaa-ambilight" "$APP_DIR/alvidaa-ambilight" 755
+# music mode needs the loudness probe; without it the app falls back to the
+# fixed colour whenever the sound-driven mode has no data.
+if [ -s "$out/audio-levels" ]; then
+    put "$out/audio-levels" "$APP_DIR/audio-levels" 755
+else
+    echo "note: audio-levels missing; music mode will not have loudness data" >&2
+fi
 if [ -s "$out/ambilight-app-arm" ]; then
     put "$out/ambilight-app-arm" "$APP_DIR/ambilight-app-arm" 755
 else
