@@ -45,12 +45,12 @@ else
         fi
     fi
     if [ -n "$zig" ]; then
-        "$zig" cc -O2 -static -target arm-linux-musleabi -mcpu=cortex_a7 \
+        "$zig" cc -O2 -Wall -Wextra -static -target arm-linux-musleabi -mcpu=cortex_a7 \
             -I"$out" "$here/ambilight.c" "$here/serial_output.c" -lm \
             -o "$out/alvidaa-ambilight"
         # The capture probe links dynamically against the TV's own glibc
         # (>= 2.17); dlopen resolves libHui.so at runtime.
-        "$zig" cc -O2 -target arm-linux-gnueabihf.2.31 -mcpu=cortex_a7 \
+        "$zig" cc -O2 -Wall -Wextra -target arm-linux-gnueabihf.2.31 -mcpu=cortex_a7 \
             "$here/hui-capture.c" -ldl -o "$out/hui-capture"
         echo 'zig fallback: built alvidaa-ambilight (static musl) and hui-capture (dynamic glibc)' >&2
     else

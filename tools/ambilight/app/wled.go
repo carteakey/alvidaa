@@ -8,9 +8,10 @@ import (
 // WLED DRGB over UDP, port 21324 by convention: one byte per colour channel,
 // led by a 2-byte header: 2 = DRGB (raw colours), then a timeout in seconds.
 // While frames keep arriving the strip shows them; when they stop for the
-// timeout, WLED returns to its own preset. That is also how the lights go
-// dark when the TV's screen does: the engine keeps sending black frames for
-// one second, then stops, and WLED turns the strip off by itself.
+// timeout, WLED returns to its own preset — so set that preset to solid
+// black (or brightness 0) in WLED. Then "screen off" means "strip off":
+// the engine keeps sending black frames for one second, then stops, and
+// the preset keeps the strip dark.
 
 const wledTimeout = 1
 

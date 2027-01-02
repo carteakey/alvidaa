@@ -129,11 +129,21 @@ func (e *engine) handler() http.Handler {
 				sides[i].On = on
 			}
 		}
-		if err := e.setSetup(b.Corner, b.Clockwise, sides, b.Lan); err != nil {
+		rebind, err := e.setSetup(b.Corner, b.Clockwise, sides, b.Lan)
+		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
 		reply(w)
+		// Rebind only when the LAN setting actually changed: layout tweaks keep
+		// the app alive (calibration needs live feedback). Flush the reply before
+		// dying so the client sees the new state; the supervisor restarts us with
+		// the new bind within ~2s. Only under the supervisor: tests and the
+		// tile service must not die on a config save.
+		if rebind && os.Getenv("AMBILIGHT_SUPERVISOR") == "1" {
+			http.NewResponseController(w).Flush()
+			os.Exit(0)
+		}
 	})
 	// Cross-site pages must not reach the settings: reject any Origin header
 	// that does not match the request Host (same-origin policy). Requests with

@@ -105,11 +105,13 @@ func (e *engine) set(c config) error {
 // setSetup changes only the strip setup, from the dedicated page controls.
 // It persists to its own file; the settings page cannot touch it through
 // /api/config.
-func (e *engine) setSetup(corner string, clockwise bool, sides [4]side, lan bool) error {
+// setSetup returns rebind=true only when the LAN bind address changed.
+func (e *engine) setSetup(corner string, clockwise bool, sides [4]side, lan bool) (rebind bool, err error) {
 	c := e.current()
+	rebind = c.Lan != lan
 	c.Corner, c.Clockwise, c.Sides, c.Lan = corner, clockwise, sides, lan
 	if err := c.validate(); err != nil {
-		return err
+		return false, err
 	}
 	e.mu.Lock()
 	e.cfg, e.dirty = c, true
@@ -119,20 +121,12 @@ func (e *engine) setSetup(corner string, clockwise bool, sides [4]side, lan bool
 		addr = "0.0.0.0"
 	}
 	if err := os.WriteFile(strings.TrimSuffix(e.path, ".json")+".bind", []byte(addr), 0644); err != nil {
-		return err
+		return false, err
 	}
 	if err := c.save(strings.TrimSuffix(e.path, ".json") + "-setup.json"); err != nil {
-		return err
+		return false, err
 	}
-	// Change takes effect immediately: the supervisor restarts within two
-	// seconds with the new bind address; exiting now makes it instant.
-	// Only under the supervisor (AMBILIGHT_SUPERVISOR=1): tests and the
-	// tile service must not die on a config save.
-	if os.Getenv("AMBILIGHT_SUPERVISOR") == "1" {
-		time.Sleep(100 * time.Millisecond)
-		os.Exit(0)
-	}
-	return nil
+	return rebind, nil
 }
 
 // current returns a copy of the settings. Callers must not hold the lock.

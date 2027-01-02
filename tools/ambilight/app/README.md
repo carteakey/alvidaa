@@ -70,7 +70,8 @@ skips the next autostart. Log: `/tmp/alvidaa-ambilight.log`.
 
 ## How it behaves
 
-- The page and API listen on `0.0.0.0:8871` by default (LAN-reachable — the point of the phone settings UI). `tv-deploy.sh` starts the app with `--addr $BIND:8871` where `$BIND` is read from `config.bind` next to the settings file; bind to `127.0.0.1` keeps the page loopback-only. Only literal-IP/`localhost` Host headers are accepted (DNS-rebinding protection); the "LAN access" row in Setup toggles this, rebinding on the next app start.
+- The page and API listen on `0.0.0.0:8871` by default (LAN-reachable — the point of the phone settings UI). `tv-deploy.sh` starts the app with `--addr $BIND:8871` where `$BIND` is read from `config.bind` next to the settings file; bind to `127.0.0.1` keeps the page loopback-only. Only literal-IP/`localhost` Host headers are accepted (DNS-rebinding protection); the "LAN access" row in Setup toggles this and rebinds at once (the supervisor restarts the app).
+- The "LAN access" toggle only applies under the tv-deploy.sh supervisor (run.sh reads config.bind and restarts the app). The launcher-tile service (service/run) always binds 127.0.0.1; use the SSH port-forward.
 - Capture runs only while the lights follow the picture and a board is connected
   or the page is open. The vendor availability check stays in force: protected
   video gives no picture and the strip goes dark.

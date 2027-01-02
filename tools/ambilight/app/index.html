@@ -126,7 +126,7 @@ const ROWS = [
     text: () => CORNERS.find(c => c[0] === config.corner)[1], change: d => config.corner = cycle(CORNERS, config.corner, d)},
   {name: 'Direction', setup: true, help: 'Which way the strip runs from that corner, seen from the front.',
     text: () => config.clockwise ? 'Clockwise' : 'Anticlockwise', change: () => config.clockwise = !config.clockwise},
-  {name: 'LAN access', setup: true, help: 'Whether the settings page can be opened from other devices on your network (phone). Next app start rebinds.', dim: () => true,
+  {name: 'LAN access', setup: true, help: 'Whether the settings page can be opened from other devices on your network (phone). Toggling restarts the app to rebind at once (TV deploy only; the launcher-tile service stays on the TV).', dim: () => true,
     text: () => config.lan ? 'On (all devices)' : 'Off (this TV only)', change: () => config.lan = !config.lan},
   {name: 'Lights output', help: 'USB board: an Arduino on the TV\u2019s USB port. WLED: a Wi\u2011Fi strip (ESP8266/ESP32) \u2014 then set its address below.',
     text: () => config.output === 'wled' ? 'WLED (Wi\u2011Fi)' : 'USB board', change: () => config.output = config.output === 'wled' ? 'serial' : 'wled'},

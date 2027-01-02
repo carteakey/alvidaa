@@ -398,6 +398,33 @@ func TestFreshInstallSetupMerge(t *testing.T) {
 	}
 }
 
+func TestConfigCannotFlipLanOrLayout(t *testing.T) {
+	dir := t.TempDir()
+	e := newEngine(filepath.Join(dir, "config.json"), nil, nil)
+	sides := [4]side{{3, true}, {3, true}, {3, true}, {3, true}}
+	// defaults() is lan=true; first setup flips to lan=false → rebind.
+	if rebind, err := e.setSetup("br", false, sides, false); err != nil || !rebind {
+		t.Fatal("first setup should rebind:", rebind, err)
+	}
+	// Layout-only change, same lan: no rebind, the app stays alive.
+	if rebind, err := e.setSetup("tl", true, sides, false); err != nil || rebind {
+		t.Fatal("layout-only change should not rebind:", rebind, err)
+	}
+	// A stale tab posts a full config trying to flip setup-owned fields.
+	c := e.current()
+	c.Lan, c.Corner = true, "br"
+	if err := e.set(c); err != nil {
+		t.Fatal(err)
+	}
+	got := e.current()
+	if got.Lan || got.Corner != "tl" {
+		t.Errorf("/api/config overwrote setup-owned fields: lan=%v corner=%q", got.Lan, got.Corner)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "config.bind")); err != nil || string(b) != "127.0.0.1" {
+		t.Errorf("config.bind = %q (%v); want 127.0.0.1", b, err)
+	}
+}
+
 func TestMusicWithoutPictureOrSound(t *testing.T) {
 	e := newEngine(filepath.Join(t.TempDir(), "config.json"), nil, nil)
 	e.cfg.Mode, e.cfg.Color = "music", "#0000ff"

@@ -138,4 +138,4 @@ install directory of the deploy).
   with a docker port forward (`-p 21324:21324/udp`) or loopback on the TV with
   `busybox nc -u -l -p 21324 > /var/local/cap.bin` while the renderer pipes to
   `127.0.0.1`.
-- The settings page listens on `0.0.0.0:8871` by default (LAN-reachable). `tv-deploy.sh` starts it with `--addr $BIND:8871` where `$BIND` comes from `config.bind` next to the settings file; bind to `127.0.0.1` keeps the page loopback-only. Only literal-IP/`localhost` Host headers are accepted, so DNS-rebinding cannot reach it. The "LAN access" Setup row toggles this and rebinds on the next app start.
+- The settings page listens on `0.0.0.0:8871` by default (LAN-reachable). `tv-deploy.sh` starts it with `--addr $BIND:8871` where `$BIND` comes from `config.bind` next to the settings file; bind to `127.0.0.1` keeps the page loopback-only. Only literal-IP/`localhost` Host headers are accepted, so DNS-rebinding cannot reach it. The "LAN access" Setup row toggles this and rebinds immediately (the supervisor restarts the app).
