@@ -6,27 +6,41 @@
 <link rel="icon" href="data:,">
 <style>
 *{box-sizing:border-box}
-html,body{margin:0;height:100%;overflow:hidden;background:#0e1013;color:#eef0f4;font:1.35vw system-ui,sans-serif}
-main{display:grid;grid-template-columns:41vw 1fr;gap:3vw;height:100vh;padding:3.5vh 3vw}
-h1{margin:0 0 .4vh;font-size:2.5vw;font-weight:650}
-#status{margin:0 0 1.6vh;color:#a9b0ba;font-size:1.2vw;min-height:1.6vw}
+html,body{margin:0;background:#0e1013;color:#eef0f4;font:16px system-ui,sans-serif}
+main{display:grid;grid-template-columns:minmax(420px,41vw) 1fr;gap:3vw;padding:3vh 3vw;min-height:100vh}
+h1{margin:0 0 .5vh;font-size:1.6em;font-weight:650}
+#status{margin:0 0 1.2vh;color:#a9b0ba;font-size:.9em;min-height:1.4em}
 #status.bad{color:#ffb86b}
-h2{margin:1.1vh 0 .3vh;color:#8d96a3;font-size:1.1vw;font-weight:600}
-.row{display:flex;align-items:center;justify-content:space-between;height:4.1vh;padding:0 1vw;border-radius:.7vw;cursor:pointer;outline:0}
+#rows{padding-bottom:4vh}
+h2{margin:1.2vh 0 .3vh;color:#8d96a3;font-size:.85em;font-weight:600;border-top:1px solid #23272e;padding-top:1vh}
+.row{display:flex;align-items:center;justify-content:space-between;min-height:44px;padding:4px 10px;border-radius:8px;cursor:pointer;outline:0}
 .row:focus{background:#d9e6ff;color:#0e1522}
-.value{display:flex;align-items:center;gap:.7vw;font-weight:600}
-.value b{min-width:11vw;text-align:center;font-weight:600}
-.arrow{border:0;background:none;color:inherit;font:inherit;opacity:.45;padding:.3vh .6vw;cursor:pointer}
+.value{display:flex;align-items:center;gap:8px;font-weight:600}
+.value b{min-width:110px;text-align:center;font-weight:600}
+.arrow{border:0;background:none;color:inherit;font:inherit;font-size:1.2em;opacity:.45;padding:4px 10px;cursor:pointer}
 .row:focus .arrow{opacity:1}
-.swatch{display:inline-block;width:1.2vw;height:1.2vw;border-radius:50%;margin-right:.6vw;vertical-align:-.15vw;border:1px solid #0006}
+.swatch{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;vertical-align:-1px;border:1px solid #0006}
 .dim b{opacity:.5}
-aside{display:flex;flex-direction:column;justify-content:center;min-width:0}
-canvas{width:100%;aspect-ratio:16/10}
-#help{color:#a9b0ba;text-align:center;margin:1vh 0 0;min-height:4.5vw;line-height:1.5}
+aside{position:sticky;top:2vh;display:flex;flex-direction:column;justify-content:center;min-width:0}
+canvas{width:100%;max-width:640px;aspect-ratio:16/10;margin:0 auto}
+#help{color:#a9b0ba;text-align:center;margin:1vh 0 0;min-height:3em;line-height:1.5;font-size:.85em}
+@media (max-width:900px){main{grid-template-columns:1fr;gap:2vh;padding:2vh 4vw}aside{order:-1}canvas{max-width:420px}}
+/* Calibration bands: the selected fixed colour fills the four real screen
+   borders while the page stays usable, so the tuned LEDs can be compared
+   against the reference next to them. */
+#calib{display:none;position:fixed;inset:0;pointer-events:none;z-index:9}
+.band{position:absolute;background:var(--c,#000)}
+.band.t{top:0;left:0;right:0;height:8vh}
+.band.b{bottom:0;left:0;right:0;height:8vh}
+.band.l{top:0;bottom:0;width:8vw}
+.band.r{top:0;bottom:0;right:0;width:8vw}
+body.calib{padding-top:8vh;padding-bottom:8vh;padding-left:8vw;padding-right:8vw}
+body.calib main{min-height:auto}
 </style>
 <main>
 <div><h1>Ambilight</h1><p id="status" role="status">Connecting…</p><div id="rows"></div></div>
 <aside><canvas id="tv" role="img" aria-label="TV outline with the colour of every LED"></canvas><p id="help"></p></aside>
+<div id="calib"><div class="band t"></div><div class="band r"></div><div class="band b"></div><div class="band l"></div></div>
 </main>
 <script>
 'use strict';
@@ -39,8 +53,10 @@ const STYLES = [['picture','Picture + beat'],['pulse','Pulse'],['spectrum','Spec
 const label = (list, value) => (list.find(x => x[0] === value) || ['', ''])[1];
 const usesColour = () => config.mode === 'color' || config.mode === 'music' && config.style === 'pulse';
 const SIDES = ['Top','Right','Bottom','Left'];
+const setupBody = () => ({corner: config.corner, clockwise: config.clockwise, sidesTop: config.sides[0].count, sidesRight: config.sides[1].count, sidesBottom: config.sides[2].count, sidesLeft: config.sides[3].count, sidesOn: [config.sides[0].on, config.sides[1].on, config.sides[2].on, config.sides[3].on], lan: config.lan});
 let state = null, config = null, behind = false, resetArmed = false;
 let saving = 0, saveTimer = 0, error = '', typed = '', typedAt = 0;
+
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const cycle = (list, value, d) => list[(Math.max(0, list.findIndex(x => x[0] === value)) + d + list.length) % list.length][0];
@@ -48,10 +64,30 @@ const percent = (key, name, lo, hi, step, help) => ({name, help, text: () => con
   change: d => config[key] = clamp(config[key] === lo && d > 0 ? Math.floor(lo / step) * step + step : config[key] + d * step, lo, hi)});
 const total = () => config.sides.reduce((n, s) => n + s.count, 0);
 const setCount = (i, n) => config.sides[i].count = clamp(n, 0, Math.min(state.maxSide, state.maxTotal - total() + config.sides[i].count));
-const sideRow = i => ({name: SIDES[i], side: i, dim: () => !config.sides[i].on,
+const sideRow = i => ({name: SIDES[i], side: i, setup: true, dim: () => !config.sides[i].on,
   help: 'Left/right or number keys: how many LEDs are on this side. OK: turn this side on or off. A side that is off still counts its LEDs.',
   text: () => `${config.sides[i].count} LEDs · ${config.sides[i].on ? 'On' : 'Off'}`,
   change: d => setCount(i, config.sides[i].count + d), ok: () => config.sides[i].on = !config.sides[i].on});
+// WLED IP: digits typed without dots, grouped greedily: 1921681199 -> 192.168.1.199.
+let typedIp = '';
+const octets = digits => { // ["192","168","1","199"] or null when it is not a complete address
+  const out = [];
+  let rest = digits;
+  for (let k = 0; k < 4; k++) {
+    const take = Math.min(3, rest.length - (3 - k));
+    if (take <= 0) return null;
+    out.push(rest.slice(0, take));
+    rest = rest.slice(take);
+  }
+  return rest.length || out.some(o => Number(o) > 255) ? null : out;
+};
+const ipPreview = () => typedIp ? (octets(typedIp) || [typedIp]).join('.') : config.wledIp ? config.wledIp + ':' + config.wledPort : 'Not set \u2014 type digits, OK saves';
+const commitIp = () => {
+  if (!typedIp) return;
+  const o = octets(typedIp);
+  if (o) { config.wledIp = o.join('.'); typedIp = ''; save(); } else render();
+};
+const typeIp = digit => { typedIp = typedIp + digit; if (typedIp.length > 12) typedIp = String(digit); render(); };
 
 const ROWS = [
   {name: 'Lights', help: 'Turn the strip on or off.', text: () => config.on ? 'On' : 'Off', change: () => config.on = !config.on},
@@ -67,20 +103,51 @@ const ROWS = [
     change: d => { config.color = cycle(COLORS.map(c => [c[1]]), config.color, d); if (!usesColour()) config.mode = 'color'; }},
   percent('brightness', 'Brightness', 1, 100, 5, 'Higher brightness needs more current from the 12 V supply. Lower it if the strip flickers or turns reddish.'),
   Object.assign(percent('saturation', 'Saturation', 0, 200, 10, '100% keeps the colours of the picture. Higher is more vivid, 0% is white light only.'), {dim: usesColour}),
+  {name: 'Black bars', help: 'Skip the black bars of widescreen films automatically. Off uses the whole picture.',
+    text: () => config.crop ? 'Auto crop' : 'Off', change: () => config.crop = !config.crop},
+  Object.assign(percent('cropTop', 'Crop top', 0, 50, 5, 'Crop this percentage off the top edge of the picture before reading the colours.'), {dim: () => config.crop}),
+  Object.assign(percent('cropRight', 'Crop right', 0, 50, 5, 'Crop this percentage off the right edge of the picture before reading the colours.'), {dim: () => config.crop}),
+  Object.assign(percent('cropBottom', 'Crop bottom', 0, 50, 5, 'Crop this percentage off the bottom edge of the picture before reading the colours.'), {dim: () => config.crop}),
+  Object.assign(percent('cropLeft', 'Crop left', 0, 50, 5, 'Crop this percentage off the left edge of the picture before reading the colours.'), {dim: () => config.crop}),
+  'Fine tuning',
+  {name: 'Gamma',
+    help: 'How fast the colours brighten from dark to bright. 1.0 is unchanged, lower numbers make dim scenes brighter, higher than 1 makes only the bright parts glow.',
+    text: () => config.gamma.toFixed(1), change: d => { config.gamma = Math.round(clamp(config.gamma + d * 0.1, 0.5, 2.5) * 10) / 10; }},
+  percent('blackFloor', 'Black floor', 0, 100, 5, 'LEDs below this level stay dark, hides noise in dark scenes.'),
+  percent('whiteCap', 'White cap', 0, 100, 5, 'Peaks are scaled down to this level, tames glaring highlights.'),
+  percent('gainR', 'Gain red', 0, 300, 10, 'Per-colour correction in percent, 100 is unchanged, use to match the strip to the TV.'),
+  percent('gainG', 'Gain green', 0, 300, 10, 'Per-colour correction in percent, 100 is unchanged, use to match the strip to the TV.'),
+  percent('gainB', 'Gain blue', 0, 300, 10, 'Per-colour correction in percent, 100 is unchanged, use to match the strip to the TV.'),
   Object.assign(percent('smoothing', 'Smoothness', 0, 90, 10, 'Higher is calmer. Lower reacts faster.'), {dim: () => usesColour() || config.mode === 'music' && ['spectrum', 'disco'].includes(config.style)}),
   'LEDs on each side (seen from the front)',
   sideRow(0), sideRow(1), sideRow(2), sideRow(3),
   'Setup',
-  {name: 'Strip starts at', help: 'The corner where the Arduino wire goes in (DI end), seen from the front.',
+  {name: 'Strip starts at', setup: true, help: 'The corner where the Arduino wire goes in (DI end), seen from the front.',
     text: () => CORNERS.find(c => c[0] === config.corner)[1], change: d => config.corner = cycle(CORNERS, config.corner, d)},
-  {name: 'Direction', help: 'Which way the strip runs from that corner, seen from the front.',
+  {name: 'Direction', setup: true, help: 'Which way the strip runs from that corner, seen from the front.',
     text: () => config.clockwise ? 'Clockwise' : 'Anticlockwise', change: () => config.clockwise = !config.clockwise},
-  {name: 'Side test', local: true, help: 'Top red, right green, bottom blue, left yellow. The first LED is white. Stops when you leave the app.',
+  {name: 'LAN access', setup: true, help: 'Whether the settings page can be opened from other devices on your network (phone). Next app start rebinds.', dim: () => true,
+    text: () => config.lan ? 'On (all devices)' : 'Off (this TV only)', change: () => config.lan = !config.lan},
+  {name: 'Lights output', help: 'USB board: an Arduino on the TV\u2019s USB port. WLED: a Wi\u2011Fi strip (ESP8266/ESP32) \u2014 then set its address below.',
+    text: () => config.output === 'wled' ? 'WLED (Wi\u2011Fi)' : 'USB board', change: () => config.output = config.output === 'wled' ? 'serial' : 'wled'},
+  {name: 'WLED address', ip: true, dim: () => config.output !== 'wled',
+    help: 'Type the WLED\u2019s IP address with the number keys, without dots: 1921681199 means 192.168.1.199. OK saves it, Left deletes. Port ' + 21324 + ' can be changed in the settings file.',
+    text: () => ipPreview(),
+    change: d => { if (d < 0) { if (typedIp) typedIp = typedIp.slice(0, -1); else config.wledIp = ''; } render(); },
+    ok: () => commitIp()},
+  {name: 'Side test', local: true, help: 'Each side lights its own colour so you can tell where each side starts: top red, right green, bottom blue, left yellow, first LED white.',
     text: () => state.test ? 'On' : 'Off', change: () => post('/api/test', {on: !state.test})},
   {name: 'Drawing', local: true, help: 'Show the drawing from the front, or from behind while gluing.',
     text: () => behind ? 'From behind' : 'From the front', change: () => behind = !behind},
-  {name: 'Reset all settings', local: true, help: 'Press OK twice to go back to the original settings.', text: () => resetArmed ? 'Press OK again' : '',
-    change: () => {}, ok: () => { if (resetArmed) { config = structuredClone(state.defaults); resetArmed = false; save(); } else resetArmed = true; }},
+  {name: 'Reset all settings', local: true, help: 'Press OK twice to reset the picture settings only. The LED layout, corner and direction stay as they are.',
+    text: () => resetArmed ? 'Press OK again' : '',
+    change: () => {},
+    ok: () => { if (resetArmed) {
+        config.brightness = 50; config.saturation = 100; config.smoothing = 50; config.gamma = 1;
+        config.blackFloor = 0; config.whiteCap = 100; config.gainR = 100; config.gainG = 100; config.gainB = 100;
+        config.crop = false; config.cropTop = 0; config.cropRight = 0; config.cropBottom = 0; config.cropLeft = 0;
+        config.mode = 'screen'; config.color = '#ffa050'; config.style = 'picture'; config.sensitivity = 100; config.delay = 0;
+        resetArmed = false; save(); } else resetArmed = true; }},
 ];
 
 const rows = [];
@@ -98,16 +165,17 @@ for (const row of ROWS) {
   for (const b of [less, more]) b.onmousedown = e => e.preventDefault();
   el.onclick = () => { el.focus(); act(row, 0); };
   el.onfocus = () => { if (row.name !== 'Reset all settings') resetArmed = false; typed = ''; render(); };
-  row.el = el; rows.push(row);
+  row.el = el; if (row.hidden && row.hidden()) el.style.display = 'none'; rows.push(row);
 }
 
 function act(row, direction) {
   if (!config) return;
+  const setupRow = row.setup;
   if (direction) row.change(direction); else (row.ok || (() => row.change(1)))();
-  if (!row.local) save();
+  if (!row.local) save(setupRow ? '/api/setup' : '/api/config');
   render();
 }
-function save() { clearTimeout(saveTimer); saveTimer = setTimeout(() => { saveTimer = 0; post('/api/config', config); }, 60); }
+function save(url) { clearTimeout(saveTimer); saveTimer = setTimeout(() => { saveTimer = 0; post(url || '/api/config', url === '/api/setup' ? setupBody() : config); }, 60); }
 async function post(url, body) {
   saving++;
   try {
@@ -122,7 +190,7 @@ async function poll() {
     const r = await fetch('/api/state');
     if (!r.ok) throw 0;
     const next = await r.json();
-    if (!saving && !saveTimer) { state = next; config = structuredClone(next.config); }
+    if (!saving && !saveTimer) { state = next; config = JSON.parse(JSON.stringify(next.config)); }
     else if (state) state.colors = next.colors;
     if (error.startsWith('The Ambi')) error = '';
   } catch { error = 'The Ambilight service is not running'; }
@@ -134,7 +202,7 @@ function render() {
   if (!config) { if (error) status.textContent = error; return; }
   let text = error, bad = !!error;
   if (!text) {
-    bad = !state.boardOk || state.board !== 'LED board connected';
+    bad = !state.boardOk;
     text = state.board;
     if (!bad && config.on && config.mode === 'screen' && !state.test) {
       if (state.picture) text += ` · ${state.fps} frames per second`;
@@ -154,11 +222,20 @@ function render() {
       b.dataset.value = value; b.textContent = value;
       if (row.color) { const s = document.createElement('i'); s.className = 'swatch'; s.style.background = config.color; b.prepend(s); }
     }
-    row.el.classList.toggle('dim', !!row.dim?.());
+    row.el.classList.toggle('dim', !!(row.dim && row.dim()));
+    row.el.style.display = row.hidden && row.hidden() ? 'none' : '';
   }
-  const focused = rows.find(r => r.el === document.activeElement);
-  const help = focused?.help || '';
+  const focused = rows.find(r => r.el === document.activeElement && !(r.hidden && r.hidden()));
+  const help = (focused && focused.help) || '';
   if ($('#help').textContent !== help) $('#help').textContent = help;
+  // Fixed colour paints the reference colour on the real screen borders so the
+  // strip can be tuned against it, like /test but without leaving the page.
+  const calib = $('#calib');
+  const on = config && config.mode === 'color' && config.on;
+  document.body.className = on ? 'calib' : '';
+  calib.style.display = on ? 'block' : 'none';
+  if (on) calib.style.setProperty('--c', config.color || '#000000');
+  else calib.style.removeProperty('--c');
   draw();
 }
 
@@ -168,7 +245,13 @@ function draw() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
   const x = W * .11, y = H * .15, w = W * .78, h = w * 9 / 16, gap = W * .02, size = W * .017;
   ctx.fillStyle = '#07080a'; ctx.strokeStyle = '#3a4048'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.roundRect(x, y, w, h, 8); ctx.fill(); ctx.stroke();
+  ctx.beginPath();
+  const r = Math.min(8, w * .02);
+  ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillStyle = '#7d8693'; ctx.font = `${size * 1.3}px system-ui`;
   ctx.fillText(behind ? 'Back of the TV' : 'Front of the TV', x + w / 2, y + h / 2 - size);
@@ -180,7 +263,7 @@ function draw() {
     const py = [y - gap, y + h * f, y + h + gap, y + h * (1 - f)][side];
     px = flip(px);
     const pitch = (side % 2 ? h : w) / count, r = Math.min(W * .0085, pitch * .42);
-    const c = '#' + (state.colors.substr(i * 6, 6) || '000000'), dark = c === '#000000';
+    const c = '#' + (state.raw.slice(i * 6, i * 6 + 6) || '000000'), dark = c === '#000000';
     ctx.shadowColor = c; ctx.shadowBlur = dark ? 0 : r * 3;
     ctx.fillStyle = dark ? '#22262c' : c;
     ctx.beginPath(); ctx.arc(px, py, r, 0, 7); ctx.fill(); ctx.shadowBlur = 0;
@@ -199,14 +282,28 @@ function draw() {
   });
 }
 
+// Back closes the app window without stopping the ambilight service.
 addEventListener('keydown', event => {
+  if (state && state.test && (event.key === 'Escape' || event.key === 'Backspace' || event.keyCode === 10009 || event.key === 'GoBack')) {
+    event.preventDefault(); post('/api/test', {on: false}); return;
+  }
+  if (event.key === 'Escape' || event.key === 'Backspace' || event.keyCode === 10009 || event.key === 'GoBack') {
+    event.preventDefault(); window.close(); return;
+  }
   const at = rows.findIndex(r => r.el === document.activeElement), row = rows[at];
   const move = {ArrowUp: -1, ArrowDown: 1}[event.key], change = {ArrowLeft: -1, ArrowRight: 1}[event.key];
   const code = event.keyCode, digit = code >= 48 && code <= 57 ? code - 48 : code >= 96 && code <= 105 ? code - 96 : -1;
-  if (move) rows[at < 0 ? 0 : (at + move + rows.length) % rows.length].el.focus();
+  if (move) {
+    let next = at < 0 ? 0 : (at + move + rows.length) % rows.length;
+    for (let step = 0; step < rows.length && rows[next].el.style.display === 'none'; step++)
+      next = (next + move + rows.length) % rows.length;
+    if (rows[next].el.style.display !== 'none') rows[next].el.focus();
+  }
   else if (row && change) act(row, change);
-  else if (row && (code === 13 || event.key === ' ')) { if (!event.repeat) act(row, 0); }
-  else if (config && row?.side !== undefined && digit >= 0) {
+  else if (row && (code === 13 || event.key === ' ' || event.key === 'Enter')) { if (!event.repeat) act(row, 0); }
+  else if (config && digit >= 0 && row && row.ip) {
+    typeIp(digit);
+  } else if (config && row && row.side !== undefined && digit >= 0) {
     typed = (Date.now() - typedAt < 2000 ? typed : '') + digit; typedAt = Date.now();
     if (typed.length > 3) typed = String(digit);
     setCount(row.side, Number(typed)); save(); render();

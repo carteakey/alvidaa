@@ -87,10 +87,13 @@ func (t *logTail) drain(line func([]byte)) {
 	}
 }
 
-// power switches the lights off and on with the TV screen. Without the log the
-// screen counts as on.
+// power switches the lights off and on with the TV screen. The log gates the
+// lights only on firmwares that log both backlight events: some only ever
+// write "Switch backlight off" at boot and stay silent when the panel comes
+// on, and there the log must be ignored — the missing picture already turns
+// the strip black. Without a usable log the screen counts as on.
 func (e *engine) power(ctx context.Context, path string) {
-	off := false
+	off, seenOn := false, false
 	line := func(l []byte) {
 		if !bytes.Contains(l, powerSource) {
 			return
@@ -98,7 +101,12 @@ func (e *engine) power(ctx context.Context, path string) {
 		if bytes.Contains(l, backlightOff) {
 			off = true
 		} else if bytes.Contains(l, backlightOn) {
-			off = false
+			off, seenOn = false, true
+		}
+	}
+	sync := func() {
+		if seenOn {
+			e.setScreen(off)
 		}
 	}
 	// After a service restart the last switch may be in the rotated file.
@@ -110,7 +118,7 @@ func (e *engine) power(ctx context.Context, path string) {
 	t := logTail{path: path}
 	for {
 		t.read(line)
-		e.setScreen(off)
+		sync()
 		if !sleep(ctx, 100*time.Millisecond) {
 			return
 		}

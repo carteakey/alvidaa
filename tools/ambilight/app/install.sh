@@ -20,6 +20,10 @@ put() { # local file, TV path, mode: staged next to the target, checked, then re
 
 edit_tiles() { # add|remove: changes only our row and keeps the file's owner and mode
     local work before; work=$(mktemp -d)
+    if ! "$tv" "[ -f $APPS ]"; then
+        echo "no tile list at $APPS on this TV: skipping the Ambilight tile" >&2
+        rm -rf "$work"; return 0
+    fi
     "$tv" "cat $APPS" > "$work/old"
     before=$(md5sum < "$work/old")
     python3 - "$1" "$work/old" "$work/new" <<'PY'
@@ -62,16 +66,22 @@ install)
     done
     NT="$repo/tools/launcher-host/never-touch.cjs" node -e \
         'for(const p of process.argv.slice(1))require(process.env.NT).assertSafe(p)' "$D/ambilight-app" "$ICON" "$APPS" "$HOOK"
-    # The capture program matches the vendor libraries of one firmware.
-    "$tv" "case \"\$(cat /proc/version)\" in 'Linux version 4.19.79+ (gfkfcmo@49ed99b3b196)'*'Tue Sep 30 05:42:42 CST 2025'*) ;; *) echo 'refusing: different firmware' >&2; exit 1;; esac
-        [ -x $B ] && [ -f $APPS ] && [ -f $HOOK ] && [ -d /APPS/alvidaa/directfb/assets ] || { echo 'refusing: launcher, BusyBox or boot hook missing' >&2; exit 1; }
+    # Portable: any rooted VIDAA TV with the tvtools BusyBox and the boot hook.
+    # The capture program is hui-capture.c (portable probe) when built, else the
+    # older hui-capabilities.c; both keep the same argv surface.
+    "$tv" "[ -x $B ] && [ -f $HOOK ] || { echo 'refusing: BusyBox or boot hook missing' >&2; exit 1; }
         umask 022; mkdir -p $D/service; $stop_service"
     put "$out/ambilight-app-arm" $D/ambilight-app 755
-    put "$out/hui-capabilities" $D/hui-capabilities 755
+    if [ -f "$out/hui-capture" ]; then put "$out/hui-capture" $D/hui-capture 755
+    else put "$out/hui-capabilities" $D/hui-capabilities 755; fi
     put "$out/audio-levels" $D/audio-levels 755
     put "$here/service/run" $D/service/run 755
     put "$here/service/finish" $D/service/finish 755
-    put "$out/app_tile_ambilight.rgba" $ICON 644
+    if [ -d /APPS/alvidaa/directfb/assets ]; then
+        put "$out/app_tile_ambilight.rgba" $ICON 644
+    else
+        echo "no DirectFB assets dir on this TV: skipping the tile icon" >&2
+    fi
     "$tv" "set -e; H=$HOOK; N=\$H.new-ambilight
         if ! grep -q 'BEGIN ALVIDAA_AMBILIGHT_V1' \$H; then
             [ -e \$H.pre-ambilight ] || cp -p \$H \$H.pre-ambilight
