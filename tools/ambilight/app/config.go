@@ -155,6 +155,18 @@ func loadConfig(path string) (config, error) {
 	return c, nil
 }
 
+// loadSetup returns the strip setup saved previously, merged into the config:
+// corner, clockwise direction, LED counts per side and which sides are on.
+// Nothing served by the settings page can overwrite it: only /api/setup does.
+func loadSetup(path string) config {
+	s := defaults()
+	data, err := os.ReadFile(strings.TrimSuffix(path, ".json") + "-setup.json")
+	if err != nil || json.Unmarshal(data, &s) != nil {
+		return defaults()
+	}
+	return s
+}
+
 func (c config) save(path string) error {
 	data, err := json.MarshalIndent(c, "", "  ")
 	if err != nil {

@@ -27,6 +27,9 @@ const captureLibraries = "/usr/local/lib/:/opt/lib:/lib:/basic/lib:/vendor/lib:/
 //go:embed index.html
 var page []byte
 
+//go:embed test.html
+var testPage []byte
+
 type state struct {
 	Config   config   `json:"config"`
 	Defaults config   `json:"defaults"`
@@ -42,6 +45,7 @@ type state struct {
 	Test     bool     `json:"test"`
 	Layout   [][3]int `json:"layout"` // side, clockwise index, side count
 	Colors   string   `json:"colors"`
+	Raw      string   `json:"raw"`
 }
 
 func (e *engine) state() state {
@@ -58,6 +62,13 @@ func (e *engine) state() state {
 		s.Layout = append(s.Layout, [3]int{l.side, l.index, l.count})
 	}
 	s.Colors = hex.EncodeToString(toBytes(e.shown, 100))
+	// The drawing shows the colours before tuning so the tuned strip can be
+	// compared against the untuned reference.
+	if e.untuned == nil {
+		s.Raw = s.Colors
+	} else {
+		s.Raw = hex.EncodeToString(toBytes(e.untuned, 100))
+	}
 	return s
 }
 
@@ -74,6 +85,11 @@ func (e *engine) handler() http.Handler {
 		w.Write(page)
 	})
 	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) { reply(w) })
+	mux.HandleFunc("GET /test", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Write(testPage)
+	})
 	mux.HandleFunc("POST /api/config", func(w http.ResponseWriter, r *http.Request) {
 		var c config
 		if !decode(w, r, &c) {
@@ -93,6 +109,35 @@ func (e *engine) handler() http.Handler {
 		e.mu.Lock()
 		e.test, e.viewer = body.On, time.Now()
 		e.mu.Unlock()
+		reply(w)
+	})
+	mux.HandleFunc("POST /api/setup", func(w http.ResponseWriter, r *http.Request) {
+		var b struct {
+			Corner     string `json:"corner"`
+			Clockwise  bool   `json:"clockwise"`
+			SidesTop   int    `json:"sidesTop"`
+			SidesRight int    `json:"sidesRight"`
+			SidesBottom int   `json:"sidesBottom"`
+			SidesLeft  int    `json:"sidesLeft"`
+			SidesOn    []bool `json:"sidesOn"`
+		}
+		if !decode(w, r, &b) {
+			return
+		}
+		if _, ok := corners[b.Corner]; !ok {
+			http.Error(w, "bad corner", http.StatusBadRequest)
+			return
+		}
+		sides := [4]side{{b.SidesTop, true}, {b.SidesRight, true}, {b.SidesBottom, true}, {b.SidesLeft, true}}
+		for i, on := range b.SidesOn {
+			if i < 4 {
+				sides[i].On = on
+			}
+		}
+		if err := e.setSetup(b.Corner, b.Clockwise, sides); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 		reply(w)
 	})
 	// Cross-site pages must not reach the settings: reject any Origin header

@@ -590,6 +590,12 @@ func TestServiceDrivesTheBoard(t *testing.T) {
 	c := defaults()
 	c.Mode, c.Color, c.Brightness = "color", "#ff0080", 100
 	c.Sides = [4]side{{3, true}, {2, true}, {3, false}, {2, true}}
+	// The strip setup only goes through /api/setup; /api/config keeps it.
+	if code := post("/api/setup", map[string]any{"corner": "tl", "clockwise": true,
+		"sidesTop": 3, "sidesRight": 2, "sidesBottom": 3, "sidesLeft": 2,
+		"sidesOn": []bool{true, true, false, true}}); code != 200 {
+		t.Fatal(code)
+	}
 	if code := post("/api/config", c); code != 200 {
 		t.Fatal(code)
 	}

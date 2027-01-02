@@ -50,6 +50,7 @@ type engine struct {
 	leds      []led
 	view      []rgb // smoothed colours
 	shown     []rgb // the same with the music applied, before brightness
+	untuned   []rgb // colours before tuning, for the drawing
 	live      bool
 	boardOK   bool
 	boardMsg  string
@@ -74,6 +75,10 @@ func newEngine(path string, captureCmd []string, device func() string) *engine {
 	if err != nil {
 		log.Printf("settings file ignored, using defaults: %v", err)
 	}
+	// The strip setup wins over whatever the settings file says: it lives in
+	// its own file that only /api/setup rewrites.
+	s := loadSetup(path)
+	cfg.Corner, cfg.Clockwise, cfg.Sides = s.Corner, s.Clockwise, s.Sides
 	return &engine{cfg: cfg, path: path, captureCmd: captureCmd, device: device,
 		bootDelay: 2 * time.Second, boardMsg: "Looking for the output"}
 }
@@ -82,10 +87,37 @@ func (e *engine) set(c config) error {
 	if err := c.validate(); err != nil {
 		return err
 	}
+	setup := e.current()
+	// The strip setup (corner, direction, LED counts and which sides are on)
+	// cannot come from /api/config: stale tabs used to wipe the orientation
+	// while only the counts survived.
+	c.Corner, c.Clockwise, c.Sides = setup.Corner, setup.Clockwise, setup.Sides
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.cfg, e.dirty = c, true
 	return nil
+}
+
+// setSetup changes only the strip setup, from the dedicated page controls.
+// It persists to its own file; the settings page cannot touch it through
+// /api/config.
+func (e *engine) setSetup(corner string, clockwise bool, sides [4]side) error {
+	c := e.current()
+	c.Corner, c.Clockwise, c.Sides = corner, clockwise, sides
+	if err := c.validate(); err != nil {
+		return err
+	}
+	e.mu.Lock()
+	e.cfg, e.dirty = c, true
+	e.mu.Unlock()
+	return c.save(strings.TrimSuffix(e.path, ".json") + "-setup.json")
+}
+
+// current returns a copy of the settings. Callers must not hold the lock.
+func (e *engine) current() config {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.cfg
 }
 
 func (e *engine) saveIfDirty() {
@@ -179,7 +211,7 @@ func (e *engine) step() (data []byte, ok bool) {
 			}
 		}
 	}
-	e.view, e.shown, e.live = want, want, true
+	e.view, e.shown, e.untuned, e.live = want, want, raw(colours, leds, e.frame, e.test), true
 	if musical {
 		e.shown = e.sound.apply(e.cfg, leds, want)
 	}

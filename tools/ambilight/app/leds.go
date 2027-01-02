@@ -178,6 +178,29 @@ func (c config) adjust(v rgb) rgb {
 	return v
 }
 
+// raw returns the colours before tuning (gamma, gains, floor, cap) so the
+// drawing on the settings page can show them untouched while the strip gets
+// the tuned version.
+func raw(c config, leds []led, frame []byte, test bool) []rgb {
+	out := make([]rgb, len(leds))
+	fixed := parseColor(c.Color)
+	r := cropRect(c, frame)
+	for i, l := range leds {
+		switch {
+		case test && i == 0:
+			out[i] = rgb{255, 255, 255}
+		case test:
+			out[i] = testColors[l.side]
+		case !c.Sides[l.side].On:
+		case c.Mode == "color":
+			out[i] = fixed
+		default:
+			out[i] = saturate(sample(frame, r, l), c.Saturation)
+		}
+	}
+	return out
+}
+
 // target returns the wanted colours before smoothing and brightness.
 func target(c config, leds []led, frame []byte, test bool) []rgb {
 	out := make([]rgb, len(leds))
@@ -191,7 +214,7 @@ func target(c config, leds []led, frame []byte, test bool) []rgb {
 			out[i] = testColors[l.side]
 		case !c.Sides[l.side].On:
 		case c.Mode == "color":
-			out[i] = fixed
+			out[i] = c.adjust(fixed)
 		default:
 			out[i] = c.adjust(saturate(sample(frame, r, l), c.Saturation))
 		}
